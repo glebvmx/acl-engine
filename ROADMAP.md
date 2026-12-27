@@ -1,0 +1,51 @@
+# Roadmap
+
+[Project](README.md) · [Verification guide](docs/verification.md) · [Contributing](CONTRIBUTING.md)
+
+The version numbers below describe development targets. No release has been tagged. Some later work is already usable because checking a change was the first research goal.
+
+## Current milestones
+
+| Target | Scope | Status | Evidence or remaining work |
+| --- | --- | --- | --- |
+| v0.1.0 | IPv4 and port predicates | Checked | [CIDR and interval contracts](src/lib.rt) agree with the [mathematical model](specs/Lib.antt). |
+| v0.2.0 | Ordered classifier | Checked | [Loop invariants](proofs/Invariants.antt) connect the implementation to first-match semantics, including implicit deny. |
+| v0.3.0 | Packet sets | Partial | [Coverage](checks/proofs/Coverage.antt) handles split trees. General set operations still need proofs. |
+| v0.4.0 | Semantic diff and equivalence | Diagnostic | [The analyzer](scripts/acl_diff.py) reports added and removed access, equivalence and candidate shadowing. Formal equivalence remains open. |
+| v0.5.0 | Change verification | Checked within limits | [Certificates](checks/proofs/Certificate.antt), [counterexamples](checks/proofs/Counterexample.antt) and [input equality](checks/proofs/Input.antt) cover the normalized model. |
+| v0.6.0 | Optimized classifier | Planned | Preserve validity, verdict and winning rule index for all normalized inputs. |
+| v0.7.0 | Control-plane integration | Planned | Define a consumer interface for HOP NOS AI and verify the supported nftables translation before deployment. |
+
+## Next milestone · 128 current rules, 131 proposed rules
+
+The current certificate generator accepts **64 rules total** across the current, candidate, exception, management and forbidden ACLs. A diagnostic comparison can find a violating packet on a larger policy while the proof checker returns UNKNOWN. Increasing the limit alone would leave verification cost unpredictable.
+
+- [ ] Add a deterministic pair of 128/131-rule fixtures. One must preserve management and isolation. The other must open TCP port 22 from a forbidden source.
+- [ ] Separate the cost of checking one violation from the cost of covering the entire packet domain. Both paths must validate all input ACLs.
+- [ ] Reduce unnecessary splits. Require a proof that pruning preserves the relevant ordered decisions.
+- [ ] Record elapsed time, peak memory, rule count, leaf count and proof size for 128, 256, 512 and 1,024 rules. Include overlapping and disjoint policies.
+- [ ] Obtain checked PASS and FAIL for the two reference cases. Require UNKNOWN under a deliberately insufficient budget and reject a changed input with the old certificate.
+
+## Proof work
+
+### Packet sets and semantic diff
+
+- [ ] Define intersection, difference, union, complement, inclusion and disjointness over the modeled packet universe.
+- [ ] Prove membership and coverage for each operation. Prove pairwise disjointness for representations that require it.
+- [ ] Certify changes in both directions. Two ACLs are equivalent for access when neither introduces new permits relative to the other.
+- [ ] Prove full and partial shadowing under first-match semantics. For rule removal, certify permit-set equivalence and describe any change to reported rule indices.
+
+### Classification
+
+- [ ] Validate a policy once and bind the validated representation to immutable rules.
+- [ ] Evaluate protocol and prefix indexing against the linear reference.
+- [ ] Require the optimized path to return the same validity, permit decision and original rule index. Retain allocation-free packet classification.
+
+## Linux and control-plane boundary
+
+1. Specify the supported stateless IPv4 subset. Reject unsupported semantics before normalization, including fragments and stateful conditions.
+2. Translate the checked policy into that nftables subset and independently compare the resulting semantics with the original ACL. Mutating a prefix, port endpoint, order or default verdict must invalidate the result.
+3. Extend the [isolated network tests](scripts/netns.py) to TCP, ICMP, overlapping prefixes, management preservation and isolation. Keep generated rules inside disposable namespaces.
+4. Define a Go-facing verification result that identifies the current policy, candidate, operator inputs and exact ruleset. Reject stale results, malformed responses, FAIL and UNKNOWN. Test atomic application and rollback in isolation.
+
+A checked ACL alone cannot certify end-to-end network reachability. Routing, NAT, connection tracking, VLAN identity and other rulesets require separate models or explicit exclusions.
