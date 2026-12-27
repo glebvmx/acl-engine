@@ -11,7 +11,7 @@ The version numbers below describe development targets. No release has been tagg
 | v0.1.0 | IPv4 and port predicates | Checked | [CIDR and interval contracts](src/lib.rt) agree with the [mathematical model](specs/Lib.antt). |
 | v0.2.0 | Ordered classifier | Checked | [Loop invariants](proofs/Invariants.antt) connect the implementation to first-match semantics, including implicit deny. |
 | v0.3.0 | Packet sets | Checked | [Set laws](checks/proofs/PacketSets.antt) cover permit sets and disjoint changes. [Coverage](checks/proofs/Coverage.antt) handles split trees. |
-| v0.4.0 | Semantic diff and equivalence | Partial | [Checked access equivalence](docs/verification.md#check-access-equivalence) includes witnesses of change. Volume counts and candidate shadowing remain diagnostic. |
+| v0.4.0 | Semantic diff and equivalence | Checked within limits | [Access equivalence](docs/verification.md#check-access-equivalence) and [single-rule shadowing](docs/verification.md#check-one-rule-for-shadowing) have certificates. Bulk counts remain diagnostic. |
 | v0.5.0 | Change verification | Checked within limits | [Certificates](checks/proofs/Certificate.antt), [counterexamples](checks/proofs/Counterexample.antt) and [input equality](checks/proofs/Input.antt) cover the normalized model. |
 | v0.6.0 | Optimized classifier | Planned | Preserve validity, verdict and winning rule index for all normalized inputs. |
 | v0.7.0 | Control-plane integration | Planned | Define a consumer interface for HOP NOS AI and verify the supported nftables translation before deployment. |
@@ -33,7 +33,7 @@ The version numbers below describe development targets. No release has been tagg
 - [x] Define intersection, difference, union, complement, inclusion and disjointness over the modeled packet universe.
 - [x] Prove membership and coverage for each operation. Prove pairwise disjointness for representations that require it.
 - [x] Certify changes in both directions. Two ACLs are equivalent for access when neither introduces new permits relative to the other.
-- [ ] Prove full and partial shadowing under first-match semantics. For rule removal, certify permit-set equivalence and describe any change to reported rule indices.
+- [x] Prove full and partial shadowing under first-match semantics. For rule removal, certify permit-set equivalence and describe any change to reported rule indices.
 
 ### Classification
 

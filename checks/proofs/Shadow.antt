@@ -1,0 +1,128 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- The prefix contains every rule strictly before the selected rule.
+from Prim.Native.Nat use ℕ, ◌+◌
+from std.Bool use Bool, true, false, not, cond, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use refl, ◌≡◌
+from Rattle.rattle_net_acl.specs use
+  Rule, Packet, Decision, policy_ok, matches, first, classify
+from Rattle.check_acl.crate.proofs.Coverage use IPv4, Preserved
+from Rattle.check_acl.crate.proofs.PacketSets use Equivalent
+
+pub record Focus : Type 0 where
+  pub prefix : List Rule
+  pub target : Rule
+  pub suffix : List Rule
+
+abbrev append : List Rule → List Rule → List Rule
+append [] b = b
+append (r ∷ rs) b = r ∷ append rs b
+
+abbrev pub count : List Rule → ℕ
+count [] = 0
+count (_ ∷ rs) = count rs + 1
+
+abbrev pub original : Focus → List Rule
+original f = append f.prefix (f.target ∷ f.suffix)
+
+abbrev pub without : Focus → List Rule
+without f = append f.prefix f.suffix
+
+abbrev pub earlier : Packet → List Rule → Bool
+earlier p [] = false
+earlier p (r ∷ rs) = matches p r || earlier p rs
+
+abbrev pub Full : Focus → Type 0
+Full f = (p : Packet) → IPv4 p → matches p f.target ≡ true → earlier p f.prefix ≡ true
+
+abbrev pub Clear : Focus → Type 0
+Clear f = (p : Packet) → IPv4 p → matches p f.target ≡ true → earlier p f.prefix ≡ false
+
+abbrev pub Partial : Focus → Packet → Packet → Type 0
+Partial f blocked live =
+    IPv4 blocked × (matches blocked f.target ≡ true) × (earlier blocked f.prefix ≡ true) ×
+    IPv4 live × (matches live f.target ≡ true) × (earlier live f.prefix ≡ false) ×
+    ((classify live (original f)).index ≡ some (count f.prefix))
+
+-- Match regions ignore actions. Turn even explicit denials into permits.
+abbrev positive : Rule → Rule
+positive r = record {
+  src = r.src; src_prefix = r.src_prefix; dst = r.dst; dst_prefix = r.dst_prefix;
+  protocol = r.protocol; sport_lo = r.sport_lo; sport_hi = r.sport_hi;
+  dport_lo = r.dport_lo; dport_hi = r.dport_hi; permit = true;
+}
+
+abbrev region : List Rule → List Rule
+region [] = []
+region (r ∷ rs) = positive r ∷ region rs
+
+region_ok : (p : Packet) (rs : List Rule) (i : ℕ) →
+    (first p i (region rs)).permit ≡ earlier p rs
+region_ok p [] i = refl
+region_ok p (r ∷ rs) i = grind_qf (region_ok p rs (i + 1))
+
+pub full_check : (f : Focus) → Preserved (record {
+    current = region f.prefix; candidate = positive f.target ∷ [];
+    exceptions = []; management = []; forbidden = [];
+  }) → Full f
+full_check f ok p h hit = grind_qf (ok p h, h.4, region_ok p f.prefix 0)
+
+pub clear_check : (f : Focus) → Preserved (record {
+    current = positive f.target ∷ []; candidate = positive f.target ∷ [];
+    exceptions = []; management = []; forbidden = region f.prefix;
+  }) → Clear f
+clear_check f ok p h hit = grind_qf (ok p h, h.4, region_ok p f.prefix 0)
+
+choose : {P : Type 0} → (b : Bool) → (b ≡ true → P) → (b ≡ false → P) → P
+choose true t f = t refl
+choose false t f = f refl
+
+-- Reinsert the missing position when the winner was in the suffix.
+abbrev bump : Option ℕ → Option ℕ
+bump none = none
+bump (some i) = some (i + 1)
+
+abbrev later : Decision → Decision
+later d = record { valid = d.valid; permit = d.permit; index = bump d.index }
+
+shift : (p : Packet) (i : ℕ) (rs : List Rule) →
+    first p (i + 1) rs ≡ later (first p i rs)
+shift p i [] = refl
+shift p i (r ∷ rs) = grind_qf (shift p (i + 1) rs)
+
+first_valid : (p : Packet) (i : ℕ) (rs : List Rule) →
+    (first p i rs).valid ≡ true
+first_valid p i [] = refl
+first_valid p i (r ∷ rs) = grind_qf (first_valid p (i + 1) rs)
+
+drop_valid : (a : List Rule) (r : Rule) (b : List Rule) →
+    policy_ok (append a (r ∷ b)) ≡ true → policy_ok (append a b) ≡ true
+drop_valid [] r b ok = grind_qf
+drop_valid (x ∷ xs) r b ok = grind_qf (drop_valid xs r b grind_qf)
+
+skip_rule : (p : Packet) (i : ℕ) (a : List Rule) (r : Rule) (b : List Rule) →
+    (matches p r ≡ true → earlier p a ≡ true) →
+    first p i (append a (r ∷ b)) ≡
+      cond (earlier p a) (first p i (append a b)) (later (first p i (append a b)))
+skip_rule p i [] r b h = grind_qf (shift p i b)
+skip_rule p i (x ∷ xs) r b h =
+  choose (matches p x)
+    (λ hit. grind_qf)
+    (λ miss. grind_qf (skip_rule p (i + 1) xs r b (λ m. grind_qf (h m))))
+
+pub removal_index : (f : Focus) → policy_ok (original f) ≡ true → Full f →
+    (p : Packet) → IPv4 p →
+    classify p (original f) ≡ cond (earlier p f.prefix)
+      (classify p (without f)) (later (classify p (without f)))
+removal_index f valid full p h =
+  grind_qf (h.4, drop_valid f.prefix f.target f.suffix valid,
+            skip_rule p 0 f.prefix f.target f.suffix (full p h))
+
+pub removal : (f : Focus) → policy_ok (original f) ≡ true → Full f →
+    Equivalent (original f) (without f)
+removal f valid full p h =
+  let ok = drop_valid f.prefix f.target f.suffix valid in
+  let v = first_valid p 0 (without f) in
+  let eq = removal_index f valid full p h in
+  (grind_qf (h.4), grind_qf (h.4), grind_qf)

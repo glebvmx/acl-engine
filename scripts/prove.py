@@ -27,7 +27,7 @@ def digest(data):
     return sha256(data).hexdigest()
 
 
-def check_term(term, link):
+def check_term(term, link, *, shadow=False):
     """Type-check the claim and the independent input binding in the same target."""
     with TemporaryDirectory(dir=WORK, prefix="proof_") as tmp:
         package = Path(tmp).absolute().relative_to(Path.cwd())
@@ -45,6 +45,9 @@ def check_term(term, link):
             proofs / "Certificate.antt": term.encode(),
             proofs / "Binding.antt": link.encode(),
         }
+        if shadow:
+            files[proofs / "Lib.antt"] += b"pub mod Shadow\n"
+            files[proofs / "Shadow.antt"] = Path("checks/proofs/Shadow.antt").read_bytes()
         for path, data in files.items():
             path.write_bytes(data)
         # No paths or values from JSON are passed as commands, names or options.
@@ -59,9 +62,12 @@ def check_term(term, link):
             raise ValueError("proof inputs changed while checking")
         if not all((base / f"check_acl.{suffix}").stat().st_size for suffix in ("theorem", "typing")):
             raise ValueError("missing theorem or typing evidence")
-        return {"coverage_sha256": digest(files[proofs / "Coverage.antt"]),
-                "packet_sets_sha256": digest(files[proofs / "PacketSets.antt"]),
-                "input_model_sha256": digest(files[proofs / "Input.antt"])}, b""
+        hashes = {"coverage_sha256": digest(files[proofs / "Coverage.antt"]),
+                  "packet_sets_sha256": digest(files[proofs / "PacketSets.antt"]),
+                  "input_model_sha256": digest(files[proofs / "Input.antt"])}
+        if shadow:
+            hashes["shadow_sha256"] = digest(files[proofs / "Shadow.antt"])
+        return hashes, b""
 
 
 def save_term(term):
@@ -74,6 +80,18 @@ def save_term(term):
         if path.is_symlink() or not path.is_file() or path.read_bytes() != data:
             raise ValueError("conflicting proof evidence")
     return str(path)
+
+
+def checked_evidence(term, link, snapshots, *, shadow=False):
+    WORK.mkdir(exist_ok=True)
+    with (WORK / "verify.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        hashes, log = check_term(term, link, shadow=shadow)
+        if hashes is None:
+            (WORK / "proof-error.log").write_bytes(log)
+            raise ValueError("AnTT check incomplete or rejected, see .work/proof-error.log")
+        return {"certificate": save_term(term), "binding": save_term(link), **hashes,
+                "input_sha256": {name: digest(data) for name, data in snapshots.items()}}
 
 
 def verify(current, candidate, operator, budget, *, equivalent=False):
@@ -89,22 +107,14 @@ def verify(current, candidate, operator, budget, *, equivalent=False):
     report, term = certificate(inputs["current"][1], inputs["candidate"][1], guard, budget)
     snapshots = {name: value[0] for name, value in inputs.items()}
     link = binding(snapshots, report, equivalent=equivalent)
-    WORK.mkdir(exist_ok=True)
-    with (WORK / "verify.lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        hashes, log = check_term(term, link)
-        if hashes is None:
-            (WORK / "proof-error.log").write_bytes(log)
-            raise ValueError("AnTT check incomplete or rejected, see .work/proof-error.log")
-        evidence = {"certificate": save_term(term), "binding": save_term(link), **hashes,
-                    "input_sha256": {name: digest(data) for name, data in snapshots.items()}}
-        if equivalent:
-            directions = {"unauthorized": "added", "missing_management": "removed"}
-            if not report["violations"].keys() <= directions.keys():
-                raise ValueError("invalid comparison witness")
-            changes = {directions[k]: v for k, v in report["violations"].items()}
-            return {"status": "DIFFERENT" if changes else "EQUIVALENT", "changes": changes, **evidence}
-        return {**report, **evidence}
+    evidence = checked_evidence(term, link, snapshots)
+    if equivalent:
+        directions = {"unauthorized": "added", "missing_management": "removed"}
+        if not report["violations"].keys() <= directions.keys():
+            raise ValueError("invalid comparison witness")
+        changes = {directions[k]: v for k, v in report["violations"].items()}
+        return {"status": "DIFFERENT" if changes else "EQUIVALENT", "changes": changes, **evidence}
+    return {**report, **evidence}
 
 
 def main():

@@ -52,6 +52,10 @@ python3 -BEs scripts/prove.py examples/approved.json examples/split.json --equiv
 
 Expect **EQUIVALENT**. Both lists permit exactly the same packets, even though some winning rule indices change. A different permit set yields **DIFFERENT** with a checked witness. See [access equivalence](docs/verification.md#check-access-equivalence) for the proof and limits.
 
+## Which rules can ever win?
+
+Run `python3 -BEs scripts/shadow.py examples/shadow.json 2` to check one rule. Here rule 2 is fully shadowed. The checker proves that removing it preserves access and leaves the ACL unchanged on disk. [Inspect a partial shadow and the effect on rule numbers](docs/verification.md#check-one-rule-for-shadowing).
+
 ## What is checked?
 
 For each ACL, its allowed set consists of the packets that its first matching rule permits. Unmatched packets are denied. The operator supplies three independent ACLs.
@@ -68,6 +72,6 @@ The [classifier](src/lib.rt) validates the full rule list and returns the decisi
 
 - **Model** — stateless IPv4, TCP, UDP and ICMP. Includes CIDRs from `/0` to `/32` and inclusive TCP/UDP port ranges. ICMP type and code, IPv6, fragments, NAT, routing, connection tracking and interface identity are outside the model.
 - **Proof budget** — up to 1,024 rules per ACL and 2,112 rules across all five, with at most 2,048 leaves in a positive certificate and a 90-second proof-check timeout. The work budget may run out first. See the [128/131-rule example and scaling measurements](docs/scaling.md).
-- **Trust boundary** — raw JSON parsing and field projection remain trusted. The Python diff, volume counts and shadowing report have no formal proof. Four isolated UDP tests compare a hand-written nftables fixture with Rattle. General nftables translation and deployment are future work.
+- **Trust boundary** — raw JSON parsing and field projection remain trusted. The bulk Python diff, volume counts and list of shadowed rules remain diagnostic. Four isolated UDP tests compare a hand-written nftables fixture with Rattle. General nftables translation and deployment are future work.
 
 See the [verification guide](docs/verification.md) for the packet model, API, input format, proof construction and local tests.

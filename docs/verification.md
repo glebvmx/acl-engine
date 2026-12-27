@@ -60,6 +60,28 @@ For equivalence, empty exceptions prohibit additions. Using the entire current A
 
 **Keep the checks separate.** Two identical ACLs can both violate isolation. Select `--operator` to check an operator policy. The CLI requires exactly one mode.
 
+## Check one rule for shadowing
+
+Pass an ACL and a zero-based index. This check includes earlier denials because first match stops on either action. The [example](../examples/shadow.json) contains a denial for half a source subnet, a permit for the entire subnet, a denial for the other half and an unrelated ICMP rule.
+
+```sh
+python3 -BEs scripts/shadow.py examples/shadow.json 1
+python3 -BEs scripts/shadow.py examples/shadow.json 2
+python3 -BEs scripts/shadow.py examples/shadow.json 3
+```
+
+| Index | Result | What AnTT checks |
+| --- | --- | --- |
+| 1 | PARTIAL | The earlier deny takes `198.51.100.0`. The selected rule wins for `198.51.100.128`. Both packets match the selected rule. |
+| 2 | FULL | Every packet matching the selected rule matches some earlier rule. Removing index 2 preserves the permit set. |
+| 3 | NONE | No earlier rule overlaps the ICMP rule. |
+
+All three findings exit 0. An incomplete check, invalid ACL, out-of-range index or insufficient budget yields UNKNOWN and exits 2. The default and maximum work budgets are the same as for access equivalence. The initial scan charges the rule count plus the prefix length. All rules must validate, even those following the selected rule.
+
+[Shadow.antt](../checks/proofs/Shadow.antt) checks the union of earlier match regions by treating each earlier action as a permit. The coverage proof establishes containment for FULL or disjointness for NONE. PARTIAL needs a blocked packet and a second packet that wins at the requested index. The binding checks the original ordered list against the submitted values and proves the selected position.
+
+For FULL, `removal` certifies permit-set equality after dropping that one rule. The `removal_index` theorem preserves earlier winners and implicit deny. A winner in the suffix moves down by one, so the ICMP rule in the example would become rule 2. The checker leaves the file intact. Review any external references to rule numbers and check the edited ACL against the operator policy before applying it. A PARTIAL or NONE result alone cannot settle whether the same action later in the list makes a rule redundant.
+
 ## What the proof covers
 
 [Coverage.antt](../checks/proofs/Coverage.antt) imports the [Rattle model](../specs/Lib.antt). The theorem `Preserved` quantifies over normalized IPv4 packets and requires all five classifications to be valid and all three violation flags to be false.

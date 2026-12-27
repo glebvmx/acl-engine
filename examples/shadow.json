@@ -1,0 +1,6 @@
+[
+  {"action":"deny","protocol":"tcp","src":"198.51.100.0/25","dst":"192.0.2.10/32","sport":[0,65535],"dport":[443,443]},
+  {"action":"permit","protocol":"tcp","src":"198.51.100.0/24","dst":"192.0.2.10/32","sport":[0,65535],"dport":[443,443]},
+  {"action":"deny","protocol":"tcp","src":"198.51.100.128/25","dst":"192.0.2.10/32","sport":[0,65535],"dport":[443,443]},
+  {"action":"permit","protocol":"icmp","src":"198.51.100.0/24","dst":"192.0.2.10/32"}
+]

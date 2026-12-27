@@ -16,6 +16,7 @@ from prove import check_term
 from input_model import binding
 from acl_diff import Exhausted, MAX_RULES
 from scale import edge_in
+from shadow import check_rule
 
 EMPTY = {"exceptions": [], "management": [], "forbidden": []}
 DNS = {"protocol": "udp", "src": "0.0.0.0/0", "dst": "255.255.255.255/32",
@@ -270,6 +271,49 @@ class Certificates(unittest.TestCase):
         self.assertIsNone(digest)
         self.assertIn(b"Binding.antt:", log)
         self.assertIn(b"bound = (refl, refl)", log)
+
+    def test_shadow_certificates(self):
+        path = Path("examples/shadow.json")
+        with TemporaryDirectory(dir=".work") as scratch, patch.object(prove, "WORK", Path(scratch)):
+            for i, status in enumerate(("NONE", "PARTIAL", "FULL", "NONE")):
+                report = check_rule(path, i, 10000)
+                self.assertEqual((report["index"], report["status"]), (i, status))
+                self.assertEqual(report["input_sha256"], {"acl": prove.digest(path.read_bytes())})
+                link = Path(report["binding"]).read_text()
+                term = Path(report["certificate"]).read_text()
+                if status == "PARTIAL":
+                    w = report["witnesses"]
+                    self.assertEqual(w["blocked"]["src"], "198.51.100.0")
+                    self.assertEqual(w["live"]["src"], "198.51.100.128")
+                    # Claim that the exposed packet was also blocked.
+                    forged = re.sub(r"blocked = record .*", "blocked = unauthorized_packet", link)
+                elif status == "FULL":
+                    self.assertIn("pub removable : Equivalent", link)
+                    forged = link.replace("count selected.prefix ≡ 2", "count selected.prefix ≡ 1")
+                else:
+                    continue
+                self.assertNotEqual(forged, link)
+                digest, log = check_term(term, forged, shadow=True)
+                self.assertIsNone(digest)
+                self.assertIn(b"Binding.antt:", log)
+
+    def test_joint_shadow_and_bounds(self):
+        # Two disjoint predecessors cover the target together, including a deny.
+        rows = [dict(PING, src="192.0.2.0/25", action="deny"),
+                dict(PING, src="192.0.2.128/25"), PING, DNS]
+        with TemporaryDirectory(dir=".work") as scratch, patch.object(prove, "WORK", Path(scratch)):
+            path = Path(scratch) / "rules"
+            path.write_text(json.dumps(rows))
+            self.assertEqual(check_rule(path, 2, 10000)["status"], "FULL")
+            self.compare_access(rows, rows[:2] + rows[3:], "EQUIVALENT")
+            with self.assertRaises(Exhausted):
+                check_rule(path, 2, 1)
+            for index in (-1, len(rows)):
+                with self.assertRaises(ValueError):
+                    check_rule(path, index, 10000)
+            path.write_text(json.dumps(rows + [dict(SSH, sport=[1, 0])]))
+            with self.assertRaises(ValueError):
+                check_rule(path, 2, 10000)
 
     def test_limits(self):
         with self.assertRaises(Exhausted):
