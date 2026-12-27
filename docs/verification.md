@@ -35,14 +35,14 @@ The first command proves the permitted change to a single host. The second inten
 
 The report identifies the exact input snapshots, coverage proof and input decoder by SHA-256. It gives two local paths. The `certificate` file contains the numeric ACLs and their proof. The `binding` file contains the original decoded field values, a checked equality with those ACLs and the preservation or refutation theorem for the submitted data. Both files are needed to inspect a result. See the [accepted example](../checks/proofs/Certificate.antt) and [its binding](../checks/proofs/Binding.antt), or the [counterexample](../checks/proofs/Counterexample.antt) and [its binding](../checks/proofs/CounterexampleBinding.antt).
 
-The checker uses the same work budget as the offline analyzer. An ACL can fit the analyzer and still exceed the proof limits. The prototype limits generated proofs to 64 rules in total, 256 leaves per positive certificate across the three protocols and a 90-second check. The command takes the shared verification lock. The verifier returns UNKNOWN if a proof fails to check, even when the analyzer proposed PASS.
+The analyzer and verifier have separate work accounting. Both default to 1,000,000 units and accept `--budget` up to 10,000,000. The verifier caps each ACL at 1,024 rules, all five together at 2,112 rules and the three positive proof trees together at 2,048 leaves. The Bazel check has a 90-second timeout. A missing or rejected proof yields UNKNOWN. See [work accounting and measurements](scaling.md).
 
 ## What the proof covers
 
 [Coverage.antt](../checks/proofs/Coverage.antt) imports the [Rattle model](../specs/Lib.antt). The theorem `Preserved` quantifies over normalized IPv4 packets and requires all five classifications to be valid and all three violation flags to be false.
 
 1. The checker starts with full-width TCP and UDP boxes and a full-address ICMP box with zero ports. A cut takes the integers through `n` on one side and starts the other side at `n+1`. The proof of `join` places every packet from the parent into a child.
-2. In each leaf, integer division by the CIDR block size preserves order. Endpoint comparisons establish that every rule always matches or never matches. An undecided rule makes the certificate fail.
+2. In each leaf, integer division by the CIDR block size preserves order. Endpoint comparisons establish whether a rule always matches or never matches. A proven miss allows the next rule to be considered. A proven match settles the decision and lets the leaf ignore any remaining rules in that ACL. An undecided rule before the winner requires another split. Validation and the input equality check still include the whole list.
 3. Induction over ordered rules preserves first-match decisions and indices. The lemma `audit_same` lifts these equalities to the five-policy audit. Each leaf then needs one clean corner.
 4. Induction over the tree yields `sound`. The theorem `certify` combines all three protocol roots. For a rejected change, `refute` uses a normalized violating packet to contradict `Preserved`.
 
@@ -53,7 +53,7 @@ The checker reads each JSON file once. Two paths consume the same immutable byte
 1. The analyzer computes numeric networks and half-open intervals and proposes a certificate.
 2. [The input adapter](../scripts/input_model.py) separately loads the snapshots with duplicate-key rejection. It copies the decoded CIDR strings, protocols, actions and inclusive port pairs into ordered AnTT records. This path does not use the analyzer's IP parsing, range conversion or rule objects.
 3. [Input.antt](../checks/proofs/Input.antt) parses decimal octets and prefix lengths, computes the network base, validates actions and protocols and checks the port encoding. Its `ReadAs` proposition requires both valid inputs and structural equality of all five lists with the certificate. Reordering a rule or removing a shadowed entry breaks the equality even if packet decisions would stay the same. Different host bits in the same CIDR are intentionally equivalent.
-4. The binding transports the proved claim across that equality. A certificate for another policy, or a failed binding check, yields UNKNOWN. A FAIL requires a verified counterexample for the submitted policy.
+4. The binding transports the proved claim across that equality. A certificate for another policy, or a failed binding check, yields UNKNOWN. A FAIL requires a verified counterexample for the submitted policy. The verifier may stop after one violation. Use the diagnostic comparison to search for the other violation types.
 
 AnTT starts at the decoded field values. The shared Python JSON library, the projection of keys and literals into those records, local compiler invocation and report serialization remain trusted. The proof does not parse raw UTF-8 JSON, authenticate the operator or guarantee that input files stay unchanged after reading. Compare the input hashes before reusing a result.
 

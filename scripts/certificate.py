@@ -3,7 +3,12 @@
 from ipaddress import IPv4Address
 from pathlib import Path
 
-from acl_diff import PROTOCOLS, SETS, IP_END, PORT_END, compare, load, parse_acl, Exhausted
+from acl_diff import (PROTOCOLS, SETS, IP_END, PORT_END, MAX_RULES, Exhausted, load,
+                      parse_policies, violations_at, witness)
+
+# Two full data ACLs plus room for operator constraints.
+MAX_CERT_RULES = 2 * MAX_RULES + 64
+MAX_LEAVES = 2048
 
 NUM = {"tcp": 6, "udp": 17, "icmp": 1}
 AXES = ("source", "destination", "source_port", "destination_port")
@@ -30,30 +35,101 @@ def rule_term(rule):
             f"dport_lo = {dl}; dport_hi = {dh-1}; permit = {str(rule.permit).lower()} }}")
 
 
-def partition(policies, max_leaves):
-    """Propose binary splits. Coverage.antt independently checks every leaf."""
-    def visit(active, bounds):
-        nonlocal max_leaves
-        for axis, (lo, end) in enumerate(bounds):
-            cuts = sorted({n for r in active for n in r.bounds[axis] if lo < n < end})
-            if not cuts:
+def find_witnesses(groups, budget):
+    """First try cheap counterexamples. A miss here proves nothing."""
+    cost = len(groups) + sum(map(len, groups))
+    remaining = budget // 8
+    violations = {}
+    seen = set()
+    # Test protected flows before scanning candidate permits.
+    _, candidate, _, management, forbidden = groups
+    for probes in (forbidden, management, candidate):
+        if probes is candidate and violations:
+            break
+        for rule in probes:
+            if remaining < cost:
+                break
+            point = tuple(lo for lo, _ in rule.bounds)
+            key = (rule.protocol, point)
+            if not rule.permit or key in seen:
                 continue
-            pivot = cuts[len(cuts) // 2]
+            seen.add(key)
+            remaining -= cost
+            winners = [next((r for r in rules if r.protocol == rule.protocol and
+                             all(lo <= x < end for x, (lo, end) in zip(point, r.bounds))), None)
+                       for rules in groups]
+            for name in violations_at(winners):
+                if name not in violations:
+                    violations[name] = witness(rule.protocol, point, winners)
+    return violations, cost * len(seen)
+
+
+def relevant(rules, bounds):
+    """Input rules intersect this box. A covering rule shadows its entire suffix."""
+    for rule in rules:
+        yield rule
+        if all(start <= lo and end <= stop for (start, stop), (lo, end)
+               in zip(rule.bounds, bounds)):
+            break
+
+
+def partition(groups, budget):
+    """Propose splits until every winner is fixed or a violation is found."""
+    leaves = 0
+    leaf_cost = len(groups) + sum(map(len, groups))
+    violations = {}
+
+    def visit(proto, active, bounds):
+        nonlocal leaves, budget
+        if violations:
+            return ""
+        budget -= len(active) + sum(map(len, active))
+        if budget < 0:
+            raise Exhausted("budget exhausted")
+        live = [list(relevant(rules, bounds)) for rules in active]
+        rules = [r for group in live for r in group]
+        options = []
+        for axis, (lo, end) in enumerate(bounds):
+            cuts = sorted({n for r in rules for n in r.bounds[axis] if lo < n < end})
+            if cuts:
+                pivot = cuts[len(cuts) // 2]
+                # Avoid duplicating a large policy across both child boxes.
+                crossing = sum(r.bounds[axis][0] < pivot < r.bounds[axis][1] for r in rules)
+                options.append((crossing, len(cuts), axis, pivot))
+        if options:
+            _, _, axis, pivot = min(options)
+            lo, end = bounds[axis]
+
             def child(x, y):
-                subset = [r for r in active if r.bounds[axis][0] < y and x < r.bounds[axis][1]]
-                return visit(subset, bounds[:axis] + [(x, y)] + bounds[axis+1:])
+                subset = [[r for r in group if r.bounds[axis][0] < y and x < r.bounds[axis][1]]
+                          for group in live]
+                return visit(proto, subset, bounds[:axis] + [(x, y)] + bounds[axis+1:])
+
             return f"(cut {AXES[axis]} {pivot-1} {child(lo, pivot)} {child(pivot, end)})"
-        max_leaves -= 1
-        if max_leaves < 0:
+
+        winners = [group[0] if group else None for group in live]
+        for name in violations_at(winners):
+            violations[name] = witness(proto, tuple(lo for lo, _ in bounds), winners)
+        if violations:
+            return ""
+        # Budget a complete validation of all five original ACLs in AnTT.
+        # No suffix pruning may remove input validation.
+        budget -= leaf_cost
+        if budget < 0:
+            raise Exhausted("budget exhausted")
+        leaves += 1
+        if leaves > MAX_LEAVES:
             raise Exhausted("certificate leaf limit")
         return "leaf"
 
     trees = {}
     for proto in PROTOCOLS:
         ports = 1 if proto == "icmp" else PORT_END
-        rules = [r for group in policies.values() for r in group if r.protocol == proto]
-        trees[proto] = visit(rules, [(0, IP_END)] * 2 + [(0, ports)] * 2)
-    return trees
+        active = [[r for r in group if r.protocol == proto] for group in groups]
+        trees[proto] = visit(proto, active, [(0, IP_END)] * 2 + [(0, ports)] * 2)
+        if violations:
+            return violations, {}
+    return {}, trees
 
 
 def decision_term(d):
@@ -63,21 +139,22 @@ def decision_term(d):
 
 
 def certificate(current, candidate, guard, budget=1_000_000):
-    result = compare(current, candidate, guard, budget)
-    if result["status"] == "UNKNOWN":
-        raise Exhausted(result["reason"])
-    policies = {"current": parse_acl(current, "current"),
-                "candidate": parse_acl(candidate, "candidate")}
-    policies.update((name, parse_acl(guard[name], name)) for name in SETS)
-    if sum(map(len, policies.values())) > 64:
+    groups = parse_policies(current, candidate, guard, budget)
+    if sum(map(len, groups)) > MAX_CERT_RULES:
         raise Exhausted("certificate rule limit")
+    violations, used = find_witnesses(groups, budget)
+    trees = {}
+    if not violations:
+        violations, trees = partition(groups, budget - used)
+    result = {"status": "FAIL" if violations else "PASS", "violations": violations}
+    policies = dict(zip(("current", "candidate", *SETS), groups))
     lines = [HEADER, "abbrev pub policies : Policies", "policies = record {"]
     for name, rules in policies.items():
         terms = " ∷\n    ".join([rule_term(rule) for rule in rules] + ["[]"])
         lines.append(f"  {name} = {terms};")
     lines.append("}\n")
     if result["status"] == "PASS":
-        for proto, tree in partition(policies, 256).items():
+        for proto, tree in trees.items():
             lines.extend([f"abbrev {proto} : Tree", f"{proto} = {tree}"])
         lines.extend(["", "pub safe : Preserved policies",
                       "safe = certify policies tcp udp icmp refl refl refl"])

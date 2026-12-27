@@ -128,15 +128,15 @@ test_ok p b r h =
   both_ok _ _ _ _ (both_ok _ _ _ _ (both_ok _ _ _ _ prot src) dst) (ports_ok p b r h)
 
 
-abbrev decided : Test → Bool
-decided t = t.always || t.never
+choose : {P : Type 0} → (b : Bool) → (b ≡ true → P) → (b ≡ false → P) → P
+choose true t f = t refl
+choose false t f = f refl
 
-unique : (t : Test) (a b : Bool) → decided t ≡ true → Exact t a → Exact t b → a ≡ b
-unique t a b ok x y = grind_qf
-
+-- A match throughout this box settles the first decision. Only a proven
+-- miss allows us to consult the suffix. Validation still covers every rule.
 abbrev uniform : Box → List Rule → Bool
 uniform b [] = true
-uniform b (r ∷ rest) = decided (test b r) && uniform b rest
+uniform b (r ∷ rest) = (test b r).always || ((test b r).never && uniform b rest)
 
 -- Equality includes the index. Even an explicit deny stays distinguishable
 -- from an implicit one when we move from the corner to another packet.
@@ -144,9 +144,14 @@ first_same : (p : Packet) (b : Box) (i : ℕ) (rs : List Rule) →
     Inside p b → uniform b rs ≡ true → first p i rs ≡ first (corner b) i rs
 first_same p b i [] h ok = refl
 first_same p b i (r ∷ rs) h ok =
-  let head = unique (test b r) _ _ grind_qf (test_ok p b r h) (test_ok (corner b) b r (corner_in p b h)) in
-  let tail = first_same p b (i + 1) rs h grind_qf in
-  grind_qf
+  let here = test_ok p b r h in
+  let there = test_ok (corner b) b r (corner_in p b h) in
+  choose (test b r).always
+    (λ hit. grind_qf (here.0 hit, there.0 hit))
+    (λ other.
+      let miss : (test b r).never ≡ true = grind_qf in
+      let tail = first_same p b (i + 1) rs h grind_qf in
+      grind_qf (here.1 miss, there.1 miss, tail))
 
 classify_same : (p : Packet) (b : Box) (rs : List Rule) →
     Inside p b → packet_ok p ≡ true → packet_ok (corner b) ≡ true →
@@ -212,10 +217,6 @@ left a n = narrow a (λ s. span s.lo n)
 
 abbrev right : Axis → ℕ → Box → Box
 right a n = narrow a (λ s. span (n + 1) s.hi)
-
-choose : {P : Type 0} → (b : Bool) → (b ≡ true → P) → (b ≡ false → P) → P
-choose true t f = t refl
-choose false t f = f refl
 
 join : (c : Policies) (a : Axis) (n : ℕ) (b : Box) →
     Safe c (left a n b) → Safe c (right a n b) → Safe c b

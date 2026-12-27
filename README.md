@@ -57,7 +57,7 @@ The [classifier](src/lib.rt) validates the full rule list and returns the decisi
 ## Scope and limits
 
 - **Model** — stateless IPv4, TCP, UDP and ICMP. Includes CIDRs from `/0` to `/32` and inclusive TCP/UDP port ranges. ICMP type and code, IPv6, fragments, NAT, routing, connection tracking and interface identity are outside the model.
-- **Proof budget** — 64 rules across all five ACLs, up to 256 leaves for a positive certificate and a 90-second proof-check timeout. The [roadmap](ROADMAP.md) tracks larger policies.
+- **Proof budget** — up to 1,024 rules per ACL and 2,112 rules across all five, with at most 2,048 leaves in a positive certificate and a 90-second proof-check timeout. The work budget may run out first. See the [128/131-rule example and scaling measurements](docs/scaling.md).
 - **Trust boundary** — raw JSON parsing and field projection remain trusted. The Python diff, volume counts and shadowing report have no formal proof. Four isolated UDP tests compare a hand-written nftables fixture with Rattle. General nftables translation and deployment are future work.
 
 See the [verification guide](docs/verification.md) for the packet model, API, input format, proof construction and local tests.

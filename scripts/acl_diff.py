@@ -124,13 +124,28 @@ def witness(proto, point, winners):
             "previous": decision(winners[0]), "candidate": decision(winners[1])}
 
 
-def compare(current, candidate, guard, budget=1_000_000):
+def violations_at(winners):
+    a, b, e, m, f = (bool(rule and rule.permit) for rule in winners)
+    if b and not a and not e:
+        yield "unauthorized"
+    if m and not b:
+        yield "missing_management"
+    if b and f:
+        yield "isolation_violation"
+
+
+def parse_policies(current, candidate, guard, budget):
     if type(guard) is not dict or set(guard) != set(SETS):
         raise ValueError("operator file must define exceptions, management and forbidden")
     if type(budget) is not int or not 1 <= budget <= MAX_BUDGET:
         raise ValueError(f"budget must be in 1..{MAX_BUDGET}")
     policies = [parse_acl(current, "current"), parse_acl(candidate, "candidate")]
     policies.extend(parse_acl(guard[name], name) for name in SETS)
+    return policies
+
+
+def compare(current, candidate, guard, budget=1_000_000):
+    policies = parse_policies(current, candidate, guard, budget)
     effective = [0] * len(candidate)
     expanded = removed = covered = count = 0
     violations, changes = {}, {}
@@ -138,7 +153,7 @@ def compare(current, candidate, guard, budget=1_000_000):
         for proto, point, volume, winners in cells(policies, budget):
             count += 1
             covered += volume
-            a, b, e, m, f = (bool(rule and rule.permit) for rule in winners)
+            a, b = (bool(rule and rule.permit) for rule in winners[:2])
             if winners[1]:
                 effective[winners[1].index] += volume
             if b != a:
@@ -149,10 +164,8 @@ def compare(current, candidate, guard, budget=1_000_000):
                 key = "added" if b else "removed"
                 if key not in changes:
                     changes[key] = witness(proto, point, winners)
-            for name, bad in (("unauthorized", b and not a and not e),
-                              ("missing_management", m and not b),
-                              ("isolation_violation", b and f)):
-                if bad and name not in violations:
+            for name in violations_at(winners):
+                if name not in violations:
                     violations[name] = witness(proto, point, winners)
     except Exhausted:
         return {"status": "UNKNOWN", "reason": "budget exhausted", "cells": count}

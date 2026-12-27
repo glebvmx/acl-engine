@@ -14,7 +14,8 @@ from certificate import certificate, example
 import prove
 from prove import check_term
 from input_model import binding
-from acl_diff import Exhausted
+from acl_diff import Exhausted, MAX_RULES
+from scale import edge_in
 
 EMPTY = {"exceptions": [], "management": [], "forbidden": []}
 DNS = {"protocol": "udp", "src": "0.0.0.0/0", "dst": "255.255.255.255/32",
@@ -166,13 +167,60 @@ class Certificates(unittest.TestCase):
             with self.assertRaises(ValueError):
                 binding(snapshot([], [bad], EMPTY), report)
 
+    def test_edge_in(self):
+        docs = edge_in()
+        old, good, bad, guard = (docs[k] for k in ("current", "approved", "rejected", "operator"))
+        self.assertEqual((len(old), len(good), len(bad)), (128, 131, 131))
+        self.assertEqual([i for i in range(131) if good[i] != bad[i]], [46])
+        with self.assertRaises(Exhausted):
+            certificate(old, good, guard, budget=10000)
+        result, term, link = checked(old, good, guard)
+        self.assertEqual(result["status"], "PASS")
+        self.accepted(term, link)
+        changed = binding(snapshot(old, bad, guard), result)
+        digest, log = check_term(term, changed)
+        self.assertIsNone(digest)
+        self.assertIn(b"Binding.antt:", log)
+        self.assertIn(b"bound = (refl, refl)", log)
+        with patch("certificate.partition", side_effect=AssertionError("unexpected traversal")):
+            result, term = certificate(old, bad, guard, budget=10000)
+        self.assertEqual(set(result["violations"]), {"isolation_violation"})
+        w = result["violations"]["isolation_violation"]
+        self.assertEqual((w["src"], w["dst"], w["protocol"], w["dport"]),
+                         ("192.168.50.17", "10.0.0.5", "tcp", 22))
+        self.assertEqual(w["previous"], {"action": "deny", "index": None})
+        self.assertEqual(w["candidate"], {"action": "permit", "index": 46})
+        self.accepted(term, binding(snapshot(old, bad, guard), result))
+        with self.assertRaises(ValueError):
+            certificate(old, bad + [dict(SSH, dport=[443, 22])], guard)
+
+    def test_shadowed_suffix_needs_no_cut(self):
+        deny = dict(SSH, dst="0.0.0.0/0", dport=[0, 65535], action="deny")
+        report, term, link = checked([], [deny, SSH], EMPTY)
+        self.assertEqual(report["status"], "PASS")
+        self.assertIn("tcp = leaf", term)
+        self.accepted(term, link)
+        # A later unconditional deny cannot hide an earlier partial permit.
+        report, term, link = checked([], [SSH, deny], EMPTY)
+        self.assertEqual(report["violations"]["unauthorized"]["candidate"]["index"], 0)
+        self.accepted(term, link)
+        with self.assertRaises(ValueError):
+            certificate([], [deny, dict(SSH, src="0.0.0.0/33")], EMPTY)
+
+    def test_partial_exception_requires_split(self):
+        # The first permitted address is authorized. Only a later one refutes the change.
+        two = dict(SSH, dst="192.0.2.2/31")
+        report, term, link = checked([], [two], dict(EMPTY, exceptions=[SSH]))
+        self.assertEqual(report["violations"]["unauthorized"]["dst"], "192.0.2.3")
+        self.accepted(term, link)
+
     def test_limits(self):
         with self.assertRaises(Exhausted):
             certificate([], [SSH], EMPTY, budget=1)
-        with self.assertRaises(Exhausted):
-            certificate([], [SSH] * 65, EMPTY)
-        with self.assertRaises(Exhausted):
-            certificate([], [dict(SSH, action="deny", src=f"0.0.0.{i*2}/32") for i in range(60)], EMPTY)
+        with self.assertRaisesRegex(Exhausted, "certificate rule limit"):
+            certificate([SSH] * MAX_RULES, [SSH] * MAX_RULES, dict(EMPTY, exceptions=[SSH] * 65))
+        with patch("certificate.MAX_LEAVES", 3), self.assertRaisesRegex(Exhausted, "leaf limit"):
+            certificate([], [dict(SSH, action="deny")], EMPTY)
         with self.assertRaises(ValueError):
             certificate([], [dict(DNS, protocol="gre")], EMPTY)
 

@@ -16,15 +16,15 @@ The version numbers below describe development targets. No release has been tagg
 | v0.6.0 | Optimized classifier | Planned | Preserve validity, verdict and winning rule index for all normalized inputs. |
 | v0.7.0 | Control-plane integration | Planned | Define a consumer interface for HOP NOS AI and verify the supported nftables translation before deployment. |
 
-## Next milestone · 128 current rules, 131 proposed rules
+## Checked milestone · 128 current rules, 131 proposed rules
 
-The current certificate generator accepts **64 rules total** across the current, candidate, exception, management and forbidden ACLs. A diagnostic comparison can find a violating packet on a larger policy while the proof checker returns UNKNOWN. Increasing the limit alone would leave verification cost unpredictable.
+[Reproduce the EDGE-IN cases and inspect the measurements](docs/scaling.md). Both candidates differ at one rule. The verifier checks all five policy inputs in either case. Larger examples can still exhaust the work budget.
 
-- [ ] Add a deterministic pair of 128/131-rule fixtures. One must preserve management and isolation. The other must open TCP port 22 from a forbidden source.
-- [ ] Separate the cost of checking one violation from the cost of covering the entire packet domain. Both paths must validate all input ACLs.
-- [ ] Reduce unnecessary splits. Require a proof that pruning preserves the relevant ordered decisions.
-- [ ] Record elapsed time, peak memory, rule count, leaf count and proof size for 128, 256, 512 and 1,024 rules. Include overlapping and disjoint policies.
-- [ ] Obtain checked PASS and FAIL for the two reference cases. Require UNKNOWN under a deliberately insufficient budget and reject a changed input with the old certificate.
+- [x] Add a deterministic pair of 128/131-rule fixtures. One must preserve management and isolation. The other must open TCP port 22 from a forbidden source.
+- [x] Separate the cost of checking one violation from the cost of covering the entire packet domain. Both paths must validate all input ACLs.
+- [x] Reduce unnecessary splits. Require a proof that pruning preserves the relevant ordered decisions.
+- [x] Record elapsed time, peak memory, rule count, leaf count and proof size for 128, 256, 512 and 1,024 rules. Include overlapping and disjoint policies.
+- [x] Obtain checked PASS and FAIL for the two reference cases. Require UNKNOWN under a deliberately insufficient budget and reject a changed input with the old certificate.
 
 ## Proof work
 
