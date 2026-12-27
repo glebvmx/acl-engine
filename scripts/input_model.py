@@ -45,14 +45,19 @@ def list_term(rows):
     return " ∷\n    ".join([row_term(row) for row in rows] + ["[]"])
 
 
-def binding(raw, report, module="Certificate"):
+def binding(raw, report, module="Certificate", *, equivalent=False):
     """Require the claim and a proof of equality to an independent decoding."""
     if module not in ("Certificate", "Counterexample"):
         raise ValueError("unexpected proof module")
     # Re-read the same immutable snapshots, never the analyzer's parsed objects.
     docs = {name: json.loads(data.decode("utf-8"), object_pairs_hook=fields)
             for name, data in raw.items()}
-    guard = docs["operator"]
+    if equivalent:
+        if set(docs) != {"current", "candidate"}:
+            raise ValueError("unexpected inputs for equivalence")
+        guard = {"exceptions": [], "management": docs["current"], "forbidden": []}
+    else:
+        guard = docs["operator"]
     if type(guard) is not dict or set(guard) != set(OPERATOR):
         raise ValueError("invalid operator document")
     if report["status"] == "PASS" and not report["violations"]:
@@ -66,6 +71,10 @@ def binding(raw, report, module="Certificate"):
         "-- Generated from the original JSON values by scripts/input_model.py.",
         "from Rattle.check_acl.crate.proofs.Input use Documents, ReadAs, normalized",
         "from Rattle.check_acl.crate.proofs.Coverage use Preserved",
+    ]
+    if equivalent:
+        lines.append("from Rattle.check_acl.crate.proofs.PacketSets use Equivalent, same_access, both_ways")
+    lines.extend([
         f"from Rattle.check_acl.crate.proofs.{module} use policies, " + ", ".join(claims),
         "from std.List use [], ◌∷◌",
         "from std.Option use none, some",
@@ -75,7 +84,7 @@ def binding(raw, report, module="Certificate"):
         "submitted = record {",
         f'  current = {list_term(docs["current"])};',
         f'  candidate = {list_term(docs["candidate"])};',
-    ]
+    ])
     lines.extend(f"  {name} = {list_term(guard[name])};" for name in OPERATOR)
     lines.extend(["}", "", "pub bound : ReadAs submitted policies", "bound = (refl, refl)"])
     for claim in claims:
@@ -85,4 +94,12 @@ def binding(raw, report, module="Certificate"):
         else:
             lines.extend(["", f"pub submitted_{claim} : Preserved (normalized submitted) → ⊥",
                           f"submitted_{claim} ok = {claim} (subst Preserved bound.1 ok)"])
+    if equivalent:
+        pair = "(normalized submitted).current (normalized submitted).candidate"
+        if claims == ["safe"]:
+            lines.extend(["", f"pub same : Equivalent {pair}",
+                          f"same = same_access {pair} submitted_safe"])
+        else:
+            lines.extend(["", f"pub different : Equivalent {pair} → ⊥",
+                          f"different eq = submitted_{claims[0]} (both_ways {pair} eq)"])
     return "\n".join(lines) + "\n"

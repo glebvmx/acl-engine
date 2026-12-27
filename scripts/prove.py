@@ -15,11 +15,12 @@ from input_model import binding
 
 WORK = Path(".work")
 COVERAGE = Path("checks/proofs/Coverage.antt")
+SETS = Path("checks/proofs/PacketSets.antt")
 INPUT = Path("checks/proofs/Input.antt")
 BUILD = '''load("@rattle//bazel:rules.bzl", "rattle_library")
 rattle_library(name = "check_acl", deps = ["//:rattle_net_acl"])
 '''
-MODULES = "pub mod Coverage\npub mod Input\npub mod Certificate\npub mod Binding\n"
+MODULES = "pub mod Coverage\npub mod PacketSets\npub mod Input\npub mod Certificate\npub mod Binding\n"
 
 
 def digest(data):
@@ -40,6 +41,7 @@ def check_term(term, link):
             proofs / "Lib.antt": MODULES.encode(),
             proofs / "Coverage.antt": COVERAGE.read_bytes(),
             proofs / "Input.antt": INPUT.read_bytes(),
+            proofs / "PacketSets.antt": SETS.read_bytes(),
             proofs / "Certificate.antt": term.encode(),
             proofs / "Binding.antt": link.encode(),
         }
@@ -58,6 +60,7 @@ def check_term(term, link):
         if not all((base / f"check_acl.{suffix}").stat().st_size for suffix in ("theorem", "typing")):
             raise ValueError("missing theorem or typing evidence")
         return {"coverage_sha256": digest(files[proofs / "Coverage.antt"]),
+                "packet_sets_sha256": digest(files[proofs / "PacketSets.antt"]),
                 "input_model_sha256": digest(files[proofs / "Input.antt"])}, b""
 
 
@@ -73,13 +76,19 @@ def save_term(term):
     return str(path)
 
 
-def verify(current, candidate, operator, budget):
-    inputs = {name: read_input(path) for name, path in
-              (("current", current), ("candidate", candidate), ("operator", operator))}
-    report, term = certificate(inputs["current"][1], inputs["candidate"][1],
-                               inputs["operator"][1], budget)
+def verify(current, candidate, operator, budget, *, equivalent=False):
+    if equivalent != (operator is None):
+        raise ValueError("choose an operator policy or equivalence")
+    inputs = {"current": read_input(current), "candidate": read_input(candidate)}
+    if equivalent:
+        # No additions allowed. All previous permits must survive.
+        guard = {"exceptions": [], "management": inputs["current"][1], "forbidden": []}
+    else:
+        inputs["operator"] = read_input(operator)
+        guard = inputs["operator"][1]
+    report, term = certificate(inputs["current"][1], inputs["candidate"][1], guard, budget)
     snapshots = {name: value[0] for name, value in inputs.items()}
-    link = binding(snapshots, report)
+    link = binding(snapshots, report, equivalent=equivalent)
     WORK.mkdir(exist_ok=True)
     with (WORK / "verify.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -87,24 +96,32 @@ def verify(current, candidate, operator, budget):
         if hashes is None:
             (WORK / "proof-error.log").write_bytes(log)
             raise ValueError("AnTT check incomplete or rejected, see .work/proof-error.log")
-        return {"status": report["status"], "violations": report["violations"],
-                "certificate": save_term(term), "binding": save_term(link), **hashes,
-                "input_sha256": {name: digest(data) for name, data in snapshots.items()}}
+        evidence = {"certificate": save_term(term), "binding": save_term(link), **hashes,
+                    "input_sha256": {name: digest(data) for name, data in snapshots.items()}}
+        if equivalent:
+            directions = {"unauthorized": "added", "missing_management": "removed"}
+            if not report["violations"].keys() <= directions.keys():
+                raise ValueError("invalid comparison witness")
+            changes = {directions[k]: v for k, v in report["violations"].items()}
+            return {"status": "DIFFERENT" if changes else "EQUIVALENT", "changes": changes, **evidence}
+        return {**report, **evidence}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("current", type=Path)
     parser.add_argument("candidate", type=Path)
-    parser.add_argument("--operator", required=True, type=Path)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--operator", type=Path, help="check the operator's invariants")
+    mode.add_argument("--equivalent", action="store_true", help="compare permit sets in both directions")
     parser.add_argument("--budget", type=int, default=1_000_000)
     args = parser.parse_args()
     try:
-        result = verify(args.current, args.candidate, args.operator, args.budget)
+        result = verify(args.current, args.candidate, args.operator, args.budget, equivalent=args.equivalent)
     except (Exhausted, OSError, ValueError, RecursionError, subprocess.TimeoutExpired) as error:
         result = {"status": "UNKNOWN", "reason": str(error)}
     print(json.dumps(result, indent=2, sort_keys=True))
-    return {"PASS": 0, "FAIL": 1, "UNKNOWN": 2}[result["status"]]
+    return {"PASS": 0, "FAIL": 1, "EQUIVALENT": 0, "DIFFERENT": 1, "UNKNOWN": 2}[result["status"]]
 
 
 if __name__ == "__main__":

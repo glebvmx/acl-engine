@@ -1,0 +1,100 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Extensional properties are restricted to packets in the normalized universe.
+from std.Bool use Bool, true, false, not, ◌&&◌, ◌||◌
+from std.List use List, []
+from std.Path use ◌≡◌
+from Rattle.rattle_net_acl.specs use Packet, Rule, classify
+from Rattle.check_acl.crate.proofs.Coverage use Policies, IPv4, Preserved
+
+abbrev pub PacketSet : Type 0
+PacketSet = Packet → Bool
+
+abbrev pub permit_set : List Rule → PacketSet
+permit_set rs p = (classify p rs).permit
+
+abbrev pub intersection : PacketSet → PacketSet → PacketSet
+intersection a b p = a p && b p
+
+abbrev pub union : PacketSet → PacketSet → PacketSet
+union a b p = a p || b p
+
+abbrev pub complement : PacketSet → PacketSet
+complement a p = not (a p)
+
+abbrev pub difference : PacketSet → PacketSet → PacketSet
+difference a b = intersection a (complement b)
+
+abbrev pub Subset : PacketSet → PacketSet → Type 0
+Subset a b = (p : Packet) → IPv4 p → a p ≡ true → b p ≡ true
+
+abbrev pub Disjoint : PacketSet → PacketSet → Type 0
+Disjoint a b = (p : Packet) → IPv4 p → intersection a b p ≡ false
+
+abbrev pub Same : PacketSet → PacketSet → Type 0
+Same a b = (p : Packet) → IPv4 p → a p ≡ b p
+
+pub antisymmetric : (a b : PacketSet) → Subset a b → Subset b a → Same a b
+antisymmetric a b ab ba p h = grind_qf (ab p h, ba p h)
+
+pub inclusions : (a b : PacketSet) → Same a b → Subset a b × Subset b a
+inclusions a b eq = (λ p h x. grind_qf (eq p h), λ p h x. grind_qf (eq p h))
+
+-- Intersection and union are the greatest lower and least upper bounds.
+pub meet : (a b : PacketSet) →
+    Subset (intersection a b) a × Subset (intersection a b) b ×
+    ((c : PacketSet) → Subset c a → Subset c b → Subset c (intersection a b))
+meet a b = (λ p h x. grind_qf, λ p h x. grind_qf,
+            λ c ca cb p h x. grind_qf (ca p h x, cb p h x))
+
+pub join : (a b : PacketSet) →
+    Subset a (union a b) × Subset b (union a b) ×
+    ((c : PacketSet) → Subset a c → Subset b c → Subset (union a b) c)
+join a b = (λ p h x. grind_qf, λ p h x. grind_qf,
+            λ c ac bc p h x. grind_qf (ac p h, bc p h))
+
+pub remainder : (a b : PacketSet) →
+    Subset (difference a b) a × Disjoint (difference a b) b ×
+    ((c : PacketSet) → Subset c a → Disjoint c b → Subset c (difference a b))
+remainder a b = (λ p h x. grind_qf, λ p h. grind_qf,
+                 λ c ca cb p h x. grind_qf (ca p h x, cb p h))
+
+-- A change decomposes the union into retained, added and removed traffic.
+pub partition : (a b : PacketSet) →
+    Same a (union (intersection a b) (difference a b)) ×
+    Same b (union (intersection a b) (difference b a)) ×
+    Disjoint (intersection a b) (difference a b) ×
+    Disjoint (intersection a b) (difference b a) ×
+    Disjoint (difference b a) (difference a b)
+partition a b = (λ p h. grind_qf, λ p h. grind_qf, λ p h. grind_qf,
+                 λ p h. grind_qf, λ p h. grind_qf)
+
+pub complement_partition : (a : PacketSet) →
+    Disjoint a (complement a) × ((p : Packet) → IPv4 p → union a (complement a) p ≡ true)
+complement_partition a = (λ p h. grind_qf, λ p h. grind_qf)
+
+-- Interpret an existing whole-domain certificate as the three set obligations.
+pub guarantees : (c : Policies) → Preserved c →
+    Subset (difference (permit_set c.candidate) (permit_set c.current)) (permit_set c.exceptions) ×
+    Subset (permit_set c.management) (permit_set c.candidate) ×
+    Disjoint (permit_set c.candidate) (permit_set c.forbidden)
+guarantees c ok = (λ p h x. grind_qf (ok p h), λ p h x. grind_qf (ok p h),
+                   λ p h. grind_qf (ok p h))
+
+-- No expansion is allowed, and all previous permits are mandatory.
+abbrev pub comparison : List Rule → List Rule → Policies
+comparison a b = record {
+  current = a; candidate = b; exceptions = []; management = a; forbidden = [];
+}
+
+-- Access equality deliberately ignores the identity of the winning rule.
+-- Both inputs must be valid even if they happen to deny every packet.
+abbrev pub Equivalent : List Rule → List Rule → Type 0
+Equivalent a b = (p : Packet) → IPv4 p →
+    ((classify p a).valid ≡ true) × ((classify p b).valid ≡ true) × (permit_set a p ≡ permit_set b p)
+
+pub same_access : (a b : List Rule) → Preserved (comparison a b) → Equivalent a b
+same_access a b ok p h =
+  (grind_qf (ok p h), grind_qf (ok p h), grind_qf (ok p h, h.4))
+
+pub both_ways : (a b : List Rule) → Equivalent a b → Preserved (comparison a b)
+both_ways a b eq p h = grind_qf (eq p h, h.4)

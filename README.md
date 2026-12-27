@@ -42,6 +42,16 @@ python3 -BEs scripts/prove.py examples/current.json examples/candidate.json --op
 
 Treat a missing report or unexpected exit as inconclusive. A PASS applies only to the checked inputs. Keep the [operator policy](examples/operator.json) under separate control from the agent proposing the change.
 
+## Do two rulesets allow the same traffic?
+
+Split the authorized source subnet into [two halves](examples/split.json) and check the result with the same toolchain.
+
+```sh
+python3 -BEs scripts/prove.py examples/approved.json examples/split.json --equivalent
+```
+
+Expect **EQUIVALENT**. Both lists permit exactly the same packets, even though some winning rule indices change. A different permit set yields **DIFFERENT** with a checked witness. See [access equivalence](docs/verification.md#check-access-equivalence) for the proof and limits.
+
 ## What is checked?
 
 For each ACL, its allowed set consists of the packets that its first matching rule permits. Unmatched packets are denied. The operator supplies three independent ACLs.

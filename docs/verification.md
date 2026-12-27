@@ -37,6 +37,29 @@ The report identifies the exact input snapshots, coverage proof and input decode
 
 The analyzer and verifier have separate work accounting. Both default to 1,000,000 units and accept `--budget` up to 10,000,000. The verifier caps each ACL at 1,024 rules, all five together at 2,112 rules and the three positive proof trees together at 2,048 leaves. The Bazel check has a 90-second timeout. A missing or rejected proof yields UNKNOWN. See [work accounting and measurements](scaling.md).
 
+## Check access equivalence
+
+Use `--equivalent` to compare two ACLs. The first command below replaces one /24 source block with two /25 blocks. The second removes HTTPS access to the server.
+
+```sh
+python3 -BEs scripts/prove.py examples/approved.json examples/split.json --equivalent
+python3 -BEs scripts/prove.py examples/approved.json examples/current.json --equivalent
+```
+
+| Exit | Result | Evidence |
+| --- | --- | --- |
+| 0 | EQUIVALENT | Both ACLs are valid and permit the same normalized packets. |
+| 1 | DIFFERENT | AnTT checked a concrete packet with a changed verdict. See `changes.added` or `changes.removed`. |
+| 2 | UNKNOWN | No conclusion. Input validation, work limits and proof checks still apply. |
+
+The first command returns EQUIVALENT. A packet from `198.51.100.129` can match rule 1 instead of rule 0. Equivalence ignores winning indices and treats explicit and implicit denials alike. The second returns DIFFERENT with a removed permit to `192.0.2.10:443`. The checker can stop at one witness, so an absent direction does not prove that direction empty.
+
+[PacketSets.antt](../checks/proofs/PacketSets.antt) represents a set by a membership predicate. Its laws quantify over the normalized IPv4 domain. The intersection of the two permit sets contains the retained packets. The two differences contain added and removed packets. The proof shows that these three sets are disjoint and recover both permit sets. It also derives the exception, management and isolation obligations from a successful operator check.
+
+For equivalence, empty exceptions prohibit additions. Using the entire current ACL as required access prohibits removals. The forbidden ACL is empty. The theorems `same_access` and `both_ways` connect this construction to pointwise equality in both directions. The binding proves equality or refutes it on the two submitted ACLs. The current list counts twice toward the 2,112-rule aggregate limit.
+
+**Keep the checks separate.** Two identical ACLs can both violate isolation. Select `--operator` to check an operator policy. The CLI requires exactly one mode.
+
 ## What the proof covers
 
 [Coverage.antt](../checks/proofs/Coverage.antt) imports the [Rattle model](../specs/Lib.antt). The theorem `Preserved` quantifies over normalized IPv4 packets and requires all five classifications to be valid and all three violation flags to be false.

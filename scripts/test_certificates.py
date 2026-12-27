@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """Proof checks run under verify.sh's workspace lock."""
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 import json
 from pathlib import Path
@@ -213,6 +213,63 @@ class Certificates(unittest.TestCase):
         report, term, link = checked([], [two], dict(EMPTY, exceptions=[SSH]))
         self.assertEqual(report["violations"]["unauthorized"]["dst"], "192.0.2.3")
         self.accepted(term, link)
+
+    def compare_access(self, a, b, expected, *options):
+        with TemporaryDirectory(dir=".work") as scratch:
+            current, candidate = (Path(scratch) / name for name in ("current", "candidate"))
+            current.write_text(json.dumps(a))
+            candidate.write_text(json.dumps(b))
+            output = StringIO()
+            args = ["prove.py", str(current), str(candidate), "--equivalent", *options]
+            with (patch.object(prove, "WORK", Path(scratch)), patch.object(sys, "argv", args),
+                  redirect_stdout(output)):
+                code = prove.main()
+            report = json.loads(output.getvalue())
+            self.assertEqual(report["status"], expected, report)
+            self.assertEqual(code, {"EQUIVALENT": 0, "DIFFERENT": 1, "UNKNOWN": 2}[expected])
+            if expected == "UNKNOWN":
+                self.assertEqual(set(report), {"status", "reason"})
+                return
+            self.assertEqual(report["input_sha256"], {"current": prove.digest(current.read_bytes()),
+                                                     "candidate": prove.digest(candidate.read_bytes())})
+            link = Path(report["binding"]).read_text()
+            self.assertIn("pub same :" if code == 0 else "pub different :", link)
+            return report["changes"]
+
+    def test_equivalent_access(self):
+        split = [dict(PING, src=f"192.0.2.{n}/25") for n in (0, 128)]
+        # Keep every permit while changing the winning rule indices.
+        self.assertEqual(self.compare_access([PING, DNS], [DNS, *split], "EQUIVALENT"), {})
+        self.assertEqual(self.compare_access([dict(SSH, action="deny")], [], "EQUIVALENT"), {})
+
+    def test_inequivalent_access(self):
+        deny = dict(SSH, action="deny")
+        for a, b, direction in (([deny, SSH], [SSH, deny], "added"),
+                                ([SSH, deny], [deny, SSH], "removed")):
+            change = self.compare_access(a, b, "DIFFERENT")
+            self.assertEqual(set(change), {direction})
+            self.assertEqual(change[direction]["previous"], {"action": a[0]["action"], "index": 0})
+            self.assertEqual(change[direction]["candidate"], {"action": b[0]["action"], "index": 0})
+
+    def test_inconclusive_comparison(self):
+        self.compare_access([SSH], [SSH], "UNKNOWN", "--budget", "1")
+        self.compare_access([], [dict(SSH, dport=[23, 22])], "UNKNOWN")
+        self.compare_access([SSH] * MAX_RULES, [SSH] * MAX_RULES, "UNKNOWN")
+        args = ["prove.py", "a", "b", "--equivalent", "--operator", "guard"]
+        with (patch.object(sys, "argv", args), redirect_stderr(StringIO()),
+              self.assertRaises(SystemExit) as err):
+            prove.main()
+        self.assertEqual(err.exception.code, 2)
+
+    def test_operator_approval_cannot_prove_equivalence(self):
+        report, term = certificate([], [SSH], dict(EMPTY, exceptions=[SSH]))
+        self.assertEqual(report["status"], "PASS")
+        raw = {"current": b"[]", "candidate": json.dumps([SSH]).encode()}
+        link = binding(raw, report, equivalent=True)
+        digest, log = check_term(term, link)
+        self.assertIsNone(digest)
+        self.assertIn(b"Binding.antt:", log)
+        self.assertIn(b"bound = (refl, refl)", log)
 
     def test_limits(self):
         with self.assertRaises(Exhausted):
