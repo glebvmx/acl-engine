@@ -66,7 +66,7 @@ For each ACL, its allowed set consists of the packets that its first matching ru
 | Management access | Every packet permitted by `management` must remain permitted. |
 | Isolation | No packet permitted by `forbidden` may pass, even under an exception. |
 
-The [classifier](src/lib.rt) validates the full rule list and returns the decision and winning index without allocating memory. The [coverage proof](checks/proofs/Coverage.antt) checks that a proposed partition covers all normalized packets and that one representative is sufficient in each leaf. The [input proof](checks/proofs/Input.antt) checks the decoded fields and rule order against the numeric ACLs.
+The [classifier](src/lib.rt) validates the full rule list and returns the decision and winning index without allocating memory. For repeated lookups, [prepare the rules once](docs/verification.md#api) and reuse the immutable view. The [coverage proof](checks/proofs/Coverage.antt) checks that a proposed partition covers all normalized packets and that one representative is sufficient in each leaf. The [input proof](checks/proofs/Input.antt) checks the decoded fields and rule order against the numeric ACLs.
 
 ## Scope and limits
 

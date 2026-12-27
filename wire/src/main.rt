@@ -2,7 +2,7 @@
 //! Each two-bit field of the process exit status records one decision.
 //! 0 = implicit deny, 1 = explicit deny, 2 = permit, 3 = invalid.
 #![total]
-use rattle_net_acl::{classify, Decision, Packet, Rule, UDP};
+use rattle_net_acl::{prepare, Decision, Packet, Rule, UDP};
 
 fn code(d: Decision) -> u8
     ensures {
@@ -32,8 +32,9 @@ fn main() -> u8
     let b = Packet { src: 0x7f000001, dst: 0x7f000001, protocol: UDP, sport: 44000, dport: 42002 };
     let c = Packet { src: 0x7f000001, dst: 0x7f000001, protocol: UDP, sport: 44000, dport: 42003 };
     let d = Packet { src: 0x7f000002, dst: 0x7f000001, protocol: UDP, sport: 44000, dport: 42001 };
-    code(classify(&a, &rules))
-        + 4 * code(classify(&b, &rules))
-        + 16 * code(classify(&c, &rules))
-        + 64 * code(classify(&d, &rules))
+    let acl = prepare(&rules);
+    code(acl.classify(&a))
+        + 4 * code(acl.classify(&b))
+        + 16 * code(acl.classify(&c))
+        + 64 * code(acl.classify(&d))
 }

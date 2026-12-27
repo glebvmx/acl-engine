@@ -45,6 +45,18 @@ grep -q 'Checking the theorem of .*:reject_acl failed' .work/negative.log
 grep -q 'goal returns, line .*result ≡ 1' .work/negative.log
 grep -q 'found 1 error' .work/negative.log
 echo "False postcondition rejected"
+
+# Reuse the consumer to check that validation cannot outlive a mutable edit.
+cp scripts/reject_mutation.rt "$negative/src/main.rt"
+if build "//$negative:reject_acl" > .work/negative_mutation.log 2>&1; then
+    echo "Mutation of a borrowed ACL was accepted" >&2
+    exit 1
+fi
+grep -Fq 'error: this is assigned while it is borrowed' .work/negative_mutation.log
+grep -Fq 'rules[0].permit = true' .work/negative_mutation.log
+grep -Fq 'prepare(&rules)' .work/negative_mutation.log
+grep -Fq 'found 1 error' .work/negative_mutation.log
+echo "Mutation of a borrowed ACL rejected"
 rm -r -- "$negative"
 trap - EXIT
 

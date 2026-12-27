@@ -117,6 +117,16 @@ Addresses are unsigned 32-bit integers with the first octet in the high byte. Fo
 
 `classify(&packet, &rules)` checks the packet and **the entire ACL** before returning the first matching rule. A malformed rule after a permit invalidates the whole ACL. Two linear passes use borrowed slices and fixed-size values. Classification performs no dynamic allocation.
 
+For repeated lookups, `let acl = prepare(&rules);` checks the entire slice once. Inspect `acl.is_valid()` before using it. Even if a caller skips that check, an invalid policy produces the invalid decision for every packet. The view holds a shared borrow and the validation bit. Its private fields and checked invariant tie that bit to the same immutable rules. Prepare a fresh view after changing the rules.
+
+```rust
+let acl = prepare(&rules);
+let first_packet = acl.classify(&a);
+let second_packet = acl.classify(&b);
+```
+
+Both entry points have the same AnTT contract, `specs.classify`, including validity and the original zero-based index. Each prepared lookup still validates its packet. It scans until the first match without allocating or copying the ACL. For a valid list of N rules and K valid packets this saves (K − 1) × N validation checks. The worst-case lookup remains linear.
+
 | Decision | valid | permit | index |
 | --- | --- | --- | --- |
 | Invalid input | false | false | None |
@@ -163,11 +173,11 @@ export RATTLE_ROOT=/path/to/rattle/rattle
 ./scripts/verify.sh --netns
 ```
 
-The first verification run checks the library contracts, theorems and typing evidence and runs a linked consumer with 39 checks. A second consumer encodes four decisions in its exit status. The script checks both executables against their Rattle verdicts. A negative control must fail to prove that an empty policy permits a TCP packet. Its expected diagnostic is in `.work/negative.log`.
+The first verification run checks the library contracts, theorems and typing evidence and runs a linked consumer with 53 checks. A second consumer encodes four decisions in its exit status. The script checks both executables against their Rattle verdicts. A negative control must fail to prove that an empty policy permits a TCP packet. Its expected diagnostic is in `.work/negative.log`. A [second negative control](../scripts/reject_mutation.rt) must fail specifically at the assignment to a borrowed rule before the next prepared lookup. See `.work/negative_mutation.log`.
 
 The proof suite exercises all three protocols, all 33 IPv4 prefix lengths and all three violations. It also tries to reuse a correct proof with eight modified inputs. It requires rejection of a missing split, a false universal claim even with a complete partition, and a forged rule index.
 
-The optional network check also needs util-linux, iproute2, nftables and unprivileged user and network namespaces. It runs the offline analysis tests, including exhaustive comparisons on small domains, then runs the [wire probe](../wire/src/main.rt) and compares its decisions with actual UDP delivery and rule counters in a fresh loopback-only namespace. No host firewall changes or administrator access are required.
+The optional network check also needs util-linux, iproute2, nftables and unprivileged user and network namespaces. It runs the offline analysis tests, including exhaustive comparisons on small domains, then runs the [wire probe](../wire/src/main.rt) and compares its prepared classifier decisions with actual UDP delivery and rule counters in a fresh loopback-only namespace. No host firewall changes or administrator access are required.
 
 ## Assurance boundary
 

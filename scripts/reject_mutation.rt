@@ -1,0 +1,15 @@
+// SPDX-License-Identifier: Apache-2.0
+// This must fail borrow checking. A validated ACL must not observe later writes.
+#![total]
+use rattle_net_acl::{prepare, Packet, Rule, TCP};
+
+fn main() -> u8 {
+    let mut rules = [Rule {
+        src: 0, src_prefix: 0, dst: 0, dst_prefix: 0, protocol: TCP,
+        sport_lo: 0, sport_hi: 65535, dport_lo: 443, dport_hi: 443, permit: false,
+    }];
+    let acl = prepare(&rules);
+    rules[0].permit = true;
+    let p = Packet { src: 1, dst: 2, protocol: TCP, sport: 4321, dport: 443 };
+    if acl.classify(&p).permit { 1 } else { 0 }
+}

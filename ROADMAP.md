@@ -13,7 +13,7 @@ The version numbers below describe development targets. No release has been tagg
 | v0.3.0 | Packet sets | Checked | [Set laws](checks/proofs/PacketSets.antt) cover permit sets and disjoint changes. [Coverage](checks/proofs/Coverage.antt) handles split trees. |
 | v0.4.0 | Semantic diff and equivalence | Checked within limits | [Access equivalence](docs/verification.md#check-access-equivalence) and [single-rule shadowing](docs/verification.md#check-one-rule-for-shadowing) have certificates. Bulk counts remain diagnostic. |
 | v0.5.0 | Change verification | Checked within limits | [Certificates](checks/proofs/Certificate.antt), [counterexamples](checks/proofs/Counterexample.antt) and [input equality](checks/proofs/Input.antt) cover the normalized model. |
-| v0.6.0 | Optimized classifier | Planned | Preserve validity, verdict and winning rule index for all normalized inputs. |
+| v0.6.0 | Optimized classifier | Partial | [Prepared ACLs](docs/verification.md#api) reuse validation. Protocol and prefix indexing remain to be evaluated. |
 | v0.7.0 | Control-plane integration | Planned | Define a consumer interface for HOP NOS AI and verify the supported nftables translation before deployment. |
 
 ## Checked milestone · 128 current rules, 131 proposed rules
@@ -37,7 +37,7 @@ The version numbers below describe development targets. No release has been tagg
 
 ### Classification
 
-- [ ] Validate a policy once and bind the validated representation to immutable rules.
+- [x] Validate a policy once and bind the validated representation to immutable rules.
 - [ ] Evaluate protocol and prefix indexing against the linear reference.
 - [ ] Require the optimized path to return the same validity, permit decision and original rule index. Retain allocation-free packet classification.
 

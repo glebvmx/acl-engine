@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #![total]
 
-use rattle_net_acl::{audit_packet, cidr_contains, classify, port_in_range, Decision, Packet, Rule, UDP, TCP, ICMP};
+use rattle_net_acl::{audit_packet, cidr_contains, classify, port_in_range, prepare, Decision, Packet, Rule, UDP, TCP, ICMP};
 
 fn allows(d: Decision, index: usize) -> bool
     ensures { result ≡ (d.valid && d.permit && elim d.index [ Some i ↦ eqb i index | None ↦ false ]) }
@@ -50,6 +50,14 @@ fn loopback() -> u8
     if !implicit_deny(classify(&other, &rules)) { return 8; }
     let outside = Packet { src: 0x7f000001, dst: 0x7f000001, protocol: UDP, sport: 44000, dport: 42003 };
     if !implicit_deny(classify(&outside, &rules)) { return 9; }
+    let acl = prepare(&rules);
+    if !acl.is_valid() { return 60; }
+    if !allows(acl.classify(&p), 0) { return 61; }
+    if !denies(acl.classify(&q), 1) { return 62; }
+    if !implicit_deny(acl.classify(&other)) { return 63; }
+    if !invalid(acl.classify(&unknown)) { return 64; }
+    if !implicit_deny(acl.classify(&outside)) { return 65; }
+    if !implicit_deny(prepare(&[]).classify(&p)) { return 66; }
     0
 }
 
@@ -95,6 +103,10 @@ fn ordered_tcp() -> u8
     if !allows(classify(&other, &rules), 1) { return 23; }
     let miss = Packet { src: 0xc6336400, dst: 0xc000030b, protocol: TCP, sport: 65535, dport: 444 };
     if !implicit_deny(classify(&miss, &rules)) { return 24; }
+    let acl = prepare(&rules);
+    if !denies(acl.classify(&edge), 0) { return 67; }
+    if !allows(acl.classify(&lower), 1) { return 68; }
+    if !denies(acl.classify(&upper), 0) { return 69; }
     0
 }
 
@@ -115,6 +127,9 @@ fn icmp() -> u8
     if !allows(classify(&p, &rules), 0) { return 30; }
     if !invalid(classify(&bad, &rules)) { return 31; }
     if !invalid(classify(&p, &[restricted])) { return 32; }
+    let acl = prepare(&rules);
+    if !allows(acl.classify(&p), 0) { return 72; }
+    if !invalid(acl.classify(&bad)) { return 73; }
     0
 }
 
@@ -130,7 +145,11 @@ fn malformed() -> u8
         src: 0, src_prefix: 33, dst: 0, dst_prefix: 0, protocol: TCP,
         sport_lo: 0, sport_hi: 65535, dport_lo: 0, dport_hi: 65535, permit: false,
     };
-    if !invalid(classify(&p, &[pass, invalid_prefix])) { return 40; }
+    let malformed_rules = [pass, invalid_prefix];
+    if !invalid(classify(&p, &malformed_rules)) { return 40; }
+    let acl = prepare(&malformed_rules);
+    if acl.is_valid() { return 70; }
+    if !invalid(acl.classify(&p)) { return 71; }
     let inverted = Rule {
         src: 0, src_prefix: 0, dst: 0, dst_prefix: 0, protocol: UDP,
         sport_lo: 0, sport_hi: 65535, dport_lo: 80, dport_hi: 79, permit: false,
