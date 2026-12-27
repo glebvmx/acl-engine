@@ -31,7 +31,7 @@ python3 -BEs scripts/prove.py examples/current.json examples/candidate.json --op
 
 The first command proves the permitted change to a single host. The second intentionally exits 1. Its witness uses source `198.51.100.0:0` and destination `192.0.2.0:443`. Port zero and subnet base addresses are valid header values in this model. Every other process exit or missing report is inconclusive. No command commits a configuration.
 
-The report contains the SHA-256 of each input as read, the hash of the coverage proof source and a local path to a generated AnTT file. Compare its explicit policy values with the intended rules. The [positive example](checks/proofs/Certificate.antt) and [counterexample](checks/proofs/Counterexample.antt) are part of the regular proof build. The test suite checks them against the JSON files.
+The report identifies the exact input snapshots, coverage proof and input decoder by SHA-256. It gives two local paths. The `certificate` file contains the numeric ACLs and their proof. The `binding` file contains the original decoded field values, a checked equality with those ACLs and the preservation or refutation theorem for the submitted data. Both files are needed to inspect a result. See the [accepted example](checks/proofs/Certificate.antt) and [its binding](checks/proofs/Binding.antt), or the [counterexample](checks/proofs/Counterexample.antt) and [its binding](checks/proofs/CounterexampleBinding.antt).
 
 The checker uses the same work budget as the offline analyzer. The prototype limits generated proofs to 64 rules in total, 256 leaves per positive certificate across the three protocols and a 90-second check. The command takes the shared verification lock. The verifier returns UNKNOWN if a proof fails to check, even when the analyzer proposed PASS.
 
@@ -44,7 +44,16 @@ The checker uses the same work budget as the offline analyzer. The prototype lim
 3. Induction over ordered rules preserves first-match decisions and indices. The lemma `audit_same` lifts these equalities to the five-policy audit. Each leaf then needs one clean corner.
 4. Induction over the tree yields `sound`. The theorem `certify` combines all three protocol roots. For a rejected change, `refute` uses a normalized violating packet to contradict `Preserved`.
 
-The split tree is a proposal. Bad cuts cannot establish an unsafe change. The proof starts at the explicit policy values embedded in the AnTT file. The JSON parser, conversion to these values, invocation of the compiler and report serialization remain trusted code. Input hashes identify bytes and cannot establish translation correctness.
+## How input values reach the theorem
+
+The checker reads each JSON file once. Two paths consume the same immutable bytes.
+
+1. The analyzer computes numeric networks and half-open intervals and proposes a certificate.
+2. [The input adapter](scripts/input_model.py) separately loads the snapshots with duplicate-key rejection. It copies the decoded CIDR strings, protocols, actions and inclusive port pairs into ordered AnTT records. This path does not use the analyzer's IP parsing, range conversion or rule objects.
+3. [Input.antt](checks/proofs/Input.antt) parses decimal octets and prefix lengths, computes the network base, validates actions and protocols and checks the port encoding. Its `ReadAs` proposition requires both valid inputs and structural equality of all five lists with the certificate. Reordering a rule or removing a shadowed entry breaks the equality even if packet decisions would stay the same. Different host bits in the same CIDR are intentionally equivalent.
+4. The binding transports the proved claim across that equality. A certificate for another policy, or a failed binding check, yields UNKNOWN. A FAIL requires a verified counterexample for the submitted policy.
+
+AnTT starts at the decoded field values. The shared Python JSON library, the projection of keys and literals into those records, local compiler invocation and report serialization remain trusted. The proof does not parse raw UTF-8 JSON, authenticate the operator or guarantee that input files stay unchanged after reading. Compare the input hashes before reusing a result.
 
 ## Packet model
 
@@ -109,7 +118,7 @@ export RATTLE_ROOT=/path/to/rattle/rattle
 
 The first command checks the library contracts, theorems and typing evidence and runs a linked consumer with 39 checks. A second consumer encodes four decisions in its exit status. The script checks both executables against their Rattle verdicts. A negative control must fail to prove that an empty policy permits a TCP packet. Its expected diagnostic is in `.work/negative.log`.
 
-The proof suite exercises all three protocols and all three violations. It requires rejection of a missing split, a false universal claim even with a complete partition, and a forged rule index.
+The proof suite exercises all three protocols, all 33 IPv4 prefix lengths and all three violations. It also tries to reuse a correct proof with eight modified inputs. It requires rejection of a missing split, a false universal claim even with a complete partition, and a forged rule index.
 
 The optional network check also needs util-linux, iproute2, nftables and unprivileged user and network namespaces. It runs the offline analysis tests, including exhaustive comparisons on small domains, then runs the [wire probe](wire/src/main.rt) and compares its decisions with actual UDP delivery and rule counters in a fresh loopback-only namespace. No host firewall changes or administrator access are required.
 

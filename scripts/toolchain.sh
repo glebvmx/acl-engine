@@ -19,4 +19,3 @@ build() {
     bazel build 9>&- --override_module="rattle=$RATTLE_ROOT" --repository_disable_download \
         --color=no --curses=no --show_progress_rate_limit=20 "$@"
 }
-

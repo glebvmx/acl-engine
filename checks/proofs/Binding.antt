@@ -1,0 +1,25 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Generated from the original JSON values by scripts/input_model.py.
+from Rattle.check_acl.crate.proofs.Input use Documents, ReadAs, normalized
+from Rattle.check_acl.crate.proofs.Coverage use Preserved
+from Rattle.check_acl.crate.proofs.Certificate use policies, safe
+from std.List use [], ◌∷◌
+from std.Option use none, some
+from std.Path use refl, subst, sym
+
+abbrev pub submitted : Documents
+submitted = record {
+  current = [];
+  candidate = record { action = "permit"; protocol = "tcp"; src = "198.51.100.0/24"; dst = "192.0.2.10/32"; sport = some (0, 65535); dport = some (443, 443) } ∷
+    [];
+  exceptions = record { action = "permit"; protocol = "tcp"; src = "198.51.100.0/24"; dst = "192.0.2.10/32"; sport = some (0, 65535); dport = some (443, 443) } ∷
+    [];
+  management = [];
+  forbidden = [];
+}
+
+pub bound : ReadAs submitted policies
+bound = (refl, refl)
+
+pub submitted_safe : Preserved (normalized submitted)
+submitted_safe = subst Preserved (sym bound.1) safe

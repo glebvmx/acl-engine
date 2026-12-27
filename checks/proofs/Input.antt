@@ -1,0 +1,133 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Independent decoding of the values carried by the three input documents.
+-- Keep CIDRs as strings, inclusive ports as integers and missing ports as none.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌^◌
+from Prim.Native.Char use code
+from Prim.Native.String use String, char_at, compare, find, len, slice
+from native.Bool use eqb, leb, ltb
+from native.Compare use is_eq
+from std.Bool use Bool, cond, false, true, not, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+from Rattle.rattle_net_acl.specs use Rule
+from Rattle.check_acl.crate.proofs.Coverage use Policies
+
+pub record Row : Type 0 where
+  pub src : String
+  pub dst : String
+  pub action : String
+  pub protocol : String
+  pub sport : Option (ℕ × ℕ)
+  pub dport : Option (ℕ × ℕ)
+
+pub record Documents : Type 0 where
+  pub current : List Row
+  pub candidate : List Row
+  pub exceptions : List Row
+  pub management : List Row
+  pub forbidden : List Row
+
+abbrev equal : String → String → Bool
+equal s t = is_eq (compare s t)
+
+abbrev ascii : String → ℕ → ℕ
+ascii s i = code (char_at s i)
+
+abbrev digit : ℕ → Bool
+digit x = leb 48 x && leb x 57
+
+-- A decimal with at most three digits. 256 is outside both field domains.
+abbrev decimal : String → ℕ
+decimal s =
+  let a = ascii s 0 in
+  let b = ascii s 1 in
+  let c = ascii s 2 in
+  cond (eqb (len s) 1 && digit a) (a - 48)
+  (cond (eqb (len s) 2 && digit a && digit b) ((a - 48) * 10 + (b - 48))
+  (cond (eqb (len s) 3 && digit a && digit b && digit c)
+    ((a - 48) * 100 + (b - 48) * 10 + (c - 48)) 256))
+
+abbrev octet : String → ℕ
+octet s = cond (ltb 1 (len s) && eqb (ascii s 0) 48) 256 (decimal s)
+
+abbrev before : String → String → String
+before s mark = slice s 0 (find s mark)
+
+abbrev after : String → String → String
+after s mark = slice s (find s mark + 1) (len s)
+
+record Network : Type 0 where
+  valid : Bool
+  base : ℕ
+  prefix : ℕ
+
+abbrev network : String → Network
+network s =
+  let t = after s "." in
+  let u = after t "." in
+  let v = after u "." in
+  let a = octet (before s ".") in
+  let b = octet (before t ".") in
+  let c = octet (before u ".") in
+  let d = octet (before v "/") in
+  let suffix = after v "/" in
+  let k = decimal suffix in
+  let address = ((a * 256 + b) * 256 + c) * 256 + d in
+  let width = 2 ^ (32 - k) in
+  record {
+    valid = ltb (find s ".") (len s) && ltb (find t ".") (len t)
+      && ltb (find u ".") (len u) && ltb (find v "/") (len v)
+      && leb a 255 && leb b 255 && leb c 255 && leb d 255
+      && leb (len suffix) 2 && leb k 32;
+    base = address / width * width;
+    prefix = k;
+  }
+
+abbrev port_ok : Bool → Option (ℕ × ℕ) → Bool
+port_ok icmp none = icmp
+port_ok icmp (some pair) = not icmp && leb pair.0 pair.1 && leb pair.1 65535
+
+abbrev interval : Option (ℕ × ℕ) → ℕ × ℕ
+interval none = (0, 65535)
+interval (some pair) = pair
+
+abbrev valid_rule : Row → Bool
+valid_rule r =
+  let icmp = equal r.protocol "icmp" in
+  (equal r.action "permit" || equal r.action "deny")
+  && (icmp || equal r.protocol "tcp" || equal r.protocol "udp")
+  && (network r.src).valid && (network r.dst).valid
+  && port_ok icmp r.sport && port_ok icmp r.dport
+
+abbrev rule : Row → Rule
+rule r = record {
+  src = (network r.src).base; src_prefix = (network r.src).prefix;
+  dst = (network r.dst).base; dst_prefix = (network r.dst).prefix;
+  protocol = cond (equal r.protocol "tcp") 6 (cond (equal r.protocol "udp") 17 1);
+  sport_lo = (interval r.sport).0; sport_hi = (interval r.sport).1;
+  dport_lo = (interval r.dport).0; dport_hi = (interval r.dport).1;
+  permit = equal r.action "permit";
+}
+
+abbrev valid : List Row → Bool
+valid [] = true
+valid (r ∷ rs) = valid_rule r && valid rs
+
+abbrev rules : List Row → List Rule
+rules [] = []
+rules (r ∷ rs) = rule r ∷ rules rs
+
+abbrev pub normalized : Documents → Policies
+normalized d = record {
+  current = rules d.current;
+  candidate = rules d.candidate;
+  exceptions = rules d.exceptions;
+  management = rules d.management;
+  forbidden = rules d.forbidden;
+}
+
+-- Structural equality includes list length, order and every field of every rule.
+abbrev pub ReadAs : Documents → Policies → Type 0
+ReadAs d c = ((valid d.current && valid d.candidate && valid d.exceptions
+  && valid d.management && valid d.forbidden) ≡ true) × (normalized d ≡ c)

@@ -1,11 +1,19 @@
 # SPDX-License-Identifier: Apache-2.0
 """Proof checks run under verify.sh's workspace lock."""
+from contextlib import redirect_stdout
+from io import StringIO
+import json
 from pathlib import Path
 import re
+import sys
+from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 from certificate import certificate, example
+import prove
 from prove import check_term
+from input_model import binding
 from acl_diff import Exhausted
 
 EMPTY = {"exceptions": [], "management": [], "forbidden": []}
@@ -16,13 +24,23 @@ SSH = {"protocol": "tcp", "src": "0.0.0.0/0", "dst": "192.0.2.2/32",
        "sport": [0, 65535], "dport": [22, 22], "action": "permit"}
 
 
+def snapshot(a, b, guard):
+    return {name: json.dumps(rules).encode() for name, rules in
+            (("current", a), ("candidate", b), ("operator", guard))}
+
+
+def checked(a, b, guard):
+    report, term = certificate(a, b, guard)
+    return report, term, binding(snapshot(a, b, guard), report)
+
+
 class Certificates(unittest.TestCase):
-    def accepted(self, term):
-        digest, log = check_term(term)
+    def accepted(self, term, link):
+        digest, log = check_term(term, link)
         self.assertIsNotNone(digest, log.decode(errors="replace")[-1800:])
 
-    def rejected(self, term, expected):
-        digest, log = check_term(term)
+    def rejected(self, term, link, expected):
+        digest, log = check_term(term, link)
         self.assertIsNone(digest)
         self.assertIn(b"Certificate.antt:", log)
         self.assertIn(expected.encode(), log)
@@ -31,37 +49,122 @@ class Certificates(unittest.TestCase):
     def test_checked_sources_match_json(self):
         for filename, module in (("approved.json", "Certificate"), ("candidate.json", "Counterexample")):
             self.assertEqual(example(filename), Path(f"checks/proofs/{module}.antt").read_text())
+            raw = {key: (Path("examples") / name).read_bytes() for key, name in
+                   (("current", "current.json"), ("candidate", filename), ("operator", "operator.json"))}
+            report, _ = certificate(*(json.loads(val) for val in raw.values()))
+            source = "Binding" if module == "Certificate" else "CounterexampleBinding"
+            self.assertEqual(binding(raw, report, module), Path(f"checks/proofs/{source}.antt").read_text())
 
     def test_missing_split(self):
         term = re.sub(r"(?m)^tcp = .*", "tcp = leaf", example("approved.json"))
-        self.rejected(term, "false ≡ true")
+        self.rejected(term, Path("checks/proofs/Binding.antt").read_text(), "false ≡ true")
 
     def test_false_claim_despite_complete_partition(self):
         any_tcp = dict(SSH, dst="0.0.0.0/0", dport=[0, 65535])
         _, approved = certificate([], [any_tcp], dict(EMPTY, exceptions=[any_tcp]))
         forged = re.sub(r"(?s)  exceptions = .*?;\n  management", "  exceptions = [];\n  management", approved)
         self.assertIn("tcp = leaf", forged)
-        self.rejected(forged, "false ≡ true")
+        link = binding(snapshot([], [any_tcp], EMPTY), {"status": "PASS", "violations": {}})
+        self.rejected(forged, link, "false ≡ true")
 
     def test_forged_index(self):
         term = example("candidate.json").replace("index = some 0", "index = some 1")
-        self.rejected(term, "unauthorized_candidate")
+        raw = {name: Path(f"examples/{name}.json").read_bytes()
+               for name in ("current", "candidate", "operator")}
+        report, _ = certificate(*(json.loads(val) for val in raw.values()))
+        self.rejected(term, binding(raw, report), "unauthorized_candidate")
 
     def test_three_protocols(self):
         block = dict(SSH, src="10.0.0.0/8", action="deny")
         policy = [block, SSH, DNS, PING]
         guard = dict(EMPTY, management=[DNS, PING], forbidden=[dict(block, action="permit")])
-        report, term = certificate([SSH, DNS, PING], policy, guard)
+        report, term, link = checked([SSH, DNS, PING], policy, guard)
         self.assertEqual(report["status"], "PASS")
-        self.accepted(term)
+        self.accepted(term, link)
 
     def test_all_violation_types(self):
-        report, term = certificate([PING], [dict(PING, action="deny"), DNS],
+        report, term, link = checked([PING], [dict(PING, action="deny"), DNS],
                                    dict(EMPTY, management=[PING], forbidden=[DNS]))
         self.assertEqual(report["status"], "FAIL")
         self.assertEqual(set(report["violations"]),
                          {"unauthorized", "missing_management", "isolation_violation"})
-        self.accepted(term)
+        self.accepted(term, link)
+
+    def test_mismatched_documents(self):
+        # This certificate is valid on its own. These inputs must never inherit it.
+        deny = dict(DNS, action="deny")
+        guard = dict(EMPTY, exceptions=[DNS], management=[PING], forbidden=[SSH])
+        report, term, link = checked([PING], [deny, DNS, PING], guard)
+        self.assertEqual(report["status"], "PASS")
+        self.accepted(term, link)
+        cases = [
+            ("order", [PING], [DNS, deny, PING], guard),
+            ("old", [], [deny, DNS, PING], guard),
+            ("drop shadow", [PING], [deny, PING], guard),
+            ("operator", [PING], [deny, DNS, PING], dict(guard, exceptions=[SSH], forbidden=[DNS])),
+            ("port", [PING], [dict(deny, dport=[53, 54]), DNS, PING], guard),
+            ("prefix", [PING], [deny, DNS, dict(PING, src="192.0.2.5/25")], guard),
+            ("action", [PING], [deny, DNS, dict(PING, action="deny")], guard),
+            ("protocol", [PING], [deny, dict(DNS, protocol="tcp"), PING], guard),
+        ]
+        for name, a, b, operator in cases:
+            with self.subTest(name=name):
+                changed = binding(snapshot(a, b, operator), report)
+                result, log = check_term(term, changed)
+                self.assertIsNone(result)
+                self.assertIn(b"Binding.antt:", log)
+                self.assertIn(b"bound = (refl, refl)", log)
+
+    def test_cli_rejects_proof_for_different_input(self):
+        # Simulate an analyzer that proves the permitted /32 in place of the proposed /24.
+        def wrong_policy(current, candidate, operator, budget):
+            return certificate(current, operator["exceptions"], operator, budget)
+
+        args = ["prove.py", "examples/current.json", "examples/candidate.json",
+                "--operator", "examples/operator.json"]
+        output = StringIO()
+        with TemporaryDirectory(dir=".work") as scratch:
+            with (patch.object(prove, "WORK", Path(scratch)), patch.object(sys, "argv", args),
+                  patch.object(prove, "certificate", wrong_policy), redirect_stdout(output)):
+                self.assertEqual(prove.main(), 2)
+            report = json.loads(output.getvalue())
+            self.assertEqual(report["status"], "UNKNOWN")
+            self.assertNotIn("certificate", report)
+            self.assertNotIn("binding", report)
+            message = (Path(scratch) / "proof-error.log").read_text()
+            self.assertIn("Binding.antt:", message)
+            self.assertIn("bound = (refl, refl)", message)
+
+    def test_equivalent_spellings(self):
+        # Nonzero host bits and escaped JSON characters must preserve meaning.
+        report, term = certificate([PING], [PING], EMPTY)
+        encoded = snapshot([dict(PING, src="192.0.2.255/24")], [PING], EMPTY)
+        encoded["candidate"] = encoded["candidate"].replace(b"icmp", br"\u0069cmp")
+        self.accepted(term, binding(encoded, report))
+
+    def test_all_prefixes(self):
+        rules = [dict(SSH, src=f"203.0.113.253/{i}", dst=f"192.0.2.193/{32-i}") for i in range(33)]
+        report, term, link = checked([], rules, EMPTY)
+        self.assertEqual(report["status"], "FAIL")
+        self.accepted(term, link)
+
+    def test_invalid_action_even_when_deny_matches_default(self):
+        report, term = certificate([], [dict(SSH, action="deny")], EMPTY)
+        link = binding(snapshot([], [dict(SSH, action="reject")], EMPTY), report)
+        result, log = check_term(term, link)
+        self.assertIsNone(result)
+        self.assertIn(b"Binding.antt:", log)
+        self.assertIn("false ≡ true".encode(), log)
+
+    def test_invalid_submitted_values(self):
+        report, _ = certificate([], [], EMPTY)
+        for bad in [b'[{"src":"x","src":"y"}]', b'[{"src":22}]',
+                    b'[{"src":"bad"}]', b'{"current": []}']:
+            with self.assertRaises(ValueError):
+                binding(dict(snapshot([], [], EMPTY), candidate=bad), report)
+        for bad in [dict(SSH, src='a"b'), dict(SSH, protocol="tcp\n"), dict(SSH, sport=[False, 1])]:
+            with self.assertRaises(ValueError):
+                binding(snapshot([], [bad], EMPTY), report)
 
     def test_limits(self):
         with self.assertRaises(Exhausted):

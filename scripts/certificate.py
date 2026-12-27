@@ -100,7 +100,7 @@ def certificate(current, candidate, guard, budget=1_000_000):
                 f"{name}_refutes = refute policies {p} (omega, omega, omega, omega, refl) refl", ""])
     else:
         raise ValueError("missing proof claim")
-    return result, "\n".join(lines) + "\n"
+    return result, "\n".join(lines).rstrip() + "\n"
 
 
 def example(name):

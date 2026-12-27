@@ -277,4 +277,3 @@ certify c tcp udp icmp ok6 ok17 ok1 p h =
 pub refute : (c : Policies) (p : Packet) → IPv4 p →
     clean (report c p) ≡ false → Preserved c → ⊥
 refute c p h bad ok = true≢false (sym (ok p h) ∙ bad)
-

@@ -30,4 +30,3 @@ pub unauthorized_candidate : (report policies unauthorized_packet).candidate ≡
 unauthorized_candidate = refl
 pub unauthorized_refutes : Preserved policies → ⊥
 unauthorized_refutes = refute policies unauthorized_packet (omega, omega, omega, omega, refl) refl
-

@@ -1,0 +1,88 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Project the original JSON values into AnTT without using the ACL normalizer."""
+import json
+import re
+
+OPERATOR = ("exceptions", "management", "forbidden")
+TEXT = ("action", "protocol", "src", "dst")
+PORTS = ("sport", "dport")
+FAILURES = ("unauthorized", "missing_management", "isolation_violation")
+
+
+def fields(pairs):
+    obj = dict(pairs)
+    if len(pairs) != len(obj):
+        raise ValueError("duplicate key in submitted JSON")
+    return obj
+
+
+def literal(value):
+    # No quotes, escapes, comments or source-language syntax can enter a literal.
+    if type(value) is not str or not re.fullmatch(r"[a-z0-9./]{1,18}", value):
+        raise ValueError("unsupported text in submitted rule")
+    return f'"{value}"'
+
+
+def interval(value):
+    if (type(value) is not list or len(value) != 2
+            or any(type(n) is not int or not 0 <= n <= 65535 for n in value)):
+        raise ValueError("invalid submitted interval")
+    return f"some ({value[0]}, {value[1]})"
+
+
+def row_term(row):
+    if type(row) is not dict or set(row) not in (set(TEXT), set(TEXT + PORTS)):
+        raise ValueError("invalid submitted rule fields")
+    terms = [f"{key} = {literal(row[key])}" for key in TEXT]
+    for key in PORTS:
+        terms.append(f"{key} = " + (interval(row[key]) if key in row else "none"))
+    return "record { " + "; ".join(terms) + " }"
+
+
+def list_term(rows):
+    if type(rows) is not list:
+        raise ValueError("expected ordered ACL array")
+    return " ∷\n    ".join([row_term(row) for row in rows] + ["[]"])
+
+
+def binding(raw, report, module="Certificate"):
+    """Require the claim and a proof of equality to an independent decoding."""
+    if module not in ("Certificate", "Counterexample"):
+        raise ValueError("unexpected proof module")
+    # Re-read the same immutable snapshots, never the analyzer's parsed objects.
+    docs = {name: json.loads(data.decode("utf-8"), object_pairs_hook=fields)
+            for name, data in raw.items()}
+    guard = docs["operator"]
+    if type(guard) is not dict or set(guard) != set(OPERATOR):
+        raise ValueError("invalid operator document")
+    if report["status"] == "PASS" and not report["violations"]:
+        claims = ["safe"]
+    elif report["status"] == "FAIL" and report["violations"] and set(report["violations"]) <= set(FAILURES):
+        claims = [f"{name}_refutes" for name in FAILURES if name in report["violations"]]
+    else:
+        raise ValueError("inconsistent claim")
+    lines = [
+        "-- SPDX-License-Identifier: Apache-2.0",
+        "-- Generated from the original JSON values by scripts/input_model.py.",
+        "from Rattle.check_acl.crate.proofs.Input use Documents, ReadAs, normalized",
+        "from Rattle.check_acl.crate.proofs.Coverage use Preserved",
+        f"from Rattle.check_acl.crate.proofs.{module} use policies, " + ", ".join(claims),
+        "from std.List use [], ◌∷◌",
+        "from std.Option use none, some",
+        "from std.Path use refl, subst, sym",
+        "",
+        "abbrev pub submitted : Documents",
+        "submitted = record {",
+        f'  current = {list_term(docs["current"])};',
+        f'  candidate = {list_term(docs["candidate"])};',
+    ]
+    lines.extend(f"  {name} = {list_term(guard[name])};" for name in OPERATOR)
+    lines.extend(["}", "", "pub bound : ReadAs submitted policies", "bound = (refl, refl)"])
+    for claim in claims:
+        if claim == "safe":
+            lines.extend(["", "pub submitted_safe : Preserved (normalized submitted)",
+                          "submitted_safe = subst Preserved (sym bound.1) safe"])
+        else:
+            lines.extend(["", f"pub submitted_{claim} : Preserved (normalized submitted) → ⊥",
+                          f"submitted_{claim} ok = {claim} (subst Preserved bound.1 ok)"])
+    return "\n".join(lines) + "\n"
