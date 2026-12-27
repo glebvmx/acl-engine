@@ -1,0 +1,100 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ, ◌+◌, ◌/◌, ◌^◌, ◌-◌
+from native.Bool use eqb, leb
+from std.Bool use Bool, cond, false, true, not, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+
+-- An address is in a block when its block number equals the network's.
+abbrev pub same_block : ℕ → ℕ → ℕ → Bool
+same_block address network prefix =
+  cond (leb prefix 32)
+    (eqb (address / 2 ^ (32 - prefix)) (network / 2 ^ (32 - prefix)))
+    false
+
+abbrev pub in_interval : ℕ → ℕ → ℕ → Bool
+in_interval port lo hi = cond (leb lo port) (leb port hi) false
+
+pub record Packet : Type 0 where
+  pub src : ℕ
+  pub dst : ℕ
+  pub protocol : ℕ
+  pub sport : ℕ
+  pub dport : ℕ
+
+pub record Rule : Type 0 where
+  pub src : ℕ
+  pub src_prefix : ℕ
+  pub dst : ℕ
+  pub dst_prefix : ℕ
+  pub protocol : ℕ
+  pub sport_lo : ℕ
+  pub sport_hi : ℕ
+  pub dport_lo : ℕ
+  pub dport_hi : ℕ
+  pub permit : Bool
+
+pub record Decision : Type 0 where
+  pub valid : Bool
+  pub permit : Bool
+  pub index : Option ℕ
+
+abbrev pub transport : ℕ → Bool
+transport proto = eqb proto 6 || eqb proto 17
+
+abbrev pub packet_ok : Packet → Bool
+packet_ok p = transport p.protocol ||
+  (eqb p.protocol 1 && eqb p.sport 0 && eqb p.dport 0)
+
+abbrev pub rule_ok : Rule → Bool
+rule_ok r = leb r.src_prefix 32 && leb r.dst_prefix 32 &&
+  cond (eqb r.protocol 1)
+    (eqb r.sport_lo 0 && eqb r.sport_hi 65535 && eqb r.dport_lo 0 && eqb r.dport_hi 65535)
+    (transport r.protocol && leb r.sport_lo r.sport_hi && leb r.dport_lo r.dport_hi)
+
+abbrev pub policy_ok : List Rule → Bool
+policy_ok [] = true
+policy_ok (r ∷ rest) = rule_ok r && policy_ok rest
+
+abbrev pub matches : Packet → Rule → Bool
+matches p r = eqb p.protocol r.protocol &&
+  same_block p.src r.src r.src_prefix && same_block p.dst r.dst r.dst_prefix &&
+  (eqb p.protocol 1 || (in_interval p.sport r.sport_lo r.sport_hi &&
+    in_interval p.dport r.dport_lo r.dport_hi))
+
+abbrev pub reject : Decision
+reject = record { valid = false; permit = false; index = none }
+
+-- Ordered reference semantics, with the next zero-based position carried explicitly.
+abbrev pub first : Packet → ℕ → List Rule → Decision
+first _ _ [] = record { valid = true; permit = false; index = none }
+first p i (r ∷ rest) = cond (matches p r)
+  (record { valid = true; permit = r.permit; index = some i })
+  (first p (i + 1) rest)
+
+abbrev pub classify : Packet → List Rule → Decision
+classify p rs = cond (packet_ok p && policy_ok rs) (first p 0 rs) reject
+
+-- Local evidence for one packet. A clean result is not universal coverage.
+pub record Audit : Type 0 where
+  pub previous : Decision
+  pub candidate : Decision
+  pub valid : Bool
+  pub unauthorized : Bool
+  pub missing_management : Bool
+  pub isolation_violation : Bool
+
+abbrev pub evidence : Decision → Decision → Decision → Decision → Decision → Audit
+evidence a b e m f =
+  let ok = a.valid && b.valid && e.valid && m.valid && f.valid in
+  record {
+    previous = a;
+    candidate = b;
+    valid = ok;
+    unauthorized = ok && b.permit && not a.permit && not e.permit;
+    missing_management = ok && m.permit && not b.permit;
+    isolation_violation = ok && b.permit && f.permit;
+  }
+
+abbrev pub audit : Packet → List Rule → List Rule → List Rule → List Rule → List Rule → Audit
+audit p a b e m f = evidence (classify p a) (classify p b) (classify p e) (classify p m) (classify p f)

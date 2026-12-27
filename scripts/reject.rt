@@ -1,0 +1,11 @@
+// SPDX-License-Identifier: Apache-2.0
+// Deliberately false contract for the negative control. Never link this as a passing test.
+#![total]
+use rattle_net_acl::{classify, Packet, TCP};
+
+fn main() -> u8
+    ensures { result ≡ 1 }
+{
+    let packet = Packet { src: 1, dst: 2, protocol: TCP, sport: 1234, dport: 443 };
+    if classify(&packet, &[]).permit { 1 } else { 0 }
+}

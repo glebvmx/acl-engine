@@ -1,0 +1,21 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.rattle_net_acl.crate.given use valid_policy-given, first-given
+use Rattle.rattle_net_acl.specs as specs
+from Prim.Native.Nat use ◌+◌, ◌≤◌
+from native.List use length
+from std.Path use ◌≡◌
+
+abbrev pub valid_policy {𝓁} : valid_policy-given {𝓁, _}
+valid_policy = record {
+  loop-rule = λ now. specs.policy_ok now.rule-iterator ≡ specs.policy_ok now.rules.now;
+}
+
+abbrev pub first {𝓁} : first-given {𝓁, _}
+first = record {
+  loop-rule = λ now.
+    (specs.first now.p.now now.index now.rule-iterator ≡ specs.first now.p.now 0 now.rules.now)
+    × (now.index + length now.rule-iterator ≤ length now.rules.now);
+}

@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: Apache-2.0
+# Sourced from the root of this project with errexit and pipefail.
+export PATH="/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH"
+: "${RATTLE_ROOT:?Set RATTLE_ROOT to the Rattle Bazel module directory}"
+RATTLE_ROOT=$(realpath "$RATTLE_ROOT")
+source_rev=3237c1496bb7566637d2bacf51c67d8c984d4e56
+compiler=f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0
+test "$(git -C "$RATTLE_ROOT" rev-parse HEAD)" = "$source_rev"
+changes=$(git --no-optional-locks -C "$RATTLE_ROOT" status --porcelain --untracked-files=all -- \
+    compiler logic antt library bazel ../antt ../x86-model)
+if [[ -n $changes ]]; then
+    echo "Modified toolchain sources. Check the pinned dependency." >&2
+    exit 1
+fi
+printf '%s  %s\n' "$compiler" "$RATTLE_ROOT/build/rattle" | sha256sum --check
+export USE_BAZEL_VERSION="$(cat .bazelversion)"
+# Do not let the persistent Bazel server inherit the verification lock.
+build() {
+    bazel build 9>&- --override_module="rattle=$RATTLE_ROOT" --repository_disable_download \
+        --color=no --curses=no --show_progress_rate_limit=20 "$@"
+}
+

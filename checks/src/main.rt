@@ -1,0 +1,189 @@
+// SPDX-License-Identifier: Apache-2.0
+#![total]
+
+use rattle_net_acl::{audit_packet, cidr_contains, classify, port_in_range, Decision, Packet, Rule, UDP, TCP, ICMP};
+
+fn allows(d: Decision, index: usize) -> bool
+    ensures { result ≡ (d.valid && d.permit && elim d.index [ Some i ↦ eqb i index | None ↦ false ]) }
+{
+    d.valid && d.permit && match d.index { Some(i) => i == index, None => false }
+}
+
+fn denies(d: Decision, index: usize) -> bool
+    ensures { result ≡ (d.valid && not d.permit && elim d.index [ Some i ↦ eqb i index | None ↦ false ]) }
+{
+    d.valid && !d.permit && match d.index { Some(i) => i == index, None => false }
+}
+
+fn invalid(d: Decision) -> bool
+    ensures { result ≡ (not d.valid && not d.permit && elim d.index [ Some _ ↦ false | None ↦ true ]) }
+{
+    !d.valid && !d.permit && d.index.is_none()
+}
+
+fn implicit_deny(d: Decision) -> bool
+    ensures { result ≡ (d.valid && not d.permit && elim d.index [ Some _ ↦ false | None ↦ true ]) }
+{
+    d.valid && !d.permit && d.index.is_none()
+}
+
+fn loopback() -> u8
+    ensures { result ≡ 0 }
+{
+    let p = Packet { src: 0x7f000001, dst: 0x7f000001, protocol: UDP, sport: 44000, dport: 42001 };
+    let q = Packet { src: 0x7f000001, dst: 0x7f000001, protocol: UDP, sport: 44000, dport: 42002 };
+    let pass = Rule {
+        src: 0x7f000001, src_prefix: 32, dst: 0, dst_prefix: 0, protocol: UDP,
+        sport_lo: 0, sport_hi: 65535, dport_lo: 42001, dport_hi: 42001, permit: true,
+    };
+    let block = Rule {
+        src: 0, src_prefix: 0, dst: 0, dst_prefix: 0, protocol: UDP,
+        sport_lo: 0, sport_hi: 65535, dport_lo: 42001, dport_hi: 42002, permit: false,
+    };
+    let rules = [pass, block];
+    if !allows(classify(&p, &rules), 0) { return 4; }
+    if !denies(classify(&q, &rules), 1) { return 5; }
+    if !implicit_deny(classify(&p, &[])) { return 6; }
+    let unknown = Packet { src: 0x7f000001, dst: 0x7f000001, protocol: 47, sport: 0, dport: 0 };
+    if !invalid(classify(&unknown, &rules)) { return 7; }
+    let other = Packet { src: 0x7f000001, dst: 0x7f000001, protocol: TCP, sport: 44000, dport: 42001 };
+    if !implicit_deny(classify(&other, &rules)) { return 8; }
+    let outside = Packet { src: 0x7f000001, dst: 0x7f000001, protocol: UDP, sport: 44000, dport: 42003 };
+    if !implicit_deny(classify(&outside, &rules)) { return 9; }
+    0
+}
+
+fn boundaries() -> u8
+    ensures { result ≡ 0 }
+{
+    if !port_in_range(443, 443, 443) { return 1; }
+    if !cidr_contains(0xc0000201, 0xc0000200, 24) { return 2; }
+    if cidr_contains(0xc0000301, 0xc0000200, 24) { return 3; }
+    if !cidr_contains(0xffffffff, 0, 0) { return 10; }
+    if !cidr_contains(0xffffffff, 0xffffffff, 32) { return 11; }
+    if cidr_contains(0xfffffffe, 0xffffffff, 32) { return 12; }
+    if !cidr_contains(0xfffffffe, 0xffffffff, 31) { return 13; }
+    if cidr_contains(1, 1, 33) { return 14; }
+    if cidr_contains(0, 0, 255) { return 15; }
+    if !port_in_range(0, 0, 0) { return 16; }
+    if !port_in_range(65535, 65535, 65535) { return 17; }
+    if port_in_range(80, 81, 80) { return 18; }
+    if port_in_range(444, 0, 443) { return 19; }
+    0
+}
+
+fn ordered_tcp() -> u8
+    ensures { result ≡ 0 }
+{
+    let rules = [
+        Rule {
+            src: 0xc6336400, src_prefix: 24, dst: 0xc000020a, dst_prefix: 32, protocol: TCP,
+            sport_lo: 1024, sport_hi: 65535, dport_lo: 443, dport_hi: 443, permit: false,
+        },
+        Rule {
+            src: 0, src_prefix: 0, dst: 0xc0000200, dst_prefix: 24, protocol: TCP,
+            sport_lo: 0, sport_hi: 65535, dport_lo: 443, dport_hi: 444, permit: true,
+        },
+    ];
+    let edge = Packet { src: 0xc63364ff, dst: 0xc000020a, protocol: TCP, sport: 1024, dport: 443 };
+    if !denies(classify(&edge, &rules), 0) { return 20; }
+    let lower = Packet { src: 0xc63364ff, dst: 0xc000020a, protocol: TCP, sport: 1023, dport: 443 };
+    if !allows(classify(&lower, &rules), 1) { return 21; }
+    let upper = Packet { src: 0xc6336400, dst: 0xc000020a, protocol: TCP, sport: 65535, dport: 443 };
+    if !denies(classify(&upper, &rules), 0) { return 22; }
+    let other = Packet { src: 0xc6336400, dst: 0xc000020b, protocol: TCP, sport: 65535, dport: 444 };
+    if !allows(classify(&other, &rules), 1) { return 23; }
+    let miss = Packet { src: 0xc6336400, dst: 0xc000030b, protocol: TCP, sport: 65535, dport: 444 };
+    if !implicit_deny(classify(&miss, &rules)) { return 24; }
+    0
+}
+
+fn icmp() -> u8
+    ensures { result ≡ 0 }
+{
+    let p = Packet { src: 0, dst: 1, protocol: ICMP, sport: 0, dport: 0 };
+    let bad = Packet { src: 0, dst: 1, protocol: ICMP, sport: 1, dport: 0 };
+    let ok = Rule {
+        src: 0, src_prefix: 0, dst: 0, dst_prefix: 0, protocol: ICMP,
+        sport_lo: 0, sport_hi: 65535, dport_lo: 0, dport_hi: 65535, permit: true,
+    };
+    let restricted = Rule {
+        src: 0, src_prefix: 0, dst: 0, dst_prefix: 0, protocol: ICMP,
+        sport_lo: 0, sport_hi: 65535, dport_lo: 0, dport_hi: 443, permit: true,
+    };
+    let rules = [ok];
+    if !allows(classify(&p, &rules), 0) { return 30; }
+    if !invalid(classify(&bad, &rules)) { return 31; }
+    if !invalid(classify(&p, &[restricted])) { return 32; }
+    0
+}
+
+fn malformed() -> u8
+    ensures { result ≡ 0 }
+{
+    let p = Packet { src: 1, dst: 1, protocol: UDP, sport: 1234, dport: 53 };
+    let pass = Rule {
+        src: 0, src_prefix: 0, dst: 0, dst_prefix: 0, protocol: UDP,
+        sport_lo: 0, sport_hi: 65535, dport_lo: 0, dport_hi: 65535, permit: true,
+    };
+    let invalid_prefix = Rule {
+        src: 0, src_prefix: 33, dst: 0, dst_prefix: 0, protocol: TCP,
+        sport_lo: 0, sport_hi: 65535, dport_lo: 0, dport_hi: 65535, permit: false,
+    };
+    if !invalid(classify(&p, &[pass, invalid_prefix])) { return 40; }
+    let inverted = Rule {
+        src: 0, src_prefix: 0, dst: 0, dst_prefix: 0, protocol: UDP,
+        sport_lo: 0, sport_hi: 65535, dport_lo: 80, dport_hi: 79, permit: false,
+    };
+    if !invalid(classify(&p, &[inverted])) { return 41; }
+    let unknown = Rule {
+        src: 0, src_prefix: 0, dst: 0, dst_prefix: 0, protocol: 255,
+        sport_lo: 0, sport_hi: 65535, dport_lo: 0, dport_hi: 65535, permit: true,
+    };
+    if !invalid(classify(&p, &[unknown])) { return 42; }
+    0
+}
+
+fn changes() -> u8
+    ensures { result ≡ 0 }
+{
+    let https = Packet { src: 0xc6336401, dst: 0xc000020a, protocol: TCP, sport: 4096, dport: 443 };
+    let outside = Packet { src: 0xc6336401, dst: 0xc000020b, protocol: TCP, sport: 4096, dport: 443 };
+    let narrow = [Rule {
+        src: 0xc6336400, src_prefix: 24, dst: 0xc000020a, dst_prefix: 32, protocol: TCP,
+        sport_lo: 0, sport_hi: 65535, dport_lo: 443, dport_hi: 443, permit: true,
+    }];
+    let wide = [Rule {
+        src: 0xc6336400, src_prefix: 24, dst: 0xc0000200, dst_prefix: 24, protocol: TCP,
+        sport_lo: 0, sport_hi: 65535, dport_lo: 443, dport_hi: 443, permit: true,
+    }];
+    let strict = audit_packet(&https, &[], &narrow, &[], &[], &[]);
+    if !strict.valid || !strict.unauthorized { return 50; }
+    if !implicit_deny(strict.previous) || !allows(strict.candidate, 0) { return 51; }
+
+    let ok = audit_packet(&https, &[], &wide, &narrow, &[], &[]);
+    if !ok.valid || ok.unauthorized || ok.missing_management || ok.isolation_violation { return 52; }
+    let extra = audit_packet(&outside, &[], &wide, &narrow, &[], &[]);
+    if !extra.valid || !extra.unauthorized { return 53; }
+    let lost = audit_packet(&https, &narrow, &[], &[], &narrow, &[]);
+    if !lost.valid || !lost.missing_management || lost.unauthorized { return 54; }
+    let isolated = audit_packet(&https, &[], &wide, &narrow, &[], &narrow);
+    if !isolated.valid || !isolated.isolation_violation || isolated.unauthorized { return 55; }
+    let both = audit_packet(&https, &[], &wide, &[], &[], &narrow);
+    if !both.valid || !both.isolation_violation || !both.unauthorized { return 56; }
+    let same = audit_packet(&https, &narrow, &narrow, &[], &[], &narrow);
+    if !same.valid || !same.isolation_violation || same.unauthorized { return 57; }
+    let broken = [Rule {
+        src: 0, src_prefix: 0, dst: 0, dst_prefix: 33, protocol: TCP,
+        sport_lo: 0, sport_hi: 65535, dport_lo: 0, dport_hi: 65535, permit: true,
+    }];
+    let unknown = audit_packet(&https, &[], &wide, &broken, &[], &[]);
+    if unknown.valid { return 58; }
+    0
+}
+
+fn main() -> u8
+    ensures { result ≡ 0 }
+{
+    boundaries() + loopback() + ordered_tcp() + icmp() + malformed() + changes()
+}

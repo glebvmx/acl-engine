@@ -1,0 +1,2 @@
+module(name = "rattle_net_acl")
+bazel_dep(name = "rattle")

@@ -1,0 +1,280 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- A split tree is untrusted. Its leaves must cover all policies uniformly.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌/◌, ◌^◌, ◌-◌, ◌<◌, ◌≤◌
+from native.Bool use eqb, leb, ltb
+from native.Nat use div-mul-le_self, le-div_iff_mul-le, le_trans, pow-le-pow_right
+from std.Bool use Bool, true≢false, cond, false, true, not, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Path use refl, sym, ap, ◌≡◌, ◌∙◌
+from Rattle.rattle_net_acl.specs use
+  Rule, Packet, Decision, Audit, first, matches, packet_ok, policy_ok,
+  classify, audit, evidence, same_block, in_interval
+
+pub record Span : Type 0 where
+  pub lo : ℕ
+  pub hi : ℕ
+
+abbrev pub span : ℕ → ℕ → Span
+span a b = record { lo = a; hi = b }
+
+abbrev In : ℕ → Span → Type 0
+In x s = (s.lo ≤ x) × (x ≤ s.hi)
+
+-- For a fixed positive divisor integer division preserves order.
+monotone : (x y d : ℕ) → 0 < d → x ≤ y → x / d ≤ y / d
+monotone x y d pos le =
+  (le-div_iff_mul-le {k = d} {x = x / d} {y = y} pos).1 (le_trans (div-mul-le_self x d) le)
+
+positive : (e : ℕ) → 0 < 2 ^ e
+positive e = pow-le-pow_right {n = 2} omega {i = 0} {j = e} omega
+
+abbrev block : Span → ℕ → Span
+block s k = span (s.lo / 2 ^ (32 - k)) (s.hi / 2 ^ (32 - k))
+
+block_in : (s : Span) (x k : ℕ) → In x s → In (x / 2 ^ (32 - k)) (block s k)
+block_in s x k h =
+  (monotone s.lo x _ (positive (32 - k)) h.0, monotone x s.hi _ (positive (32 - k)) h.1)
+
+-- 'always' and 'never' are independent sufficient tests. Between them is
+-- uncertainty, which can only be discharged by a finer split.
+pub record Test : Type 0 where
+  pub always : Bool
+  pub never : Bool
+
+abbrev Exact : Test → Bool → Type 0
+Exact t b = ((t.always ≡ true) → b ≡ true) × ((t.never ≡ true) → b ≡ false)
+
+abbrev both : Test → Test → Test
+both u v = record { always = u.always && v.always; never = u.never || v.never }
+
+both_ok : (u v : Test) (a b : Bool) → Exact u a → Exact v b → Exact (both u v) (a && b)
+both_ok u v a b x y = (λ h. grind_qf, λ h. grind_qf)
+
+abbrev fixed : Bool → Test
+fixed b = record { always = b; never = not b }
+
+fixed_ok : (b : Bool) → Exact (fixed b) b
+fixed_ok b = (λ h. h, λ h. grind_qf)
+
+abbrev port : Span → ℕ → ℕ → Test
+port s a b = record {
+  always = leb a s.lo && leb s.hi b;
+  never = ltb s.hi a || ltb b s.lo;
+}
+
+port_ok : (s : Span) (x a b : ℕ) → In x s → Exact (port s a b) (in_interval x a b)
+port_ok s x a b inside = (λ h. grind_qf, λ h. grind_qf)
+
+abbrev singleton : Span → ℕ → Test
+singleton s a = port s a a
+
+singleton_ok : (s : Span) (x a : ℕ) → In x s → Exact (singleton s a) (eqb x a)
+singleton_ok s x a inside = (λ h. grind_qf, λ h. grind_qf)
+
+abbrev addr : Span → ℕ → ℕ → Test
+addr s n k = both (fixed (leb k 32)) (singleton (block s k) (n / 2 ^ (32 - k)))
+
+addr_ok : (s : Span) (x n k : ℕ) → In x s → Exact (addr s n k) (same_block x n k)
+addr_ok s x n k inside =
+  let q = singleton_ok (block s k) _ (n / 2 ^ (32 - k)) (block_in s x k inside) in
+  (λ h. grind_qf, λ h. grind_qf)
+
+
+pub record Box : Type 0 where
+  pub protocol : ℕ
+  pub src : Span
+  pub dst : Span
+  pub sport : Span
+  pub dport : Span
+
+abbrev box : ℕ → Span → Span → Span → Span → Box
+box t s d a b = record { protocol = t; src = s; dst = d; sport = a; dport = b }
+
+abbrev pub Inside : Packet → Box → Type 0
+Inside p b = (p.protocol ≡ b.protocol) × In p.src b.src × In p.dst b.dst
+              × In p.sport b.sport × In p.dport b.dport
+
+abbrev corner : Box → Packet
+corner b = record {
+  src = b.src.lo; dst = b.dst.lo; protocol = b.protocol;
+  sport = b.sport.lo; dport = b.dport.lo;
+}
+
+corner_in : (p : Packet) (b : Box) → Inside p b → Inside (corner b) b
+corner_in p b h = (refl, (omega, omega), (omega, omega), (omega, omega), (omega, omega))
+
+abbrev ports : Box → Rule → Test
+ports b r = cond (eqb b.protocol 1) (fixed true)
+  (both (port b.sport r.sport_lo r.sport_hi) (port b.dport r.dport_lo r.dport_hi))
+
+abbrev test : Box → Rule → Test
+test b r = both (both (both (fixed (eqb b.protocol r.protocol))
+    (addr b.src r.src r.src_prefix)) (addr b.dst r.dst r.dst_prefix)) (ports b r)
+
+ports_ok : (p : Packet) (b : Box) (r : Rule) → Inside p b →
+    Exact (ports b r) (eqb p.protocol 1 ||
+      (in_interval p.sport r.sport_lo r.sport_hi && in_interval p.dport r.dport_lo r.dport_hi))
+ports_ok p b r h =
+  let s = port_ok b.sport p.sport r.sport_lo r.sport_hi h.3 in
+  let d = port_ok b.dport p.dport r.dport_lo r.dport_hi h.4 in
+  (λ e. grind_qf, λ e. grind_qf)
+
+test_ok : (p : Packet) (b : Box) (r : Rule) → Inside p b → Exact (test b r) (matches p r)
+test_ok p b r h =
+  let prot : Exact (fixed (eqb b.protocol r.protocol)) (eqb p.protocol r.protocol)
+      = (λ e. grind_qf, λ e. grind_qf) in
+  let src = addr_ok b.src p.src r.src r.src_prefix h.1 in
+  let dst = addr_ok b.dst p.dst r.dst r.dst_prefix h.2 in
+  both_ok _ _ _ _ (both_ok _ _ _ _ (both_ok _ _ _ _ prot src) dst) (ports_ok p b r h)
+
+
+abbrev decided : Test → Bool
+decided t = t.always || t.never
+
+unique : (t : Test) (a b : Bool) → decided t ≡ true → Exact t a → Exact t b → a ≡ b
+unique t a b ok x y = grind_qf
+
+abbrev uniform : Box → List Rule → Bool
+uniform b [] = true
+uniform b (r ∷ rest) = decided (test b r) && uniform b rest
+
+-- Equality includes the index. Even an explicit deny stays distinguishable
+-- from an implicit one when we move from the corner to another packet.
+first_same : (p : Packet) (b : Box) (i : ℕ) (rs : List Rule) →
+    Inside p b → uniform b rs ≡ true → first p i rs ≡ first (corner b) i rs
+first_same p b i [] h ok = refl
+first_same p b i (r ∷ rs) h ok =
+  let head = unique (test b r) _ _ grind_qf (test_ok p b r h) (test_ok (corner b) b r (corner_in p b h)) in
+  let tail = first_same p b (i + 1) rs h grind_qf in
+  grind_qf
+
+classify_same : (p : Packet) (b : Box) (rs : List Rule) →
+    Inside p b → packet_ok p ≡ true → packet_ok (corner b) ≡ true →
+    uniform b rs ≡ true → classify p rs ≡ classify (corner b) rs
+classify_same p b rs h vp vc ok = grind_qf (first_same p b 0 rs h ok)
+
+
+pub record Policies : Type 0 where
+  pub current : List Rule
+  pub candidate : List Rule
+  pub exceptions : List Rule
+  pub management : List Rule
+  pub forbidden : List Rule
+
+abbrev pub report : Policies → Packet → Audit
+report c p = audit p c.current c.candidate c.exceptions c.management c.forbidden
+
+abbrev pub clean : Audit → Bool
+clean a = a.valid && not a.unauthorized && not a.missing_management && not a.isolation_violation
+
+abbrev stable : Policies → Box → Bool
+stable c b = uniform b c.current && uniform b c.candidate && uniform b c.exceptions
+  && uniform b c.management && uniform b c.forbidden
+
+pub audit_same : (c : Policies) (b : Box) (p : Packet) →
+    Inside p b → packet_ok p ≡ true → packet_ok (corner b) ≡ true →
+    stable c b ≡ true → report c p ≡ report c (corner b)
+audit_same c b p h vp vc ok =
+  let a = classify_same p b c.current h vp vc grind_qf in
+  let d = classify_same p b c.candidate h vp vc grind_qf in
+  let e = classify_same p b c.exceptions h vp vc grind_qf in
+  let m = classify_same p b c.management h vp vc grind_qf in
+  let f = classify_same p b c.forbidden h vp vc grind_qf in
+  λ i. evidence (a i) (d i) (e i) (m i) (f i)
+
+abbrev pub Safe : Policies → Box → Type 0
+Safe c b = (p : Packet) → Inside p b → packet_ok p ≡ true → clean (report c p) ≡ true
+
+abbrev leaf_ok : Policies → Box → Bool
+leaf_ok c b = packet_ok (corner b) && stable c b && clean (report c (corner b))
+
+leaf_sound : (c : Policies) (b : Box) → leaf_ok c b ≡ true → Safe c b
+leaf_sound c b ok p h vp =
+  ap clean (audit_same c b p h vp grind_qf grind_qf) ∙ grind_qf
+
+
+pub data Axis : Type 0 where
+  source destination source_port destination_port : Axis
+
+pub data Tree : Type 0 where
+  leaf : Tree
+  cut : Axis → ℕ → Tree → Tree → Tree
+
+abbrev narrow : Axis → (Span → Span) → Box → Box
+narrow source f b = box b.protocol (f b.src) b.dst b.sport b.dport
+narrow destination f b = box b.protocol b.src (f b.dst) b.sport b.dport
+narrow source_port f b = box b.protocol b.src b.dst (f b.sport) b.dport
+narrow destination_port f b = box b.protocol b.src b.dst b.sport (f b.dport)
+
+-- The cut stores the last integer on the left. Natural addition cannot wrap.
+abbrev left : Axis → ℕ → Box → Box
+left a n = narrow a (λ s. span s.lo n)
+
+abbrev right : Axis → ℕ → Box → Box
+right a n = narrow a (λ s. span (n + 1) s.hi)
+
+choose : {P : Type 0} → (b : Bool) → (b ≡ true → P) → (b ≡ false → P) → P
+choose true t f = t refl
+choose false t f = f refl
+
+join : (c : Policies) (a : Axis) (n : ℕ) (b : Box) →
+    Safe c (left a n b) → Safe c (right a n b) → Safe c b
+join c source n b l r p h v =
+  choose (leb p.src n)
+    (λ le. l p (h.0, (h.1.0, grind_qf), h.2, h.3, h.4) v)
+    (λ gt. r p (h.0, (grind_qf, h.1.1), h.2, h.3, h.4) v)
+join c destination n b l r p h v =
+  choose (leb p.dst n)
+    (λ le. l p (h.0, h.1, (h.2.0, grind_qf), h.3, h.4) v)
+    (λ gt. r p (h.0, h.1, (grind_qf, h.2.1), h.3, h.4) v)
+join c source_port n b l r p h v =
+  choose (leb p.sport n)
+    (λ le. l p (h.0, h.1, h.2, (h.3.0, grind_qf), h.4) v)
+    (λ gt. r p (h.0, h.1, h.2, (grind_qf, h.3.1), h.4) v)
+join c destination_port n b l r p h v =
+  choose (leb p.dport n)
+    (λ le. l p (h.0, h.1, h.2, h.3, (h.4.0, grind_qf)) v)
+    (λ gt. r p (h.0, h.1, h.2, h.3, (grind_qf, h.4.1)) v)
+
+abbrev pub check : Policies → Box → Tree → Bool
+check c b leaf = leaf_ok c b
+check c b (cut a n l r) = check c (left a n b) l && check c (right a n b) r
+
+pub sound : (c : Policies) (b : Box) (t : Tree) → check c b t ≡ true → Safe c b
+sound c b leaf ok = leaf_sound c b ok
+sound c b (cut a n l r) ok =
+  join c a n b (sound c (left a n b) l grind_qf) (sound c (right a n b) r grind_qf)
+
+
+abbrev root : ℕ → ℕ → Box
+root proto last_port = box proto (span 0 4294967295) (span 0 4294967295)
+  (span 0 last_port) (span 0 last_port)
+
+-- Exactly the normalized packet universe of the Rattle interface.
+abbrev pub IPv4 : Packet → Type 0
+IPv4 p = (p.src ≤ 4294967295) × (p.dst ≤ 4294967295)
+    × (p.sport ≤ 65535) × (p.dport ≤ 65535) × (packet_ok p ≡ true)
+
+abbrev pub Preserved : Policies → Type 0
+Preserved c = (p : Packet) → IPv4 p → clean (report c p) ≡ true
+
+pub certify : (c : Policies) (tcp udp icmp : Tree) →
+    check c (root 6 65535) tcp ≡ true →
+    check c (root 17 65535) udp ≡ true →
+    check c (root 1 0) icmp ≡ true → Preserved c
+certify c tcp udp icmp ok6 ok17 ok1 p h =
+  choose (eqb p.protocol 6)
+    (λ t. sound c (root 6 65535) tcp ok6 p
+       (grind_qf, (omega, h.0), (omega, h.1), (omega, h.2), (omega, h.3)) h.4)
+    (λ nt. choose (eqb p.protocol 17)
+       (λ u. sound c (root 17 65535) udp ok17 p
+          (grind_qf, (omega, h.0), (omega, h.1), (omega, h.2), (omega, h.3)) h.4)
+       (λ nu. sound c (root 1 0) icmp ok1 p
+          (grind_qf, (omega, h.0), (omega, h.1), (omega, grind_qf), (omega, grind_qf)) h.4))
+
+
+-- A failed audit of a single well-formed packet refutes universal safety.
+pub refute : (c : Policies) (p : Packet) → IPv4 p →
+    clean (report c p) ≡ false → Preserved c → ⊥
+refute c p h bad ok = true≢false (sym (ok p h) ∙ bad)
+

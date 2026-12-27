@@ -1,0 +1,226 @@
+// SPDX-License-Identifier: Apache-2.0
+#![total]
+
+/// Inclusive bounds. An inverted interval contains no ports.
+pub fn port_in_range(port: u16, lo: u16, hi: u16) -> bool
+    ensures { result ≡ specs.in_interval port lo hi }
+{
+    lo <= port && port <= hi
+}
+
+/// IPv4 inputs have the first octet in the most significant byte.
+/// Host bits of network are ignored. Prefix lengths above 32 never match.
+pub fn cidr_contains(address: u32, network: u32, prefix: u8) -> bool
+    ensures { result ≡ specs.same_block address network prefix }
+{
+    if prefix > 32 {
+        return false;
+    }
+    // Widen before shifting so /0 can discard all 32 address bits.
+    let shift = 32u64 - (prefix as u64);
+    ((address as u64) >> shift) == ((network as u64) >> shift)
+}
+
+use core::marker::Model;
+
+pub const ICMP: u8 = 1;
+pub const TCP: u8 = 6;
+pub const UDP: u8 = 17;
+
+/// A normalized IPv4 packet. ICMP uses zero for both unused port fields.
+#[derive(Drop)]
+pub struct Packet {
+    pub src: u32,
+    pub dst: u32,
+    pub protocol: u8,
+    pub sport: u16,
+    pub dport: u16,
+}
+
+impl Model for Packet {
+    ghost Value = { specs.Packet };
+    ghost Packet = {
+        λ src dst protocol sport dport. record {
+            src = src;
+            dst = dst;
+            protocol = protocol;
+            sport = sport;
+            dport = dport;
+        }
+    };
+}
+
+/// For ICMP the only permitted port encoding is the unrestricted interval.
+#[derive(Drop)]
+pub struct Rule {
+    pub src: u32,
+    pub src_prefix: u8,
+    pub dst: u32,
+    pub dst_prefix: u8,
+    pub protocol: u8,
+    pub sport_lo: u16,
+    pub sport_hi: u16,
+    pub dport_lo: u16,
+    pub dport_hi: u16,
+    pub permit: bool,
+}
+
+impl Model for Rule {
+    ghost Value = { specs.Rule };
+    ghost Rule = {
+        λ src src_prefix dst dst_prefix protocol sport_lo sport_hi dport_lo dport_hi permit. record {
+            src = src;
+            src_prefix = src_prefix;
+            dst = dst;
+            dst_prefix = dst_prefix;
+            protocol = protocol;
+            sport_lo = sport_lo;
+            sport_hi = sport_hi;
+            dport_lo = dport_lo;
+            dport_hi = dport_hi;
+            permit = permit;
+        }
+    };
+}
+
+/// An invalid input and an implicit deny both have no winning rule.
+#[derive(Drop)]
+pub struct Decision {
+    pub valid: bool,
+    pub permit: bool,
+    pub index: Option<usize>,
+}
+
+impl Model for Decision {
+    ghost Value = { specs.Decision };
+    ghost Decision = {
+        λ valid permit index. record {
+            valid = valid;
+            permit = permit;
+            index = index;
+        }
+    };
+}
+
+fn transport(protocol: u8) -> bool
+    ensures { result ≡ specs.transport protocol }
+{
+    protocol == TCP || protocol == UDP
+}
+
+pub fn valid_packet(p: &Packet) -> bool
+    ensures { result ≡ specs.packet_ok p.now }
+{
+    transport(p.protocol) || (p.protocol == ICMP && p.sport == 0 && p.dport == 0)
+}
+
+pub fn valid_rule(r: &Rule) -> bool
+    ensures { result ≡ specs.rule_ok r.now }
+{
+    if r.src_prefix > 32 || r.dst_prefix > 32 { return false; }
+    if r.protocol == ICMP {
+        return r.sport_lo == 0 && r.sport_hi == 65535
+            && r.dport_lo == 0 && r.dport_hi == 65535;
+    }
+    transport(r.protocol) && r.sport_lo <= r.sport_hi && r.dport_lo <= r.dport_hi
+}
+
+pub fn valid_policy(rules: &[Rule]) -> bool
+    ensures { result ≡ specs.policy_ok rules.now }
+{
+    for rule in rules {
+        if !valid_rule(rule) { return false; }
+    }
+    true
+}
+
+fn matches(p: &Packet, r: &Rule) -> bool
+    ensures { result ≡ specs.matches p.now r.now }
+{
+    if p.protocol != r.protocol { return false; }
+    if !cidr_contains(p.src, r.src, r.src_prefix) { return false; }
+    if !cidr_contains(p.dst, r.dst, r.dst_prefix) { return false; }
+    p.protocol == ICMP || (port_in_range(p.sport, r.sport_lo, r.sport_hi)
+        && port_in_range(p.dport, r.dport_lo, r.dport_hi))
+}
+
+/// Check the entire ACL before permitting anything, even if its first rule matches.
+pub fn classify(p: &Packet, rules: &[Rule]) -> Decision
+    ensures { result ≡ specs.classify p.now rules.now }
+{
+    if !valid_packet(p) || !valid_policy(rules) {
+        return Decision { valid: false, permit: false, index: None };
+    }
+    first(p, rules)
+}
+
+fn first(p: &Packet, rules: &[Rule]) -> Decision
+    ensures { result ≡ specs.first p.now 0 rules.now }
+{
+    let mut index: usize = 0;
+    for rule in rules {
+        if matches(p, rule) {
+            return Decision { valid: true, permit: rule.permit, index: Some(index) };
+        }
+        index += 1;
+    }
+    Decision { valid: true, permit: false, index: None }
+}
+
+/// A single packet can refute a proposed change. It cannot authorize a policy.
+#[derive(Drop)]
+pub struct Audit {
+    pub previous: Decision,
+    pub candidate: Decision,
+    pub valid: bool,
+    pub unauthorized: bool,
+    pub missing_management: bool,
+    pub isolation_violation: bool,
+}
+
+impl Model for Audit {
+    ghost Value = { specs.Audit };
+    ghost Audit = {
+        λ previous candidate valid unauthorized missing_management isolation_violation. record {
+            previous = previous;
+            candidate = candidate;
+            valid = valid;
+            unauthorized = unauthorized;
+            missing_management = missing_management;
+            isolation_violation = isolation_violation;
+        }
+    };
+}
+
+/// Each operator-controlled set is represented by the packets its ACL permits.
+/// Use an empty exceptions slice for strict non-expansion. Discard invalid audits.
+pub fn audit_packet(
+    p: &Packet,
+    current: &[Rule],
+    proposed: &[Rule],
+    exceptions: &[Rule],
+    management: &[Rule],
+    forbidden: &[Rule],
+) -> Audit
+    ensures {
+        result ≡ specs.audit p.now current.now proposed.now exceptions.now management.now forbidden.now
+    }
+{
+    let a = classify(p, current);
+    let b = classify(p, proposed);
+    let e = classify(p, exceptions);
+    let m = classify(p, management);
+    let f = classify(p, forbidden);
+    let ok = a.valid && b.valid && e.valid && m.valid && f.valid;
+    let unauthorized = ok && b.permit && !a.permit && !e.permit;
+    let missing_management = ok && m.permit && !b.permit;
+    let isolation_violation = ok && b.permit && f.permit;
+    Audit {
+        previous: a,
+        candidate: b,
+        valid: ok,
+        unauthorized,
+        missing_management,
+        isolation_violation,
+    }
+}
