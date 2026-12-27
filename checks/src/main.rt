@@ -150,6 +150,7 @@ fn malformed() -> u8
     let acl = prepare(&malformed_rules);
     if acl.is_valid() { return 70; }
     if !invalid(acl.classify(&p)) { return 71; }
+    if !invalid(acl.index(UDP, 0, 0).classify(&p)) { return 74; }
     let inverted = Rule {
         src: 0, src_prefix: 0, dst: 0, dst_prefix: 0, protocol: UDP,
         sport_lo: 0, sport_hi: 65535, dport_lo: 80, dport_hi: 79, permit: false,
@@ -201,8 +202,62 @@ fn changes() -> u8
     0
 }
 
+fn indexed() -> u8
+    ensures { result ≡ 0 }
+{
+    let rules = [
+        Rule {
+            src: 0, src_prefix: 0, dst: 0, dst_prefix: 0, protocol: UDP,
+            sport_lo: 0, sport_hi: 65535, dport_lo: 0, dport_hi: 65535, permit: true,
+        },
+        Rule {
+            src: 0, src_prefix: 0, dst: 0xc0000200, dst_prefix: 24, protocol: TCP,
+            sport_lo: 0, sport_hi: 65535, dport_lo: 0, dport_hi: 65535, permit: false,
+        },
+        Rule {
+            src: 0, src_prefix: 0, dst: 0xcb007109, dst_prefix: 32, protocol: TCP,
+            sport_lo: 0, sport_hi: 65535, dport_lo: 443, dport_hi: 443, permit: false,
+        },
+        Rule {
+            src: 0, src_prefix: 0, dst: 0xcb007100, dst_prefix: 24, protocol: TCP,
+            sport_lo: 0, sport_hi: 65535, dport_lo: 443, dport_hi: 443, permit: true,
+        },
+        Rule {
+            src: 0, src_prefix: 0, dst: 0, dst_prefix: 0, protocol: TCP,
+            sport_lo: 0, sport_hi: 65535, dport_lo: 0, dport_hi: 65535, permit: false,
+        },
+    ];
+    let nine = Packet { src: 0, dst: 0xcb007109, protocol: TCP, sport: 42, dport: 443 };
+    let ten = Packet { src: 0, dst: 0xcb00710a, protocol: TCP, sport: 42, dport: 443 };
+    let far = Packet { src: 0, dst: 0xc63364ff, protocol: TCP, sport: 42, dport: 443 };
+    let udp = Packet { src: 0, dst: 0xcb00710a, protocol: UDP, sport: 42, dport: 443 };
+    let ping = Packet { src: 0, dst: 0xcb00710a, protocol: ICMP, sport: 0, dport: 0 };
+    let malformed = Packet { src: 0, dst: 0xcb00710a, protocol: ICMP, sport: 0, dport: 1 };
+    let acl = prepare(&rules);
+    let tcp = acl.index(TCP, 0, 0);
+    let subnet = acl.index(TCP, 0xcb0071ff, 24);
+    let host = acl.index(TCP, 0xcb00710a, 32);
+    if tcp.offset() != 1 || subnet.offset() != 2 || host.offset() != 3 { return 80; }
+    if !allows(classify(&ten, &rules), 3) { return 81; }
+    if !allows(tcp.classify(&ten), 3) { return 82; }
+    if !allows(subnet.classify(&ten), 3) { return 83; }
+    if !allows(host.classify(&ten), 3) { return 84; }
+    // A narrower earlier deny must still win, including on a cache miss.
+    if !denies(subnet.classify(&nine), 2) { return 85; }
+    if !denies(host.classify(&nine), 2) { return 86; }
+    if !allows(host.classify(&udp), 0) { return 87; }
+    let other = acl.index(TCP, 0xc63364fe, 31);
+    if other.offset() != 4 || !denies(other.classify(&far), 4) { return 88; }
+    let icmp = acl.index(ICMP, 0, 0);
+    if icmp.offset() != 5 || !implicit_deny(icmp.classify(&ping)) { return 89; }
+    if !invalid(icmp.classify(&malformed)) { return 90; }
+    if !implicit_deny(prepare(&[]).index(UDP, 0, 0).classify(&udp)) { return 91; }
+    if !denies(acl.index(TCP, 0xcb00710a, 33).classify(&nine), 2) { return 92; }
+    0
+}
+
 fn main() -> u8
     ensures { result ≡ 0 }
 {
-    boundaries() + loopback() + ordered_tcp() + icmp() + malformed() + changes()
+    boundaries() + loopback() + ordered_tcp() + icmp() + malformed() + changes() + indexed()
 }

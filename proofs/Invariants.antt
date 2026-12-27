@@ -2,7 +2,7 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Rattle.rattle_net_acl.crate.given use valid_policy-given, first-given
+from Rattle.rattle_net_acl.crate.given use valid_policy-given, first-given, start-given
 use Rattle.rattle_net_acl.specs as specs
 from Prim.Native.Nat use ◌+◌, ◌≤◌
 from native.List use length
@@ -16,6 +16,14 @@ valid_policy = record {
 abbrev pub first {𝓁} : first-given {𝓁, _}
 first = record {
   loop-rule = λ now.
-    (specs.first now.p.now now.index now.rule-iterator ≡ specs.first now.p.now 0 now.rules.now)
+    (specs.first now.p.now now.index now.rule-iterator ≡ specs.first now.p.now now.offset now.rules.now)
+    × (now.index + length now.rule-iterator ≤ now.offset + length now.rules.now);
+}
+
+abbrev pub start {𝓁} : start-given {𝓁, _}
+start = record {
+  loop-rule = λ now.
+    (now.index + specs.start now.rule-iterator now.protocol now.dst now.prefix
+      ≡ specs.start now.rules.now now.protocol now.dst now.prefix)
     × (now.index + length now.rule-iterator ≤ length now.rules.now);
 }

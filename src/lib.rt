@@ -151,13 +151,14 @@ pub fn classify(p: &Packet, rules: &[Rule]) -> Decision
     if !valid_packet(p) || !valid_policy(rules) {
         return Decision { valid: false, permit: false, index: None };
     }
-    first(p, rules)
+    first(p, rules, 0)
 }
 
-fn first(p: &Packet, rules: &[Rule]) -> Decision
-    ensures { result ≡ specs.first p.now 0 rules.now }
+fn first(p: &Packet, rules: &[Rule], offset: usize) -> Decision
+    requires { offset + length rules.now < 2 ^ usize_bits }
+    ensures { result ≡ specs.first p.now offset rules.now }
 {
-    let mut index: usize = 0;
+    let mut index = offset;
     for rule in rules {
         if matches(p, rule) {
             return Decision { valid: true, permit: rule.permit, index: Some(index) };
@@ -194,6 +195,15 @@ impl<'a> Prepared<'a> {
         self.valid
     }
 
+    /// Cache the first possible rule for a protocol and a destination CIDR.
+    /// Prefix zero selects every destination for this protocol.
+    pub fn index(&self, protocol: u8, dst: u32, prefix: u8) -> Indexed<'a>
+        ensures { result ≡ specs.bucket self.now protocol dst prefix }
+    {
+        let offset = start(self.rules, protocol, dst, prefix);
+        Indexed { rules: self.rules, valid: self.valid, protocol, dst, prefix, offset }
+    }
+
     /// Reuse the ACL validation while checking every new packet.
     pub fn classify(&self, p: &Packet) -> Decision
         ensures { result ≡ specs.classify p.now self.now }
@@ -201,7 +211,68 @@ impl<'a> Prepared<'a> {
         if !self.valid || !valid_packet(p) {
             return Decision { valid: false, permit: false, index: None };
         }
-        first(p, self.rules)
+        first(p, self.rules, 0)
+    }
+}
+
+// Stop as soon as a rule can overlap this protocol and destination bucket.
+fn start(rules: &[Rule], protocol: u8, dst: u32, prefix: u8) -> usize
+    ensures bound { result ≤ length rules.now }
+    ensures exact { result ≡ specs.start rules.now protocol dst prefix }
+{
+    let mut index: usize = 0;
+    for rule in rules {
+        if protocol == rule.protocol {
+            let common = if prefix < rule.dst_prefix { prefix } else { rule.dst_prefix };
+            if cidr_contains(dst, rule.dst, common) { return index; }
+        }
+        index += 1;
+    }
+    index
+}
+
+/// One optional index entry for a frequently queried protocol and subnet.
+#[derive(Drop)]
+pub struct Indexed<'a> {
+    rules: &'a [Rule],
+    valid: bool,
+    protocol: u8,
+    dst: u32,
+    prefix: u8,
+    offset: usize,
+    ghost checked: { valid ≡ specs.policy_ok rules.now },
+    ghost position: { offset ≡ specs.start rules.now protocol dst prefix },
+    ghost bounded: { offset ≤ length rules.now },
+}
+
+impl<'a> Model for Indexed<'a> {
+    ghost Value = { specs.Bucket };
+    ghost Indexed = {
+        λ rules valid protocol dst prefix offset.
+            specs.bucket rules.now protocol dst prefix
+    };
+}
+
+impl<'a> Indexed<'a> {
+    /// Number of leading rules skipped on an index hit.
+    pub fn offset(&self) -> usize
+        ensures { result ≡ specs.start self.now.rules self.now.protocol self.now.dst self.now.prefix }
+    {
+        self.offset
+    }
+
+    /// Packets outside the selected bucket use the entire prepared ACL.
+    pub fn classify(&self, p: &Packet) -> Decision
+        ensures { result ≡ specs.classify p.now self.now.rules }
+    {
+        if !self.valid || !valid_packet(p) {
+            return Decision { valid: false, permit: false, index: None };
+        }
+        if p.protocol != self.protocol || !cidr_contains(p.dst, self.dst, self.prefix) {
+            return first(p, self.rules, 0);
+        }
+        let suffix = self.rules.split_at(self.offset).1;
+        first(p, suffix, self.offset)
     }
 }
 

@@ -30,25 +30,31 @@ done
 bazel-bin/checks/check_acl
 echo "Classification fixtures passed"
 
-# Compile a deliberately false postcondition in a disposable consumer.
-negative=$(mktemp -d negative_XXXXXXXX)
-trap 'rm -r -- "$negative"' EXIT
-mkdir "$negative/src" "$negative/proofs"
-cp scripts/reject.rt "$negative/src/main.rt"
-cp wire/proofs/Lib.antt "$negative/proofs/"
-sed 's/check_acl/reject_acl/g' checks/BUILD.bazel > "$negative/BUILD.bazel"
-if build "//$negative:reject_acl" > .work/negative.log 2>&1; then
-    echo "False postcondition was accepted" >&2
-    exit 1
-fi
-grep -q 'Checking the theorem of .*:reject_acl failed' .work/negative.log
-grep -q 'goal returns, line .*result ≡ 1' .work/negative.log
-grep -q 'found 1 error' .work/negative.log
+# Check false claims using a disposable consumer.
+fixture=$(mktemp -d fixture_XXXXXXXX)
+trap 'rm -r -- "$fixture"' EXIT
+mkdir "$fixture/src" "$fixture/proofs"
+cp wire/proofs/Lib.antt "$fixture/proofs/"
+sed 's/check_acl/reject_acl/g' checks/BUILD.bazel > "$fixture/BUILD.bazel"
+reject_false_contract() {
+    local source_file=$1 log=$2
+    cp "$source_file" "$fixture/src/main.rt"
+    if build "//$fixture:reject_acl" > "$log" 2>&1; then
+        echo "$source_file was accepted" >&2
+        exit 1
+    fi
+    grep -q 'Checking the theorem of .*:reject_acl failed' "$log"
+    grep -q 'goal returns, line .*result ≡ 1' "$log"
+    grep -q 'found 1 error' "$log"
+}
+reject_false_contract scripts/reject.rt .work/negative.log
 echo "False postcondition rejected"
+reject_false_contract scripts/reject_index.rt .work/negative_index.log
+echo "Suffix-relative winning index rejected"
 
 # Reuse the consumer to check that validation cannot outlive a mutable edit.
-cp scripts/reject_mutation.rt "$negative/src/main.rt"
-if build "//$negative:reject_acl" > .work/negative_mutation.log 2>&1; then
+cp scripts/reject_mutation.rt "$fixture/src/main.rt"
+if build "//$fixture:reject_acl" > .work/negative_mutation.log 2>&1; then
     echo "Mutation of a borrowed ACL was accepted" >&2
     exit 1
 fi
@@ -57,7 +63,18 @@ grep -Fq 'rules[0].permit = true' .work/negative_mutation.log
 grep -Fq 'prepare(&rules)' .work/negative_mutation.log
 grep -Fq 'found 1 error' .work/negative_mutation.log
 echo "Mutation of a borrowed ACL rejected"
-rm -r -- "$negative"
+
+# Use the same temporary package for a positive, executable scale check.
+sed 's/check_acl/index_check/g' checks/BUILD.bazel > "$fixture/BUILD.bazel"
+python3 -BEs scripts/index_fixture.py > "$fixture/src/main.rt"
+build "//$fixture:index_check"
+probe="bazel-bin/$fixture/index_check"
+test -s "$probe.theorem"
+cmp "$probe" "$probe.verdict"
+test ! -s "$probe.verdict.axioms"
+"$probe"
+echo "Indexed EDGE-IN lookups passed"
+rm -r -- "$fixture"
 trap - EXIT
 
 python3 -BEs scripts/test_certificates.py -v

@@ -144,6 +144,31 @@ For one packet, let A, B, E, M and F be the five permit decisions in argument or
 | `missing_management` | M and not B |
 | `isolation_violation` | B and F, even when E also permits it |
 
+## Indexed lookups
+
+A prepared ACL can cache a starting position for a protocol and destination subnet. For instance, this view selects TCP packets for `192.0.2.0/24`.
+
+```rust
+let acl = prepare(&rules);
+let web = acl.index(TCP, 0xc0000200, 24);
+let decision = web.classify(&packet);
+```
+
+Use prefix zero for a protocol-only index. Each `Indexed` value stores one key and one offset together with the borrowed ACL and validation bit. Callers choose which keys to cache. Construction scans to the first possible overlap. Lookups outside the key use the full prepared list. A hint wider than 32 bits never hits. An invalid rule anywhere still invalidates the policy.
+
+The [proof](../proofs/Indexed.antt) compares the two destination addresses at the shorter prefix length. If a packet matches both networks they must agree on those bits. An overlapping rule stops the scan regardless of its action, source or ports. Induction proves that dropping only earlier misses and adding the same offset to the initial rule number preserves the whole decision. The [loop invariant](../proofs/Invariants.antt) bounds the slice operation and index arithmetic. Lookup uses fixed-size values without heap allocation.
+
+### Comparison with the linear classifier
+
+The [EDGE-IN consumer](../scripts/index_fixture.py) checks the approved 131-rule fixture during `scripts/verify.sh`. Both probes use source port 4321. The HTTPS source is `198.51.100.1` and the DNS source is `203.0.113.1`. All three paths permit both packets at the same original indices.
+
+| Destination | Winner | Linear visits | Protocol visits | Protocol + CIDR visits |
+| --- | ---: | ---: | ---: | ---: |
+| TCP 192.0.2.10:443 | 129 | 130 | 130 | 1 with 192.0.2.0/24 |
+| UDP 192.0.2.53:53 | 130 | 131 | 130 | 1 with 192.0.2.53/32 |
+
+Visits count match attempts through the winner, computed as `winner + 1 - offset` from the checked offsets. These counts exclude preparation, index construction and the per-packet key test. They measure work in the scan, without making a latency claim. A leading broad rule can reduce the benefit to zero. The [small fixtures](../checks/src/main.rt) also cover a narrower earlier deny, a wider fallback rule, a completely skipped list, misses, invalid packets and malformed policies.
+
 ## Offline semantic comparison
 
 The independent [Python analyzer](../scripts/acl_diff.py) takes the current ACL, the candidate and a **separate operator-controlled** file. It writes a JSON report to stdout. It cannot apply changes. Run from the project root with Python 3.10 or newer.
@@ -173,11 +198,11 @@ export RATTLE_ROOT=/path/to/rattle/rattle
 ./scripts/verify.sh --netns
 ```
 
-The first verification run checks the library contracts, theorems and typing evidence and runs a linked consumer with 53 checks. A second consumer encodes four decisions in its exit status. The script checks both executables against their Rattle verdicts. A negative control must fail to prove that an empty policy permits a TCP packet. Its expected diagnostic is in `.work/negative.log`. A [second negative control](../scripts/reject_mutation.rt) must fail specifically at the assignment to a borrowed rule before the next prepared lookup. See `.work/negative_mutation.log`.
+The first verification run checks the library contracts, theorems and typing evidence and runs a linked consumer with 67 checks. A second consumer encodes four decisions in its exit status. The script checks both executables against their Rattle verdicts. A negative control must fail to prove that an empty policy permits a TCP packet. Its expected diagnostic is in `.work/negative.log`. A [false index claim](../scripts/reject_index.rt) must fail when it treats the first match in a suffix as rule zero. A [borrow check](../scripts/reject_mutation.rt) must fail specifically at the assignment to a borrowed rule before the next prepared lookup. See `.work/negative_mutation.log`.
 
 The proof suite exercises all three protocols, all 33 IPv4 prefix lengths and all three violations. It also tries to reuse a correct proof with eight modified inputs. It requires rejection of a missing split, a false universal claim even with a complete partition, and a forged rule index.
 
-The optional network check also needs util-linux, iproute2, nftables and unprivileged user and network namespaces. It runs the offline analysis tests, including exhaustive comparisons on small domains, then runs the [wire probe](../wire/src/main.rt) and compares its prepared classifier decisions with actual UDP delivery and rule counters in a fresh loopback-only namespace. No host firewall changes or administrator access are required.
+The optional network check also needs util-linux, iproute2, nftables and unprivileged user and network namespaces. It runs the offline analysis tests, including exhaustive comparisons on small domains, then runs the [wire probe](../wire/src/main.rt) and compares its indexed classifier decisions with actual UDP delivery and rule counters in a fresh loopback-only namespace. No host firewall changes or administrator access are required.
 
 ## Assurance boundary
 

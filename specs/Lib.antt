@@ -1,6 +1,6 @@
 -- SPDX-License-Identifier: Apache-2.0
 from Prim.Native.Nat use ℕ, ◌+◌, ◌/◌, ◌^◌, ◌-◌
-from native.Bool use eqb, leb
+from native.Bool use eqb, leb, ltb
 from std.Bool use Bool, cond, false, true, not, ◌&&◌, ◌||◌
 from std.List use List, [], ◌∷◌
 from std.Option use Option, none, some
@@ -98,3 +98,21 @@ evidence a b e m f =
 
 abbrev pub audit : Packet → List Rule → List Rule → List Rule → List Rule → List Rule → Audit
 audit p a b e m f = evidence (classify p a) (classify p b) (classify p e) (classify p m) (classify p f)
+
+-- The shorter of two CIDR prefixes determines whether their ranges overlap.
+abbrev pub possible : Rule → ℕ → ℕ → ℕ → Bool
+possible r t d k = eqb t r.protocol &&
+  same_block d r.dst (cond (ltb k r.dst_prefix) k r.dst_prefix)
+
+abbrev pub start : List Rule → ℕ → ℕ → ℕ → ℕ
+start [] t d k = 0
+start (r ∷ rs) t d k = cond (possible r t d k) 0 (start rs t d k + 1)
+
+pub record Bucket : Type 0 where
+  pub rules : List Rule
+  pub protocol : ℕ
+  pub dst : ℕ
+  pub prefix : ℕ
+
+abbrev pub bucket : List Rule → ℕ → ℕ → ℕ → Bucket
+bucket rs t d k = record { rules = rs; protocol = t; dst = d; prefix = k }

@@ -32,7 +32,7 @@ fn main() -> u8
     let b = Packet { src: 0x7f000001, dst: 0x7f000001, protocol: UDP, sport: 44000, dport: 42002 };
     let c = Packet { src: 0x7f000001, dst: 0x7f000001, protocol: UDP, sport: 44000, dport: 42003 };
     let d = Packet { src: 0x7f000002, dst: 0x7f000001, protocol: UDP, sport: 44000, dport: 42001 };
-    let acl = prepare(&rules);
+    let acl = prepare(&rules).index(UDP, 0x7f000001, 32);
     code(acl.classify(&a))
         + 4 * code(acl.classify(&b))
         + 16 * code(acl.classify(&c))

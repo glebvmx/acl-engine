@@ -1,4 +1,4 @@
-# Roadmap
+# Rattle ACL Engine roadmap
 
 [Project](README.md) · [Verification guide](docs/verification.md) · [Contributing](CONTRIBUTING.md)
 
@@ -13,7 +13,7 @@ The version numbers below describe development targets. No release has been tagg
 | v0.3.0 | Packet sets | Checked | [Set laws](checks/proofs/PacketSets.antt) cover permit sets and disjoint changes. [Coverage](checks/proofs/Coverage.antt) handles split trees. |
 | v0.4.0 | Semantic diff and equivalence | Checked within limits | [Access equivalence](docs/verification.md#check-access-equivalence) and [single-rule shadowing](docs/verification.md#check-one-rule-for-shadowing) have certificates. Bulk counts remain diagnostic. |
 | v0.5.0 | Change verification | Checked within limits | [Certificates](checks/proofs/Certificate.antt), [counterexamples](checks/proofs/Counterexample.antt) and [input equality](checks/proofs/Input.antt) cover the normalized model. |
-| v0.6.0 | Optimized classifier | Partial | [Prepared ACLs](docs/verification.md#api) reuse validation. Protocol and prefix indexing remain to be evaluated. |
+| v0.6.0 | Optimized classifier | Checked | [Shared validation and indexed lookups](docs/verification.md#indexed-lookups) preserve the full decision. [AnTT proof](proofs/Indexed.antt) and [EDGE-IN comparison](scripts/index_fixture.py). |
 | v0.7.0 | Control-plane integration | Planned | Define a consumer interface for HOP NOS AI and verify the supported nftables translation before deployment. |
 
 ## Checked milestone · 128 current rules, 131 proposed rules
@@ -38,14 +38,14 @@ The version numbers below describe development targets. No release has been tagg
 ### Classification
 
 - [x] Validate a policy once and bind the validated representation to immutable rules.
-- [ ] Evaluate protocol and prefix indexing against the linear reference.
-- [ ] Require the optimized path to return the same validity, permit decision and original rule index. Retain allocation-free packet classification.
+- [x] Evaluate protocol and prefix indexing against the linear reference.
+- [x] Require the optimized path to return the same validity, permit decision and original rule index. Retain allocation-free packet classification.
 
 ## Linux and control-plane boundary
 
-1. Specify the supported stateless IPv4 subset. Reject unsupported semantics before normalization, including fragments and stateful conditions.
-2. Translate the checked policy into that nftables subset and independently compare the resulting semantics with the original ACL. Mutating a prefix, port endpoint, order or default verdict must invalidate the result.
-3. Extend the [isolated network tests](scripts/netns.py) to TCP, ICMP, overlapping prefixes, management preservation and isolation. Keep generated rules inside disposable namespaces.
-4. Define a Go-facing verification result that identifies the current policy, candidate, operator inputs and exact ruleset. Reject stale results, malformed responses, FAIL and UNKNOWN. Test atomic application and rollback in isolation.
+- [ ] Specify the supported stateless IPv4 subset. Reject unsupported semantics before normalization, including fragments and stateful conditions.
+- [ ] Translate the checked policy into that nftables subset and independently compare the resulting semantics with the original ACL. Mutating a prefix, port endpoint, order or default verdict must invalidate the result.
+- [ ] Extend the [isolated network tests](scripts/netns.py) to TCP, ICMP, overlapping prefixes, management preservation and isolation. Keep generated rules inside disposable namespaces.
+- [ ] Define a Go-facing verification result that identifies the current policy, candidate, operator inputs and exact ruleset. Reject stale results, malformed responses, FAIL and UNKNOWN. Test atomic application and rollback in isolation.
 
 A checked ACL alone cannot certify end-to-end network reachability. Routing, NAT, connection tracking, VLAN identity and other rulesets require separate models or explicit exclusions.

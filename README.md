@@ -1,6 +1,6 @@
-# rattle_net_acl
+# Rattle ACL Engine
 
-**Check an IPv4 firewall change before applying it.** This research library uses [Rattle](https://github.com/anthropics/rattle) to classify packets and AnTT to check proofs about entire access control lists. It runs offline and never changes your firewall.
+**Check an IPv4 firewall change before applying it.** The `rattle_net_acl` library uses [Rattle](https://github.com/anthropics/rattle) to classify packets and AnTT to check proofs about entire access control lists. It runs offline and never changes your firewall.
 
 [Try the example](#try-the-example) · [Verification guide](docs/verification.md) · [Roadmap](ROADMAP.md) · [Contributing](CONTRIBUTING.md) · [Apache 2.0](LICENSE)
 
@@ -66,7 +66,7 @@ For each ACL, its allowed set consists of the packets that its first matching ru
 | Management access | Every packet permitted by `management` must remain permitted. |
 | Isolation | No packet permitted by `forbidden` may pass, even under an exception. |
 
-The [classifier](src/lib.rt) validates the full rule list and returns the decision and winning index without allocating memory. For repeated lookups, [prepare the rules once](docs/verification.md#api) and reuse the immutable view. The [coverage proof](checks/proofs/Coverage.antt) checks that a proposed partition covers all normalized packets and that one representative is sufficient in each leaf. The [input proof](checks/proofs/Input.antt) checks the decoded fields and rule order against the numeric ACLs.
+The [classifier](src/lib.rt) validates the full rule list and returns the decision and winning index without allocating memory. For repeated lookups, [prepare the rules once](docs/verification.md#api) and reuse the immutable view. An optional [protocol and destination index](docs/verification.md#indexed-lookups) skips rules while preserving original rule numbers. The [coverage proof](checks/proofs/Coverage.antt) checks that a proposed partition covers all normalized packets and that one representative is sufficient in each leaf. The [input proof](checks/proofs/Input.antt) checks the decoded fields and rule order against the numeric ACLs.
 
 ## Scope and limits
 
