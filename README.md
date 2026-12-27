@@ -2,7 +2,7 @@
 
 **Check an IPv4 firewall change before applying it.** The `rattle_net_acl` library uses [Rattle](https://github.com/anthropics/rattle) to classify packets and AnTT to check proofs about entire access control lists. It runs offline and never changes your firewall.
 
-[Try the example](#try-the-example) · [Verification guide](docs/verification.md) · [Linux checks](docs/linux.md) · [Roadmap](ROADMAP.md) · [Contributing](CONTRIBUTING.md) · [Apache 2.0](LICENSE)
+[Try the example](#try-the-example) · [Verification guide](docs/verification.md) · [Linux checks](docs/linux.md) · [Go adapter](docs/linux.md#go-control-plane) · [Roadmap](ROADMAP.md) · [Contributing](CONTRIBUTING.md) · [Apache 2.0](LICENSE)
 
 ![HTTPS policy change with 256 proposed destinations. Only 192.0.2.10 is authorized. The other 255 addresses violate the policy.](docs/https.svg)
 
@@ -67,6 +67,10 @@ For each ACL, its allowed set consists of the packets that its first matching ru
 | Isolation | No packet permitted by `forbidden` may pass, even under an exception. |
 
 The [classifier](src/lib.rt) validates the full rule list and returns the decision and winning index without allocating memory. For repeated lookups, [prepare the rules once](docs/verification.md#api) and reuse the immutable view. An optional [protocol and destination index](docs/verification.md#indexed-lookups) skips rules while preserving original rule numbers. The [coverage proof](checks/proofs/Coverage.antt) checks that a proposed partition covers all normalized packets and that one representative is sufficient in each leaf. The [input proof](checks/proofs/Input.antt) checks the decoded fields and rule order against the numeric ACLs.
+
+## Control-plane integration
+
+Add `--nft` to an operator verification to produce a checked transaction on PASS. The [Go adapter](control/verify.go) binds it to the current ACL, candidate, operator constraints and proof files. Read the [Linux and rollback guide](docs/linux.md) before running the isolated tests.
 
 ## Scope and limits
 

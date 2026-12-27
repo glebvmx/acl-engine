@@ -82,6 +82,8 @@ python3 -BEs scripts/test_nft.py -v
 
 if [[ ${1:-} == --netns ]]; then
     python3 -BEs scripts/test_acl_diff.py -v
+    # The live Go test runs separately because it acquires the same proof lock.
+    (cd control && CGO_ENABLED=0 GOTOOLCHAIN=local GOPROXY=off GOWORK=off go test -short -count=1 ./...)
     unshare --user --map-root-user --net -- python3 -BEs scripts/netns.py "$(readlink /proc/self/ns/net)"
     inputs >.work/inputs.after
     cmp .work/inputs.before .work/inputs.after

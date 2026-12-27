@@ -7,6 +7,7 @@ import socket
 import subprocess
 import sys
 
+from acl_diff import load
 from nft_policy import check as check_table, encode
 from scale import edge_in
 
@@ -26,6 +27,34 @@ def install(rows):
     run("nft", "-j", "-f", "-", input=data.decode())
     if any(counters(rows)):
         raise RuntimeError("new table has unexpected traffic")
+
+
+def replacement_cases(approved=None):
+    # Start at the empty default-deny baseline and retain its exact checked batch.
+    old = load(Path("examples/current.json"))
+    new = load(Path("examples/approved.json"))
+    rollback = encode(old)
+    check_table(old, rollback)
+    install(old)
+    before = run("nft", "-nj", "list", "table", "ip", "rattle_acl")
+    replacement = encode(new) if approved is None else approved
+    check_table(new, replacement)
+
+    # This test-only batch has a valid replacement followed by a bad chain
+    # reference. Its failure must leave the original handles and rules intact.
+    broken = json.loads(replacement)
+    broken["nftables"][-1]["add"]["rule"]["chain"] = "missing_chain"
+    rejected = subprocess.run(["nft", "-j", "-f", "-"], input=json.dumps(broken),
+                              capture_output=True, text=True, timeout=5, env=dict(os.environ, LC_ALL="C"))
+    if rejected.returncode == 0 or "No such file or directory" not in rejected.stderr:
+        raise RuntimeError(f"Unexpected batch failure mode: {rejected.stderr}")
+    if run("nft", "-nj", "list", "table", "ip", "rattle_acl") != before:
+        raise RuntimeError("partial transaction changed the previous table")
+    run("nft", "-j", "-f", "-", input=replacement.decode())
+    counters(new)
+    run("nft", "-j", "-f", "-", input=rollback.decode())
+    counters(old)
+    print("Failed batch preserved original table, replacement and rollback verified")
 
 
 def service_cases():
@@ -73,13 +102,19 @@ def service_cases():
 
 
 def check():
-    if len(sys.argv) != 2 or os.readlink("/proc/self/ns/net") == sys.argv[1]:
+    only_transaction = sys.argv[2:] == ["--approved-transaction"]
+    if len(sys.argv) < 2 or (len(sys.argv) != 2 and not only_transaction):
+        raise RuntimeError("Expected the parent network namespace")
+    if os.readlink("/proc/self/ns/net") == sys.argv[1]:
         raise RuntimeError("Run via verify.sh in a fresh network namespace")
     interfaces = [x["ifname"] for x in json.loads(run("ip", "-j", "link", "show"))]
     if interfaces != ["lo"]:
         raise RuntimeError(f"Unexpected interfaces {interfaces}")
     run("ip", "link", "set", "lo", "up")
-    install([])
+    if only_transaction:
+        replacement_cases(sys.stdin.buffer.read())
+        return
+    replacement_cases()
     install(edge_in()["approved"])
     rows = [
         dict(action="permit", protocol="udp", src="127.0.0.1/32", dst="127.0.0.1/32",

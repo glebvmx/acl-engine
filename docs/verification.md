@@ -202,7 +202,9 @@ The first verification run checks the library contracts, theorems and typing evi
 
 The proof suite exercises all three protocols, all 33 IPv4 prefix lengths and all three violations. It also tries to reuse a correct proof with eight modified inputs. It requires rejection of a missing split, a false universal claim even with a complete partition, and a forged rule index.
 
-The optional network check also needs util-linux, iproute2, ping, nftables with JSON batch support and unprivileged user and network namespaces. It runs the offline analysis tests, including exhaustive comparisons on small domains, then runs the [wire probe](../wire/src/main.rt) and compares its indexed classifier decisions with actual UDP delivery and rule counters in a fresh loopback-only namespace. No host firewall changes or administrator access are required.
+The optional network check also needs Go 1.22 or newer, util-linux, iproute2, ping, nftables with JSON batch support and unprivileged user and network namespaces. It runs the offline analysis tests, including exhaustive comparisons on small domains, then runs the [wire probe](../wire/src/main.rt) and compares its indexed classifier decisions with actual UDP delivery and rule counters in a fresh loopback-only namespace. No host firewall changes or administrator access are required.
+
+Run the [Go integration test](linux.md#reproduce-the-go-and-rollback-tests) separately to check the full path from the verifier to the kernel and back.
 
 ## Assurance boundary
 

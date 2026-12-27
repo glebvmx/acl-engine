@@ -29,3 +29,45 @@ The [renderer](../scripts/nft_policy.py) computes addresses and inclusive endpoi
 `scripts/verify.sh --netns` loads the empty policy, the approved 131-rule EDGE-IN policy and the network fixtures inside a fresh namespace. The decoder checks the numeric kernel listing after each replacement, accounting for kernel handles and counter values. UDP delivery and counters are compared with the verified indexed Rattle probe. TCP connection attempts and ICMP echo requests exercise a management address and a guest address. The guest denial precedes a broader permit. Reverse traffic has explicit rules because the ACL has no connection state.
 
 AnTT checks the normalized model and its binding to the submitted inputs. Translation checks, JSON decoding and kernel experiments are separate evidence. They do not constitute a formal proof of Linux, nftables or arbitrary rulesets, nor do they establish end-to-end reachability.
+
+## Go control plane
+
+The [Go adapter](../control/verify.go) invokes the local proof checker and consumes its stdout directly. It has no external module dependencies. Use a trusted checkout and toolchain. Supply paths under the control of the operator for the running ACL and constraints. The agent may supply the candidate.
+
+```go
+files := control.Files{Current: running, Candidate: proposed, Operator: constraints}
+approval, err := control.Verify(ctx, checkout, files)
+if err != nil {
+    return err
+}
+// Under the writer lock, resolve the current paths again before use.
+batch, err := approval.Transaction(liveFiles)
+if err != nil {
+    return err
+}
+```
+
+The returned `batch` is an independent copy. This package has no apply operation. Hold a single writer lock from the live-state check through any application. Verify that the active kernel table still corresponds to the running ACL. A running file alone cannot establish kernel state.
+
+| Field | Required value |
+| --- | --- |
+| `schema`, `status` | `rattle-acl-engine/v1`, `PASS` and a successful verifier exit |
+| `input_sha256` | SHA-256 of the exact current, candidate and operator bytes |
+| `binding_sha256`, `certificate_sha256` | SHA-256 of the two checked AnTT files under `.work/` |
+| `ruleset`, `ruleset_sha256` | Base64 of the checked transaction and SHA-256 of its decoded bytes |
+
+The adapter checks the canonical JSON encoding, the three input hashes and the proof files. It rejects duplicate keys, unknown fields, malformed output, nonzero exits and altered bytes. FAIL and UNKNOWN leave no usable approval. A `*control.Rejection` carries the diagnostic report. The digests identify content. They do not authenticate an arbitrary report. Never take a PASS from an untrusted process.
+
+## Reproduce the Go and rollback tests
+
+Use Go 1.22 or newer and the Linux [verification prerequisites](verification.md#verify-locally). Keep the two commands sequential. The full Go test starts its own verifier and needs exclusive access to the proof workspace.
+
+```sh
+export RATTLE_ROOT=/path/to/rattle/rattle
+./scripts/verify.sh --netns
+(cd control && go test -count=1 -v ./...)
+```
+
+The first command runs the offline Go tests alongside the library checks. The second also exercises the live local verifier. The [integration test](../control/verify_test.go) sends the exact bytes returned by Go to the isolated Linux harness. The harness checks the approved fixture, then injects a missing chain into the final command of a test-only batch. The rejected batch must leave the old table and handles intact. A valid replacement must pass kernel readback. Restoring the saved default-deny batch must recover the previous ACL semantics. Counters and kernel handles can change on successful replacement.
+
+These tests cover a disposable table. No HOP NOS installation, host policy change or production rollback is performed.
