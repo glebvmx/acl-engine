@@ -202,13 +202,13 @@ The first verification run checks the library contracts, theorems and typing evi
 
 The proof suite exercises all three protocols, all 33 IPv4 prefix lengths and all three violations. It also tries to reuse a correct proof with eight modified inputs. It requires rejection of a missing split, a false universal claim even with a complete partition, and a forged rule index.
 
-The optional network check also needs util-linux, iproute2, nftables and unprivileged user and network namespaces. It runs the offline analysis tests, including exhaustive comparisons on small domains, then runs the [wire probe](../wire/src/main.rt) and compares its indexed classifier decisions with actual UDP delivery and rule counters in a fresh loopback-only namespace. No host firewall changes or administrator access are required.
+The optional network check also needs util-linux, iproute2, ping, nftables with JSON batch support and unprivileged user and network namespaces. It runs the offline analysis tests, including exhaustive comparisons on small domains, then runs the [wire probe](../wire/src/main.rt) and compares its indexed classifier decisions with actual UDP delivery and rule counters in a fresh loopback-only namespace. No host firewall changes or administrator access are required.
 
 ## Assurance boundary
 
 The library uses total contracts, a recursive ordered specification and loop invariants for validation and classification. The implementation widens IPv4 values before shifting. The specification compares mathematical block numbers. The port predicate is checked against closed interval membership. The classifier contract covers the decision and winning index. Audit correctness is relative to the normalized input and supplied operator sets.
 
-The evidence relies on the pinned compiler, proof checker, model and platform assumptions. The four network cases check a hand-written fixture. They do not prove equivalence of arbitrary Linux rulesets. This project is a research prototype with no deployment or release.
+The evidence relies on the pinned compiler, proof checker, model and platform assumptions. The [Linux checks](linux.md) compare generated tables with the ACL and test TCP, UDP and ICMP in isolation. They do not prove equivalence of arbitrary Linux rulesets. This project is a research prototype with no deployment or release.
 
 ## License
 

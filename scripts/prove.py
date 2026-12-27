@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Check an ACL change using AnTT. Run from the project root."""
 import argparse
+import base64
 import fcntl
 from hashlib import sha256
 import json
@@ -9,9 +10,10 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
-from acl_diff import Exhausted, read_input
+from acl_diff import Exhausted, read_input, unique
 from certificate import certificate
 from input_model import binding
+import nft_policy
 
 WORK = Path(".work")
 COVERAGE = Path("checks/proofs/Coverage.antt")
@@ -94,7 +96,9 @@ def checked_evidence(term, link, snapshots, *, shadow=False):
                 "input_sha256": {name: digest(data) for name, data in snapshots.items()}}
 
 
-def verify(current, candidate, operator, budget, *, equivalent=False):
+def verify(current, candidate, operator, budget, *, equivalent=False, nft=False):
+    if nft and equivalent:
+        raise ValueError("nftables output requires operator verification")
     if equivalent != (operator is None):
         raise ValueError("choose an operator policy or equivalence")
     inputs = {"current": read_input(current), "candidate": read_input(candidate)}
@@ -114,6 +118,16 @@ def verify(current, candidate, operator, budget, *, equivalent=False):
             raise ValueError("invalid comparison witness")
         changes = {directions[k]: v for k, v in report["violations"].items()}
         return {"status": "DIFFERENT" if changes else "EQUIVALENT", "changes": changes, **evidence}
+    if nft and report["status"] == "PASS":
+        # Use the independent projection of the immutable candidate snapshot.
+        rows = json.loads(snapshots["candidate"].decode("utf-8"), object_pairs_hook=unique)
+        data = nft_policy.encode(rows)
+        nft_policy.check(rows, data)
+        return {"schema": "rattle-acl-engine/v1", "status": "PASS",
+                "input_sha256": evidence["input_sha256"],
+                "ruleset": base64.b64encode(data).decode("ascii"), "ruleset_sha256": digest(data),
+                "binding_sha256": Path(evidence["binding"]).stem,
+                "certificate_sha256": Path(evidence["certificate"]).stem}
     return {**report, **evidence}
 
 
@@ -124,13 +138,18 @@ def main():
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--operator", type=Path, help="check the operator's invariants")
     mode.add_argument("--equivalent", action="store_true", help="compare permit sets in both directions")
+    parser.add_argument("--nft", action="store_true", help="include a checked nftables transaction on PASS")
     parser.add_argument("--budget", type=int, default=1_000_000)
     args = parser.parse_args()
     try:
-        result = verify(args.current, args.candidate, args.operator, args.budget, equivalent=args.equivalent)
+        result = verify(args.current, args.candidate, args.operator, args.budget,
+                        equivalent=args.equivalent, nft=args.nft)
     except (Exhausted, OSError, ValueError, RecursionError, subprocess.TimeoutExpired) as error:
         result = {"status": "UNKNOWN", "reason": str(error)}
-    print(json.dumps(result, indent=2, sort_keys=True))
+    if args.nft:
+        print(json.dumps(result, separators=(",", ":"), sort_keys=True))
+    else:
+        print(json.dumps(result, indent=2, sort_keys=True))
     return {"PASS": 0, "FAIL": 1, "EQUIVALENT": 0, "DIFFERENT": 1, "UNKNOWN": 2}[result["status"]]
 
 

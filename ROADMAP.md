@@ -14,7 +14,7 @@ The version numbers below describe development targets. No release has been tagg
 | v0.4.0 | Semantic diff and equivalence | Checked within limits | [Access equivalence](docs/verification.md#check-access-equivalence) and [single-rule shadowing](docs/verification.md#check-one-rule-for-shadowing) have certificates. Bulk counts remain diagnostic. |
 | v0.5.0 | Change verification | Checked within limits | [Certificates](checks/proofs/Certificate.antt), [counterexamples](checks/proofs/Counterexample.antt) and [input equality](checks/proofs/Input.antt) cover the normalized model. |
 | v0.6.0 | Optimized classifier | Checked | [Shared validation and indexed lookups](docs/verification.md#indexed-lookups) preserve the full decision. [AnTT proof](proofs/Indexed.antt) and [EDGE-IN comparison](scripts/index_fixture.py). |
-| v0.7.0 | Control-plane integration | Planned | Define a consumer interface for HOP NOS AI and verify the supported nftables translation before deployment. |
+| v0.7.0 | Control-plane integration | Partial | [Linux transaction checks](docs/linux.md) cover the supported subset. Go consumption and rollback remain open. |
 
 ## Checked milestone · 128 current rules, 131 proposed rules
 
@@ -43,9 +43,9 @@ The version numbers below describe development targets. No release has been tagg
 
 ## Linux and control-plane boundary
 
-- [ ] Specify the supported stateless IPv4 subset. Reject unsupported semantics before normalization, including fragments and stateful conditions.
-- [ ] Translate the checked policy into that nftables subset and independently compare the resulting semantics with the original ACL. Mutating a prefix, port endpoint, order or default verdict must invalidate the result.
-- [ ] Extend the [isolated network tests](scripts/netns.py) to TCP, ICMP, overlapping prefixes, management preservation and isolation. Keep generated rules inside disposable namespaces.
+- [x] Specify the supported stateless IPv4 subset. Reject unsupported semantics before normalization, including fragments and stateful conditions.
+- [x] Translate the checked policy into that nftables subset and independently compare the resulting semantics with the original ACL. Mutating a prefix, port endpoint, order or default verdict must invalidate the result.
+- [x] Extend the [isolated network tests](scripts/netns.py) to TCP, ICMP, overlapping prefixes, management preservation and isolation. Keep generated rules inside disposable namespaces.
 - [ ] Define a Go-facing verification result that identifies the current policy, candidate, operator inputs and exact ruleset. Reject stale results, malformed responses, FAIL and UNKNOWN. Test atomic application and rollback in isolation.
 
 A checked ACL alone cannot certify end-to-end network reachability. Routing, NAT, connection tracking, VLAN identity and other rulesets require separate models or explicit exclusions.

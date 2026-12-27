@@ -1,0 +1,31 @@
+# Rattle ACL Engine on Linux
+
+[Verification guide](verification.md) · [Roadmap](../ROADMAP.md)
+
+## Supported transaction
+
+The target is one dedicated nftables table, `ip rattle_acl`, containing a single input filter chain named `incoming` at priority 0. Its default policy is drop. The batch destroys that table if present and creates the replacement in the same transaction. The test harness uses a disposable loopback-only namespace. Never point it at a live firewall.
+
+Each [input ACL](verification.md#offline-semantic-comparison) is a closed list of ordered, stateless IPv4 predicates. Only TCP, UDP and ICMP are supported. TCP and UDP have two inclusive port intervals. ICMP has no port, type or code selector. The input parser rejects extra attributes, unsupported protocols and malformed fields before generating a ruleset. This excludes state tests, NAT, fragments, interfaces, forwarding and routing directives. IPv6 traffic is outside this IPv4 table.
+
+An initial drop rule rejects a visible IPv4 fragment offset or More Fragments flag before transport matching. A packet reassembled earlier in the stack may no longer carry that information. The model assumes complete headers at the input hook. It cannot establish what arrived on the physical wire.
+
+One source rule becomes one rule with address tests, protocol-specific comparisons, a counter and a terminal accept or drop. The final counter observes unmatched packets. Per-rule indices in ACL reports exclude the fragment guard and the final counter.
+
+## Produce a checked transaction
+
+Use the [pinned toolchain](verification.md#verify-locally) at the project root.
+
+```sh
+python3 -BEs scripts/prove.py examples/current.json examples/approved.json --operator examples/operator.json --nft
+```
+
+Only a checked operator PASS emits a base64-encoded JSON batch. The command never installs it. It uses the same candidate bytes as the proof. An equivalence check, FAIL or UNKNOWN cannot supply a transaction.
+
+The [renderer](../scripts/nft_policy.py) computes addresses and inclusive endpoints from numeric intervals. A separate decoder reads back every expression and compares it with the original submitted fields. It checks table identity, replacement commands, chain policy, fragment guard, addresses, protocols, ports, order and verdicts. Even a change to an otherwise redundant rule must be rejected. The accepted JSON batch must also have exactly the canonical bytes. The [negative controls](../scripts/test_nft.py) mutate each kind of field.
+
+## Kernel checks
+
+`scripts/verify.sh --netns` loads the empty policy, the approved 131-rule EDGE-IN policy and the network fixtures inside a fresh namespace. The decoder checks the numeric kernel listing after each replacement, accounting for kernel handles and counter values. UDP delivery and counters are compared with the verified indexed Rattle probe. TCP connection attempts and ICMP echo requests exercise a management address and a guest address. The guest denial precedes a broader permit. Reverse traffic has explicit rules because the ACL has no connection state.
+
+AnTT checks the normalized model and its binding to the submitted inputs. Translation checks, JSON decoding and kernel experiments are separate evidence. They do not constitute a formal proof of Linux, nftables or arbitrary rulesets, nor do they establish end-to-end reachability.

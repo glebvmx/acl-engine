@@ -2,7 +2,7 @@
 
 **Check an IPv4 firewall change before applying it.** The `rattle_net_acl` library uses [Rattle](https://github.com/anthropics/rattle) to classify packets and AnTT to check proofs about entire access control lists. It runs offline and never changes your firewall.
 
-[Try the example](#try-the-example) · [Verification guide](docs/verification.md) · [Roadmap](ROADMAP.md) · [Contributing](CONTRIBUTING.md) · [Apache 2.0](LICENSE)
+[Try the example](#try-the-example) · [Verification guide](docs/verification.md) · [Linux checks](docs/linux.md) · [Roadmap](ROADMAP.md) · [Contributing](CONTRIBUTING.md) · [Apache 2.0](LICENSE)
 
 ![HTTPS policy change with 256 proposed destinations. Only 192.0.2.10 is authorized. The other 255 addresses violate the policy.](docs/https.svg)
 
@@ -72,6 +72,6 @@ The [classifier](src/lib.rt) validates the full rule list and returns the decisi
 
 - **Model** — stateless IPv4, TCP, UDP and ICMP. Includes CIDRs from `/0` to `/32` and inclusive TCP/UDP port ranges. ICMP type and code, IPv6, fragments, NAT, routing, connection tracking and interface identity are outside the model.
 - **Proof budget** — up to 1,024 rules per ACL and 2,112 rules across all five, with at most 2,048 leaves in a positive certificate and a 90-second proof-check timeout. The work budget may run out first. See the [128/131-rule example and scaling measurements](docs/scaling.md).
-- **Trust boundary** — raw JSON parsing and field projection remain trusted. The bulk Python diff, volume counts and list of shadowed rules remain diagnostic. Four isolated UDP tests compare a hand-written nftables fixture with Rattle. General nftables translation and deployment are future work.
+- **Trust boundary** — raw JSON parsing and field projection remain trusted. The bulk Python diff, volume counts and list of shadowed rules remain diagnostic. The [nftables subset](docs/linux.md) has independent translation checks and isolated UDP, TCP and ICMP tests. The kernel and translation layer remain outside the formal proof.
 
 See the [verification guide](docs/verification.md) for the packet model, API, input format, proof construction and local tests.

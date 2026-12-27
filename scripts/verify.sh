@@ -78,10 +78,11 @@ rm -r -- "$fixture"
 trap - EXIT
 
 python3 -BEs scripts/test_certificates.py -v
+python3 -BEs scripts/test_nft.py -v
 
 if [[ ${1:-} == --netns ]]; then
     python3 -BEs scripts/test_acl_diff.py -v
-    unshare --user --map-root-user --net -- python3 -I scripts/netns.py "$(readlink /proc/self/ns/net)"
+    unshare --user --map-root-user --net -- python3 -BEs scripts/netns.py "$(readlink /proc/self/ns/net)"
     inputs >.work/inputs.after
     cmp .work/inputs.before .work/inputs.after
     sha256sum bazel-bin/rattle_net_acl.{contracts,theorem,typing} \
