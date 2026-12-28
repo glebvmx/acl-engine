@@ -206,8 +206,8 @@ func liveCompilerRoot() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if strings.HasSuffix(resolved, "\n") {
-		return "", errors.New("toolchain path cannot survive shell command substitution")
+	if strings.ContainsAny(resolved, "\r\n") {
+		return "", errors.New("invalid toolchain path")
 	}
 	return resolved, nil
 }

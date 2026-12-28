@@ -143,6 +143,26 @@ func TestCompilerProvenance(t *testing.T) {
 	// Lexical cleaning would hash the marker in tmp instead of the compiler
 	// in base. The shell resolves link before following its parent.
 	tmp := t.TempDir()
+
+	// A line break must not reach the toolchain or its checksum check.
+	for _, name := range []string{"line\nbreak", "trailing\n", "carriage\rreturn"} {
+		bad := filepath.Join(tmp, name)
+		if err := os.Mkdir(bad, 0700); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("RATTLE_ROOT", bad)
+		if _, err := liveCompilerRoot(); err == nil {
+			t.Errorf("accepted invalid path %q", name)
+		}
+		alias := filepath.Join(t.TempDir(), "root")
+		if err := os.Symlink(bad, alias); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("RATTLE_ROOT", alias)
+		if _, err := liveCompilerRoot(); err == nil {
+			t.Errorf("accepted link to %q", name)
+		}
+	}
 	if err := os.Mkdir(filepath.Join(tmp, "build"), 0700); err != nil {
 		t.Fatal(err)
 	}

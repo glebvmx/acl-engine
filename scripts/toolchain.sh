@@ -2,7 +2,12 @@
 # Sourced from the root of this project with errexit and pipefail.
 export PATH="/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH"
 : "${RATTLE_ROOT:?Set RATTLE_ROOT to the Rattle Bazel module directory}"
-RATTLE_ROOT=$(realpath "$RATTLE_ROOT")
+# Read the complete path, including any trailing newline, before validating it.
+IFS= read -r -d '' RATTLE_ROOT < <(realpath -ez -- "$RATTLE_ROOT")
+if [[ "$RATTLE_ROOT" == *$'\n'* || "$RATTLE_ROOT" == *$'\r'* ]]; then
+    echo "Invalid toolchain path" >&2
+    exit 1
+fi
 source_rev=3237c1496bb7566637d2bacf51c67d8c984d4e56
 compiler=f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0
 test "$(git -C "$RATTLE_ROOT" rev-parse HEAD)" = "$source_rev"
@@ -12,7 +17,12 @@ if [[ -n $changes ]]; then
     echo "Modified toolchain sources. Check the pinned dependency." >&2
     exit 1
 fi
-printf '%s  %s\n' "$compiler" "$RATTLE_ROOT/build/rattle" | sha256sum --check
+# The filename is never parsed as a checksum record.
+actual_compiler=$(sha256sum < "$RATTLE_ROOT/build/rattle")
+if [[ "${actual_compiler%% *}" != "$compiler" ]]; then
+    echo "Unexpected Rattle compiler digest" >&2
+    exit 1
+fi
 export USE_BAZEL_VERSION="$(cat .bazelversion)"
 # Do not let the persistent Bazel server inherit the verification lock.
 build() {
