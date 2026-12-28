@@ -1,8 +1,8 @@
 # rattle_net_acl v0.0.3 roadmap
 
-[Original milestones](../ROADMAP.md) · [Evidence and reproductions](review-v0.0.2.md#follow-up-review) · [Current package](library.md)
+[Verification review](review-v0.0.3.md) · [Original milestones](../ROADMAP.md) · [Evidence and reproductions](review-v0.0.2.md#follow-up-review) · [Current package](library.md)
 
-**Verification scope.** Four changes to the optional verifier and tools follow from the [reviewed commit](https://github.com/glebvmx/rattle-acl-engine/commit/6c4968c7b8a4966c997aa2d66ba3adaa43d016a3). The implementation and measurements are linked below. The final three checks track end-to-end acceptance. The standalone Rattle package stays at 0.0.2. Keep Go tooling and Linux integration outside the package. A future package publication needs its own source change and release decision.
+**15 of 15 checks passed.** Four changes to the optional verifier and tools follow from the [reviewed commit](https://github.com/glebvmx/rattle-acl-engine/commit/6c4968c7b8a4966c997aa2d66ba3adaa43d016a3). The implementation and measurements are linked below. The [verification record](review-v0.0.3.md#acceptance-evidence) covers all three end-to-end checks. The standalone Rattle package stays at 0.0.2. Keep Go tooling and Linux integration outside the package. A future package publication needs its own source change and release decision.
 
 | Order | Priority | Outcome | Acceptance example |
 | --- | --- | --- | --- |
@@ -47,6 +47,6 @@ A and B guard decisions a consumer might act on. C and D can proceed independent
 
 ## Completion checks
 
-- [ ] **E1** Run `scripts/verify.sh`, `ACL_REQUIRE_HISTORY=1 scripts/verify.sh --go` and `scripts/verify.sh --netns` on the same clean inputs with Python unavailable. Preserve the existing 44 Go tests, seven network scenarios and five negative controls. Require the new regression cases in the full receipt and reject missing, skipped or failed cases.
-- [ ] **E2** Verify the full manifest, both tagged archives and their external Rattle consumers. Compare packet decisions, errors and indices on shared Go and Rattle fixtures. Refuse approval for unsupported scenarios and exhausted checks.
-- [ ] **E3** Update the audit with the exact tested commit, measurements, receipt digest and independent review. Separate proved claims, observed kernel behavior and assumptions about the external writer. Leave incomplete items open. Completing this list does not publish a tag or install a firewall.
+- [x] **E1** Run `scripts/verify.sh`, `ACL_REQUIRE_HISTORY=1 scripts/verify.sh --go` and `scripts/verify.sh --netns` on the same clean inputs with Python unavailable. Preserve the existing 44 Go tests, seven network scenarios and five negative controls. Require the new regression cases in the full receipt and reject missing, skipped or failed cases.
+- [x] **E2** Verify the full manifest, both tagged archives and their external Rattle consumers. Compare packet decisions, errors and indices on shared Go and Rattle fixtures. Refuse approval for unsupported scenarios and exhausted checks.
+- [x] **E3** Update the audit with the exact tested commit, measurements, receipt digest and independent review. Separate proved claims, observed kernel behavior and assumptions about the external writer. Leave incomplete items open. Completing this list does not publish a tag or install a firewall.

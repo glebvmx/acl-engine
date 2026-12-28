@@ -12,7 +12,7 @@ An operator authorizes HTTPS from `198.51.100.0/24` to **one server**. A propose
 
 Download [`rattle_net_acl 0.0.2`](dist/rattle_net_acl-0.0.2.tar.gz) · [SHA-256](dist/rattle_net_acl-0.0.2.tar.gz.sha256) · [Bazel installation](docs/library.md#install-version-002) · [Release notes](docs/release-v0.0.2.md)
 
-[v0.0.2 audit and Go migration](docs/review-v0.0.2.md) · [v0.0.2 checklist](docs/roadmap-v0.0.2.md) · [v0.0.3 verification roadmap](docs/roadmap-v0.0.3.md) · [Previous installation](docs/library.md#install-version-001) · [Security reports](SECURITY.md)
+[v0.0.2 audit and Go migration](docs/review-v0.0.2.md) · [v0.0.2 checklist](docs/roadmap-v0.0.2.md) · [v0.0.3 verification review](docs/review-v0.0.3.md) · [v0.0.3 verification roadmap](docs/roadmap-v0.0.3.md) · [Previous installation](docs/library.md#install-version-001) · [Security reports](SECURITY.md)
 
 The archive contains the standalone Rattle library. For the optional verifier, use a checkout of the [Go implementation](docs/go.md) with its matching guides. The release tag predates the migration. See the [verification matrix](docs/review-v0.0.2.md#historical-checks) for the scope of each proof and Linux test.
 
