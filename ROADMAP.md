@@ -2,7 +2,7 @@
 
 [Project](README.md) · [Verification guide](docs/verification.md) · [Contributing](CONTRIBUTING.md)
 
-The version numbers below describe development targets. No release has been tagged. All 16 listed checks have evidence within the [documented scope](docs/verification.md#assurance-boundary). The Linux integration has been tested only in disposable namespaces.
+Versions are development targets. The first 16 checks cover the [stateless IPv4 model](docs/verification.md#assurance-boundary). The next milestones extend the model through v1.0.0. A check mark requires evidence in this repository. No release has been tagged. Linux tests run in disposable namespaces.
 
 ## Current milestones
 
@@ -15,6 +15,13 @@ The version numbers below describe development targets. No release has been tagg
 | v0.5.0 | Change verification | Checked within limits | [Certificates](checks/proofs/Certificate.antt), [counterexamples](checks/proofs/Counterexample.antt) and [input equality](checks/proofs/Input.antt) cover the normalized model. |
 | v0.6.0 | Optimized classifier | Checked | [Shared validation and indexed lookups](docs/verification.md#indexed-lookups) preserve the full decision. [AnTT proof](proofs/Indexed.antt) and [EDGE-IN comparison](scripts/index_fixture.py). |
 | v0.7.0 | Control-plane integration | Checked within limits | [Go adapter and isolated rollback](docs/linux.md#go-control-plane) cover the supported IPv4 table. Production integration remains outside this library. |
+| v0.7.1 | Verification hardening | Planned | Bind diagnostics, retain work limits and exercise a nonempty rollback. |
+| v0.8.0 | Extended packet model | Planned | IPv4 and IPv6, interface identity, zones, direction and negation. |
+| v0.9.0 | nftables execution model | Planned | Families, chain evaluation, hooks, priorities and policies. |
+| v0.10.0 | Stateful verification | Planned | Connection state, transitions and reply traffic. |
+| v0.11.0 | NAT verification | Planned | Address and port transformations, including reverse traffic. |
+| v0.12.0 | Routing-aware verification | Planned | Route selection, egress constraints and route changes. |
+| v1.0.0 | Verified nftables backend | Planned | Certified lowering and independent readback for a declared profile. |
 
 ## Checked milestone · 128 current rules, 131 proposed rules
 
@@ -49,3 +56,56 @@ The version numbers below describe development targets. No release has been tagg
 - [x] Define a Go-facing verification result that identifies the current policy, candidate, operator inputs and exact ruleset. Reject stale results, malformed responses, FAIL and UNKNOWN. Test atomic application and rollback in isolation.
 
 A checked ACL alone cannot certify end-to-end network reachability. Routing, NAT, connection tracking, VLAN identity and other rulesets require separate models or explicit exclusions.
+
+## Acceptance criteria through v1.0.0
+
+For each extension, publish the model, AnTT claims and limits, a working verifier, positive and negative fixtures and reproducible checks in `scripts/verify.sh --netns`. Test supported Linux behavior in an isolated namespace. Reject unsupported input and return UNKNOWN when evidence is incomplete, ambiguous or exceeds the budget. Only a checked PASS for the exact profile and snapshots may yield a transaction. Preserve the existing IPv4 API and keep the original 16 regression checks.
+
+### v0.7.1 · Verification hardening
+
+- [ ] Bind PASS and FAIL to one immutable snapshot of all three inputs. Reject mismatched diagnostics and test paths containing symlinks and parent components.
+- [ ] Expose an operator-selected, bounded Go work budget. Exercise a default UNKNOWN and an explicit PASS on the 1,024-rule fixture.
+- [ ] Check equivalence of two full-size ACLs without charging a derived management copy against the operator input cap. Retain traversal and validation limits.
+- [ ] Exercise the approved Go batch against 128 running rules, reject a broken replacement, read back 131 rules and restore all 128 in isolation.
+- [ ] Refresh the scaling evidence, document the single E2E command and test that skipped or incomplete verification cannot count as success.
+
+### v0.8.0 · Extended packet model
+
+- [ ] Specify dual-stack packet and rule domains, including IPv6 prefixes /0 through /128, transport bounds, ICMP families and explicit fragment handling.
+- [ ] Bind interface identifiers, zones and direction to a complete operator snapshot. Define absent interfaces, unmatched interfaces and negated predicates.
+- [ ] Prove ordered classification and coverage over disjoint address and interface classes, including the residual class. Check projection against the IPv4 reference.
+- [ ] Check LAN and WAN packets with identical addresses and ports, IPv6 boundaries, unknown zones and invalid combinations. Return a replayable witness with the relevant context.
+
+### v0.9.0 · nftables execution model
+
+- [ ] Model ip, ip6 and inet families, prerouting, input, forward, output and postrouting, including the selected path and base-chain priority.
+- [ ] Define accept and drop defaults, rule fallthrough, jump, goto and return. Reject unresolved targets, cycles and ambiguous order.
+- [ ] Prove evaluation terminates and preserves order and verdicts across chains. Include a later drop after an earlier base-chain accept.
+- [ ] Differentially test local and forwarded packets in namespaces and certify a counterexample with a hook, chain and rule trace.
+
+### v0.10.0 · Stateful verification
+
+- [ ] Model new, established, related and invalid states, original and reply directions, and declared assumptions about connection tracking.
+- [ ] Prove transition coverage and check invariants for new and existing flows across a policy change. Reject unsupported helpers and missing state assumptions.
+- [ ] Exercise allowed replies, unsolicited ingress and policy changes with established sessions in an isolated kernel and compare traces.
+
+### v0.11.0 · NAT verification
+
+- [ ] Model DNAT, SNAT, masquerade and redirect with original and translated tuples, first-packet binding, DNAT status and reverse mapping.
+- [ ] Prove invariants across supported rewrites and all allowed allocation choices. Treat missing mappings and unsupported rewrite combinations as UNKNOWN.
+- [ ] Check port redirection, source translation, reverse traffic and isolation after translation against namespace fixtures.
+
+### v0.12.0 · Routing-aware verification
+
+- [ ] Define the route snapshot, lookup order, local delivery, forwarding, tunnel and WAN egress, including missing routes and unresolved ties.
+- [ ] Prove path coverage and isolation across supported route choices and reject stale or incomplete routing evidence.
+- [ ] Test tunnel failure, forbidden WAN fallback and permitted alternate routes. Return the route and interface decisions in a violating trace.
+
+### v1.0.0 · Verified nftables backend
+
+- [ ] Publish a versioned supported profile and explicit exclusions. Reject lossy imports, unsupported expressions and ambiguous live state before approval.
+- [ ] Prove semantic correspondence between the composed model and the supported transaction representation. Independently decode emitted commands and kernel readback.
+- [ ] Bind model, profile, toolchain, operator inputs, running state, candidate, transaction and proofs to one result. Reject stale, replayed or incomplete evidence.
+- [ ] Run the end-to-end matrix with mutation, budget exhaustion, drift, atomic replacement, failed application and rollback. Document the trusted boundary and measured limits.
+
+The consuming control plane owns operator authentication, live snapshots, exclusive commit, recovery and the agent interface. The library supplies checked decisions and diagnostics. A profile covers only the semantics it declares.
