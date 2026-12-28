@@ -1,0 +1,8 @@
+{
+  "new": [],
+  "established_original": [{"action":"permit","direction":"forward","iif":"name:lan0","oif":"name:wan0","src":"192.0.2.2/32","dst":"198.51.100.2/32","protocol":"udp","sport":[42000,42001],"dport":[42000,42001]}],
+  "established_reply": [{"action":"permit","direction":"forward","iif":"name:wan0","oif":"name:lan0","src":"198.51.100.2/32","dst":"192.0.2.2/32","protocol":"udp","sport":[42000,42001],"dport":[42000,42001]}],
+  "related_original": [],
+  "related_reply": [],
+  "invalid": []
+}

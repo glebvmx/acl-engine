@@ -74,6 +74,8 @@ def check_term(term, link, *, shadow=False, profile=False):
             modules = ["Network", "Interfaces", "Profile"]
             if profile == "execution":
                 modules.append("Execution")
+            if profile == "tracking":
+                modules.append("Tracking")
             for module in modules:
                 files[proofs / f"{module}.antt"] = Path(f"checks/proofs/{module}.antt").read_bytes()
             files[proofs / "Lib.antt"] = "".join(

@@ -18,7 +18,7 @@ Versions are development targets. The first 16 checks cover the [stateless IPv4 
 | v0.7.1 | Verification hardening | Checked | [Snapshot and rollback tests](control/verify_test.go), [full-size equivalence](scripts/test_certificates.py) and [measurements](docs/scaling.md). |
 | v0.8.0 | Extended packet model | Checked within limits | [Dual-stack proofs, replay and interface tests](docs/profile.md) cover stateless decisions. Live integration remains outside this profile. |
 | v0.9.0 | nftables execution model | Checked within limits | [Hook semantics, checked traces and router tests](docs/execution.md) cover finite filter programs. |
-| v0.10.0 | Stateful verification | Planned | Connection state, transitions and reply traffic. |
+| v0.10.0 | Stateful verification | Checked within limits | [Observation coverage and session continuity](docs/tracking.md) include changes with live UDP entries in isolation. |
 | v0.11.0 | NAT verification | Planned | Address and port transformations, including reverse traffic. |
 | v0.12.0 | Routing-aware verification | Planned | Route selection, egress constraints and route changes. |
 | v1.0.0 | Verified nftables backend | Planned | Certified lowering and independent readback for a declared profile. |
@@ -85,9 +85,9 @@ For each extension, publish the model, AnTT claims and limits, a working verifie
 
 ### v0.10.0 · Stateful verification
 
-- [ ] Model new, established, related and invalid states, original and reply directions, and declared assumptions about connection tracking.
-- [ ] Prove transition coverage and check invariants for new and existing flows across a policy change. Reject unsupported helpers and missing state assumptions.
-- [ ] Exercise allowed replies, unsolicited ingress and policy changes with established sessions in an isolated kernel and compare traces.
+- [x] Model new, established, related and invalid states, original and reply directions, and declared assumptions about connection tracking.
+- [x] Prove transition coverage and check invariants for new and existing flows across a policy change. Reject unsupported helpers and missing state assumptions.
+- [x] Exercise allowed replies, unsolicited ingress and policy changes with established sessions in an isolated kernel and compare traces.
 
 ### v0.11.0 · NAT verification
 

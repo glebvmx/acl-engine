@@ -292,7 +292,7 @@ def through(p, terms):
     return proof
 
 
-def certify_table(inv, table):
+def certify_table(inv, table, *, policy="policy", prefix=""):
     def forest(i, o, f):
         tcp, udp, icmp = ["leaf" if not (i or o) else table[i, o, f, t] for t in PROTOCOLS[f]]
         return f"(record {{ tcp = {tcp}; udp = {udp}; icmp = {icmp} }})"
@@ -302,21 +302,21 @@ def certify_table(inv, table):
     for i in indices:
         cells = []
         for o in indices:
-            key = f"at_{i}_{o}"
+            key = f"{prefix}at_{i}_{o}"
             cells.append(key)
-            lines.extend([f"{key} : Cell policy {i} {o}",
-                          f"{key} = cell policy {i} {o} {forest(i,o,4)} {forest(i,o,6)} refl refl"])
-        lines.extend([f"row_{i} : Row policy {i}", f"row_{i} = {through(f'Cell policy {i}', cells)}"])
-    proof = through("Row policy", [f"row_{i}" for i in indices])
-    lines.extend(["pub safe : Preserved policy", f"safe = (certify policy refl {proof}).1"])
+            lines.extend([f"{key} : Cell {policy} {i} {o}",
+                          f"{key} = cell {policy} {i} {o} {forest(i,o,4)} {forest(i,o,6)} refl refl"])
+        lines.extend([f"{prefix}row_{i} : Row {policy} {i}", f"{prefix}row_{i} = {through(f'Cell {policy} {i}', cells)}"])
+    proof = through(f"Row {policy}", [f"{prefix}row_{i}" for i in indices])
+    lines.extend([f"pub {prefix}safe : Preserved {policy}", f"{prefix}safe = (certify {policy} refl {proof}).1"])
     return "\n".join(lines)+"\n"
 
 
-def refutation(inv, groups, violations):
+def refutation(inv, groups, violations, *, policy="policy"):
     i, o, f, proto, (s, d, sp, dp), checks = replay(inv, groups, violations)
     point = (f"record {{ family = {f}; fragment = false; packet = record {{ src = {s}; dst = {d}; "
              f"protocol = {PROTOCOLS[f][proto]}; sport = {sp}; dport = {dp} }} }}")
-    audit = "(audit policy context witness.family witness.packet)"
+    audit = f"(audit {policy} context witness.family witness.packet)"
     lines = ["abbrev pub witness : Header", f"witness = {point}",
              "abbrev pub context : Context", f"context = pair {i} {o}"]
     for name in checks:
@@ -324,8 +324,8 @@ def refutation(inv, groups, violations):
     for side in ("previous", "candidate"):
         result = decision_term(next(iter(checks.values()))[side])
         lines.extend([f"pub {side}_decision : {audit}.{side} ≡ {result}", f"{side}_decision = refl"])
-    lines.extend(["pub unsafe : Preserved policy → ⊥",
-                  "unsafe = refute policy witness context refl refl refl"])
+    lines.extend([f"pub unsafe : Preserved {policy} → ⊥",
+                  f"unsafe = refute {policy} witness context refl refl refl"])
     return "\n".join(lines)+"\n"
 
 
@@ -348,6 +348,21 @@ def claim(raw, budget, reported=None):
     return violations, term
 
 
+def witness_binding(inv, groups, violations, policy):
+    i, o, f, proto, (s, d, sp, dp), checks = replay(inv, groups, violations)
+    link = (f"pub selected : context ≡ pair {i} {o}\nselected = refl\n"
+             f"pub point : witness ≡ record {{ family = {f}; fragment = false; packet = "
+             f"record {{ src = {s}; dst = {d}; protocol = {PROTOCOLS[f][proto]}; "
+             f"sport = {sp}; dport = {dp} }} }}\npoint = refl\n")
+    audit = f"(audit {policy} context witness.family witness.packet)"
+    for kind in checks:
+        link += f"pub {kind}_bound : {audit}.{kind} ≡ true\n{kind}_bound = refl\n"
+    for side in ("previous", "candidate"):
+        result = decision_term(next(iter(checks.values()))[side])
+        link += f"pub {side}_bound : {audit}.{side} ≡ {result}\n{side}_bound = refl\n"
+    return link
+
+
 def binding(raw, violations):
     inv, groups = parse(raw)
     name = "unsafe, context, witness" if violations else "safe"
@@ -358,17 +373,7 @@ def binding(raw, violations):
     link += "pub links : submitted_links ≡ policy_links\nlinks = refl\n"
     link += "pub zones : submitted_zones ≡ policy_zones\nzones = refl\n"
     if violations:
-        i, o, f, proto, (s, d, sp, dp), checks = replay(inv, groups, violations)
-        link += (f"pub selected : context ≡ pair {i} {o}\nselected = refl\n"
-                 f"pub point : witness ≡ record {{ family = {f}; fragment = false; packet = "
-                 f"record {{ src = {s}; dst = {d}; protocol = {PROTOCOLS[f][proto]}; "
-                 f"sport = {sp}; dport = {dp} }} }}\npoint = refl\n")
-        audit = "(audit submitted context witness.family witness.packet)"
-        for kind in checks:
-            link += f"pub {kind}_bound : {audit}.{kind} ≡ true\n{kind}_bound = refl\n"
-        for side in ("previous", "candidate"):
-            result = decision_term(next(iter(checks.values()))[side])
-            link += f"pub {side}_bound : {audit}.{side} ≡ {result}\n{side}_bound = refl\n"
+        link += witness_binding(inv, groups, violations, "submitted")
         link += "pub rejected : Preserved submitted → ⊥\nrejected = unsafe\n"
     else:
         link += "pub accepted : Preserved submitted\naccepted = safe\n"

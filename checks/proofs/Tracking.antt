@@ -1,0 +1,85 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Explicit observations after connection tracking, before filtering.
+from std.Bool use Bool, cond, true, false
+from Rattle.check_acl.crate.proofs.Profile use Policy, Preserved
+
+pub data View : Type 0 where
+  initial : View
+  established_original : View
+  established_reply : View
+  related_original : View
+  related_reply : View
+  invalid : View
+
+pub record Snapshot : Type 0 where
+  pub on_new : Policy
+  pub on_established_original : Policy
+  pub on_established_reply : Policy
+  pub on_related_original : Policy
+  pub on_related_reply : Policy
+  pub on_invalid : Policy
+
+abbrev pub select : Snapshot → View → Policy
+select s initial = s.on_new
+select s established_original = s.on_established_original
+select s established_reply = s.on_established_reply
+select s related_original = s.on_related_original
+select s related_reply = s.on_related_reply
+select s invalid = s.on_invalid
+
+abbrev pub All : Snapshot → Type 0
+All s = (v : View) → Preserved (select s v)
+
+pub cover : (s : Snapshot) → Preserved s.on_new →
+    Preserved s.on_established_original → Preserved s.on_established_reply →
+    Preserved s.on_related_original → Preserved s.on_related_reply →
+    Preserved s.on_invalid → All s
+cover s a b c d e f initial = a
+cover s a b c d e f established_original = b
+cover s a b c d e f established_reply = c
+cover s a b c d e f related_original = d
+cover s a b c d e f related_reply = e
+cover s a b c d e f invalid = f
+
+-- A UDP observation after expiry is a first packet, even when its tuple
+-- reverses an expired flow. Related errors never create a data flow here.
+pub data Phase : Type 0 where
+  empty : Phase
+  pending : Phase
+  seen_reply : Phase
+
+pub data Event : Type 0 where
+  outbound : Event
+  reverse : Event
+  error_original : Event
+  error_reply : Event
+  malformed : Event
+
+abbrev pub observe : Phase → Event → View
+observe empty outbound = initial
+observe empty reverse = initial
+observe pending outbound = initial
+observe pending reverse = established_reply
+observe seen_reply outbound = established_original
+observe seen_reply reverse = established_reply
+observe _ error_original = related_original
+observe _ error_reply = related_reply
+observe _ malformed = invalid
+
+abbrev pub advance : Phase → Event → Bool → Phase
+advance empty outbound accept = cond accept pending empty
+advance empty reverse accept = cond accept pending empty
+advance pending reverse _ = seen_reply
+advance pending outbound _ = pending
+advance seen_reply outbound _ = seen_reply
+advance seen_reply reverse _ = seen_reply
+advance s error_original _ = s
+advance s error_reply _ = s
+advance s malformed _ = s
+
+-- The next packet can see the entry or an expired table. Neither the
+-- decision on the first packet nor the old policy restricts coverage.
+pub across_change : (s : Snapshot) → All s → (p : Phase) (e next : Event) (allowed expired : Bool) →
+    Preserved (select s (observe (cond expired empty (advance p e allowed)) next))
+across_change s all p e next allowed expired =
+  all (observe (cond expired empty (advance p e allowed)) next)

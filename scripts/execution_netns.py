@@ -53,6 +53,10 @@ def worker(parent, subnet):
             if op == "send":
                 send(subnet+".2", *args)
                 result = True
+            elif op == "reply":
+                sport, dst, port = args
+                {42000: one, 42001: two}[sport].sendto(b"hooks", (dst, port))
+                result = True
             elif op == "read":
                 result = received({42000: one, 42001: two}[args[0]])
             else:
