@@ -29,10 +29,15 @@ def install(rows):
         raise RuntimeError("new table has unexpected traffic")
 
 
-def replacement_cases(approved=None):
-    # Start at the empty default-deny baseline and retain its exact checked batch.
-    old = load(Path("examples/current.json"))
-    new = load(Path("examples/approved.json"))
+def replacement_cases(approved=None, *, edge=False):
+    if edge:
+        fixture = edge_in()
+        old, new = fixture["current"], fixture["approved"]
+        if (len(old), len(new)) != (128, 131):
+            raise RuntimeError("unexpected EDGE-IN size")
+    else:
+        old = load(Path("examples/current.json"))
+        new = load(Path("examples/approved.json"))
     rollback = encode(old)
     check_table(old, rollback)
     install(old)
@@ -54,7 +59,7 @@ def replacement_cases(approved=None):
     counters(new)
     run("nft", "-j", "-f", "-", input=rollback.decode())
     counters(old)
-    print("Failed batch preserved original table, replacement and rollback verified")
+    print(f"Failed batch preserved original table, verified {len(old)} -> {len(new)} -> {len(old)}")
 
 
 def service_cases():
@@ -102,7 +107,8 @@ def service_cases():
 
 
 def check():
-    only_transaction = sys.argv[2:] == ["--approved-transaction"]
+    edge = sys.argv[2:] == ["--approved-edge"]
+    only_transaction = edge or sys.argv[2:] == ["--approved-transaction"]
     if len(sys.argv) < 2 or (len(sys.argv) != 2 and not only_transaction):
         raise RuntimeError("Expected the parent network namespace")
     if os.readlink("/proc/self/ns/net") == sys.argv[1]:
@@ -112,7 +118,7 @@ def check():
         raise RuntimeError(f"Unexpected interfaces {interfaces}")
     run("ip", "link", "set", "lo", "up")
     if only_transaction:
-        replacement_cases(sys.stdin.buffer.read())
+        replacement_cases(sys.stdin.buffer.read(), edge=edge)
         return
     replacement_cases()
     install(edge_in()["approved"])

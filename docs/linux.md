@@ -56,9 +56,13 @@ The returned `batch` is an independent copy. This package has no apply operation
 | `binding_sha256`, `certificate_sha256` | SHA-256 of the two checked AnTT files under `.work/` |
 | `ruleset`, `ruleset_sha256` | Base64 of the checked transaction and SHA-256 of its decoded bytes |
 
+Go reads each file once, hashes the exact bytes and sends the same bytes in a bounded base64 JSON envelope on the verifier's standard input. Python never reopens the paths. This avoids changes in how a symlink followed by `..` resolves. Supply the three files from one coherent revision. Reading three paths does not provide an atomic snapshot of concurrent writers.
+
 The adapter checks the canonical JSON envelope, the three input hashes and the proof files. A [separate Go implementation](../control/batch.go) constructs the expected v1 batch from the candidate bytes captured before verification. The entire returned transaction must match byte for byte, including command order, default deny, fragment guard, port endpoints and counters. This comparison rejects an unrelated or empty transaction even with a matching digest. An empty ACL still requires the complete default-deny table. Go returns only the original checked bytes.
 
-FAIL and UNKNOWN leave no usable approval. A `*control.Rejection` carries the diagnostic report. The digests identify content. They do not authenticate an arbitrary report. Never take a PASS from an untrusted process.
+FAIL and UNKNOWN leave no usable approval. A `*control.Rejection` carries a checked FAIL report only when all three hashes match. UNKNOWN carries a reason without a counterexample. A malformed or mismatched FAIL returns an error without forwarding the witness. The digests identify content. They do not authenticate an arbitrary report. Never take a PASS from an untrusted process.
+
+`Verify` uses 1,000,000 units. An operator can use `control.VerifyWithBudget(ctx, checkout, files, 5_000_000)` for the 1,024-rule EDGE-IN fixture. The range is 1 through 10,000,000. The adapter never raises the budget automatically. Keep that choice outside the candidate document.
 
 ## Reproduce the Go and rollback tests
 
@@ -69,8 +73,8 @@ export RATTLE_ROOT=/path/to/rattle/rattle
 ./scripts/verify.sh --netns
 ```
 
-The run invalidates its previous completion marker before testing. It publishes `.work/full-e2e.sha256` atomically after verifying the inputs were stable and `TestLocalVerifier` passed. The marker covers the source manifest, proof manifest and full Go log. A skipped integration test leaves no completion marker.
+The run invalidates its previous completion marker before testing. It publishes `.work/full-e2e.sha256` atomically after verifying the inputs were stable and both `TestLocalVerifier` and `TestEdgeRollbackAndBudget` passed. The marker covers the source manifest, proof manifest and full Go log. A skipped integration test leaves no completion marker.
 
 The [integration test](../control/verify_test.go) sends the exact bytes returned by Go to the isolated Linux harness. The harness checks the approved fixture, then injects a missing chain into the final command of a test-only batch. The rejected batch must leave the old table and handles intact. A valid replacement must pass kernel readback. Restoring the saved default-deny batch must recover the previous ACL semantics. Counters and kernel handles can change on successful replacement.
 
-These tests cover a disposable table. No HOP NOS installation, host policy change or production rollback is performed.
+The second fixture starts with 128 rules, checks that a failed batch leaves those rules and handles intact, reads back the 131-rule candidate and restores the complete 128-rule baseline. It also checks budget exhaustion and an explicit higher budget on the 1,024-rule fixture. These tests cover a disposable table. No HOP NOS installation, host policy change or production rollback is performed.

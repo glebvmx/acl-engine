@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"syscall"
 	"time"
 )
@@ -57,8 +58,8 @@ func digest(b []byte) string {
 }
 
 type snapshot struct {
-	hashes    inputs
-	candidate []byte
+	hashes                       inputs
+	current, candidate, operator []byte
 }
 
 func readRegular(ctx context.Context, path string, limit int64) ([]byte, error) {
@@ -92,14 +93,13 @@ func fingerprint(ctx context.Context, files Files) (snapshot, error) {
 	var s snapshot
 	paths := []string{files.Current, files.Candidate, files.Operator}
 	fields := []*string{&s.hashes.Current, &s.hashes.Candidate, &s.hashes.Operator}
+	docs := []*[]byte{&s.current, &s.candidate, &s.operator}
 	for i, path := range paths {
 		data, err := readRegular(ctx, path, 1<<20)
 		if err != nil {
 			return snapshot{}, err
 		}
-		if i == 1 {
-			s.candidate = data
-		}
+		*docs[i] = data
 		*fields[i] = digest(data)
 	}
 	return s, nil
@@ -130,21 +130,30 @@ func decode(data []byte, expected snapshot) (Approval, error) {
 	return Approval{result: r}, nil
 }
 
-// Verify executes the trusted checkout directly. A missing report, timeout,
-// nonzero exit or inconsistent snapshot cannot produce a usable approval.
+// Verify uses the same default work budget as the verifier CLI.
 func Verify(ctx context.Context, root string, files Files) (Approval, error) {
+	return VerifyWithBudget(ctx, root, files, 1_000_000)
+}
+
+// VerifyWithBudget runs the trusted local verifier on the exact bytes hashed
+// here. The operator controls the work limit and the revision of the input set.
+func VerifyWithBudget(ctx context.Context, root string, files Files, budget int) (Approval, error) {
+	if budget < 1 || budget > 10_000_000 {
+		return Approval{}, errors.New("verification budget must be in 1..10000000")
+	}
 	before, err := fingerprint(ctx, files)
 	if err != nil {
 		return Approval{}, err
 	}
-	for _, path := range []*string{&files.Current, &files.Candidate, &files.Operator} {
-		*path, err = filepath.Abs(*path)
-		if err != nil {
-			return Approval{}, err
-		}
+	body, err := json.Marshal(map[string][]byte{
+		"current": before.current, "candidate": before.candidate, "operator": before.operator,
+	})
+	if err != nil {
+		return Approval{}, err
 	}
-	cmd := exec.CommandContext(ctx, "python3", "-BEs", "scripts/prove.py", files.Current,
-		files.Candidate, "--operator", files.Operator, "--nft")
+	cmd := exec.CommandContext(ctx, "python3", "-BEs", "scripts/prove.py",
+		"--snapshot", "--nft", "--budget", strconv.Itoa(budget))
+	cmd.Stdin = bytes.NewReader(body)
 	cmd.Dir = root
 	// Let the Python supervisor terminate its build group and release its lock.
 	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
@@ -156,7 +165,7 @@ func Verify(ctx context.Context, root string, files Files) (Approval, error) {
 	if err != nil {
 		var exit *exec.ExitError
 		if errors.As(err, &exit) {
-			return Approval{}, &Rejection{exit.ExitCode(), data}
+			return Approval{}, rejection(exit.ExitCode(), data, before.hashes)
 		}
 		return Approval{}, err
 	}
@@ -174,6 +183,51 @@ func Verify(ctx context.Context, root string, files Files) (Approval, error) {
 		}
 	}
 	return a, nil
+}
+
+// A FAIL describes a specific checked input. UNKNOWN may precede input
+// validation and has no witness. Never forward arbitrary process output.
+func rejection(code int, data []byte, expected inputs) error {
+	bad := errors.New("inconsistent verifier diagnostic")
+	if len(data) > 4<<20 {
+		return bad
+	}
+	if code == 2 {
+		var unknown struct {
+			Reason string `json:"reason"`
+			Status string `json:"status"`
+		}
+		if json.Unmarshal(data, &unknown) != nil || unknown.Status != "UNKNOWN" || unknown.Reason == "" {
+			return bad
+		}
+		// Return only the reason. No proof, witness or transaction can be reused.
+		body, err := json.Marshal(unknown)
+		if err != nil {
+			return bad
+		}
+		return &Rejection{code, append(body, '\n')}
+	}
+	// Require the canonical report, including exact key spellings and
+	// all three hashes. This also rejects duplicates and extra fields.
+	var report struct {
+		Binding     string         `json:"binding"`
+		Certificate string         `json:"certificate"`
+		Coverage    string         `json:"coverage_sha256"`
+		Model       string         `json:"input_model_sha256"`
+		Input       inputs         `json:"input_sha256"`
+		Sets        string         `json:"packet_sets_sha256"`
+		Status      string         `json:"status"`
+		Violations  map[string]any `json:"violations"`
+	}
+	if code != 1 || json.Unmarshal(data, &report) != nil || report.Status != "FAIL" ||
+		report.Input != expected || len(report.Violations) == 0 {
+		return bad
+	}
+	canonical, err := json.Marshal(report)
+	if err != nil || !bytes.Equal(data, append(canonical, '\n')) {
+		return bad
+	}
+	return &Rejection{code, data}
 }
 
 // Transaction rechecks the live inputs and returns an independent copy.

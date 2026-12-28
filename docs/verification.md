@@ -56,7 +56,7 @@ The first command returns EQUIVALENT. A packet from `198.51.100.129` can match r
 
 [PacketSets.antt](../checks/proofs/PacketSets.antt) represents a set by a membership predicate. Its laws quantify over the normalized IPv4 domain. The intersection of the two permit sets contains the retained packets. The two differences contain added and removed packets. The proof shows that these three sets are disjoint and recover both permit sets. It also derives the exception, management and isolation obligations from a successful operator check.
 
-For equivalence, empty exceptions prohibit additions. Using the entire current ACL as required access prohibits removals. The forbidden ACL is empty. The theorems `same_access` and `both_ways` connect this construction to pointwise equality in both directions. The binding proves equality or refutes it on the two submitted ACLs. The current list counts twice toward the 2,112-rule aggregate limit.
+For equivalence, empty exceptions prohibit additions. Using the entire current ACL as required access prohibits removals. The forbidden ACL is empty. The theorems `same_access` and `both_ways` connect this construction to pointwise equality in both directions. Both submitted ACLs can contain 1,024 rules. The derived management list costs traversal and proof work but consumes no additional input slots. The five operator inputs retain the aggregate limit of 2,112 rules. Use `--budget 5000000` to reproduce the full-size comparison tests. Complex policies may still exhaust the budget.
 
 **Keep the checks separate.** Two identical ACLs can both violate isolation. Select `--operator` to check an operator policy. The CLI requires exactly one mode.
 
@@ -204,7 +204,7 @@ The proof suite exercises all three protocols, all 33 IPv4 prefix lengths and al
 
 The optional network check also needs Go 1.22 or newer, util-linux, iproute2, ping, nftables with JSON batch support and unprivileged user and network namespaces. It runs the offline analysis tests, including exhaustive comparisons on small domains, then runs the [wire probe](../wire/src/main.rt) and compares its indexed classifier decisions with actual UDP delivery and rule counters in a fresh loopback-only namespace. No host firewall changes or administrator access are required.
 
-Run the [Go integration test](linux.md#reproduce-the-go-and-rollback-tests) separately to check the full path from the verifier to the kernel and back.
+The same `./scripts/verify.sh --netns` command runs [Go vet, live verification and both rollback tests](linux.md#reproduce-the-go-and-rollback-tests). A skipped integration test prevents publication of the completion marker.
 
 ## Assurance boundary
 

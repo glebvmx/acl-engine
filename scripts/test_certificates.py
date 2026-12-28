@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """Proof checks run under verify.sh's workspace lock."""
 from contextlib import redirect_stderr, redirect_stdout
-from io import StringIO
+from io import BytesIO, StringIO
+import base64
 import json
 import os
 from pathlib import Path
@@ -40,6 +41,21 @@ def checked(a, b, guard):
 
 
 class Certificates(unittest.TestCase):
+    def test_snapshot_boundaries(self):
+        docs = snapshot([], [SSH], EMPTY)
+        raw = {key: base64.b64encode(val).decode("ascii") for key, val in docs.items()}
+        wire = json.dumps(raw).encode()
+        decoded = prove.snapshot_inputs(BytesIO(wire))
+        self.assertEqual({key: val[0] for key, val in decoded.items()}, docs)
+        for bad in (wire[:-1], wire+b"{}", b'{"current":"W10=",'+wire[1:],
+                    b'{"current":"W10="}', json.dumps(dict(raw, extra="")).encode(),
+                    json.dumps(dict(raw, candidate="not base64")).encode(),
+                    json.dumps(dict(raw, operator=None)).encode(),
+                    json.dumps(dict(raw, candidate=base64.b64encode(b" "*(1<<20)+b"[]").decode())).encode(),
+                    b" "*(4*(1<<20)+129)):
+            with self.assertRaises(ValueError):
+                prove.snapshot_inputs(BytesIO(bad))
+
     def test_timeout_stops_child_before_unlock(self):
         with TemporaryDirectory(dir=".work") as scratch, patch.object(prove, "WORK", Path(scratch)):
             root = Path(scratch)
@@ -307,12 +323,24 @@ class Certificates(unittest.TestCase):
     def test_inconclusive_comparison(self):
         self.compare_access([SSH], [SSH], "UNKNOWN", "--budget", "1")
         self.compare_access([], [dict(SSH, dport=[23, 22])], "UNKNOWN")
-        self.compare_access([SSH] * MAX_RULES, [SSH] * MAX_RULES, "UNKNOWN")
+        for a, b in ((MAX_RULES + 1, 0), (0, MAX_RULES + 1)):
+            self.compare_access([SSH] * a, [SSH] * b, "UNKNOWN")
         args = ["prove.py", "a", "b", "--equivalent", "--operator", "guard"]
         with (patch.object(sys, "argv", args), redirect_stderr(StringIO()),
               self.assertRaises(SystemExit) as err):
             prove.main()
         self.assertEqual(err.exception.code, 2)
+
+    def test_full_size_equivalence(self):
+        for size in (705, MAX_RULES):
+            docs = edge_in(size)
+            old = docs["current"]
+            self.compare_access(old, old, "EQUIVALENT", "--budget", "5000000")
+            change = self.compare_access(old, docs["approved"], "DIFFERENT", "--budget", "5000000")
+            self.assertTrue(change)
+        self.compare_access(old, old, "UNKNOWN", "--budget", "100")
+        with self.assertRaisesRegex(ValueError, "derives its own constraints"):
+            certificate(old, old, EMPTY, equivalent=True)
 
     def test_operator_approval_cannot_prove_equivalence(self):
         report, term = certificate([], [SSH], dict(EMPTY, exceptions=[SSH]))
@@ -370,6 +398,8 @@ class Certificates(unittest.TestCase):
     def test_limits(self):
         with self.assertRaises(Exhausted):
             certificate([], [SSH], EMPTY, budget=1)
+        result, _ = certificate([SSH] * MAX_RULES, [SSH] * MAX_RULES, dict(EMPTY, exceptions=[SSH] * 64))
+        self.assertEqual(result["status"], "PASS")
         with self.assertRaisesRegex(Exhausted, "certificate rule limit"):
             certificate([SSH] * MAX_RULES, [SSH] * MAX_RULES, dict(EMPTY, exceptions=[SSH] * 65))
         with patch("certificate.MAX_LEAVES", 3), self.assertRaisesRegex(Exhausted, "leaf limit"):

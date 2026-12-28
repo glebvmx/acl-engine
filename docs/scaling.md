@@ -40,27 +40,27 @@ python3 -BEs scripts/benchmark.py --budget 5000000
 
 [The benchmark](../scripts/benchmark.py) runs each case once, serially, using a populated Bazel cache. Times cover the entire CLI invocation. Memory values are the largest observed Linux `VmHWM` for the Python CLI and any one Rattle process in this workspace's Bazel output base, sampled every 25 ms. They exclude the Bazel server and are neither a sum nor a whole-machine peak. Certificate and binding sizes count the generated AnTT source bytes. FAIL needs no coverage leaves.
 
-## Observed results
+## Observed results for v0.7.1
 
 Linux x86-64, Bazel 9.3.1, [pinned Rattle compiler](verification.md#verify-locally), work budget 5,000,000. These measurements describe the fixtures above. More fragmented rules can exhaust the budget at smaller rule counts.
 
 | Current / candidate | Ranges | Checked | Leaves | Seconds | CLI MiB | Rattle MiB | Certificate bytes | Binding bytes |
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 128 / 131 | Disjoint | PASS | 153 | 1.572 | 20.8 | 358.1 | 52314 | 40578 |
-| 128 / 131 | Disjoint | FAIL | 0 | 1.521 | 20.9 | 347.8 | 47942 | 40682 |
-| 128 / 131 | Nested | PASS | 153 | 1.570 | 20.9 | 356.7 | 52314 | 40578 |
-| 128 / 131 | Nested | FAIL | 0 | 1.523 | 20.9 | 343.1 | 47942 | 40682 |
-| 256 / 259 | Disjoint | PASS | 281 | 1.707 | 21.9 | 396.5 | 101722 | 79234 |
-| 256 / 259 | Disjoint | FAIL | 0 | 1.574 | 21.9 | 350.6 | 92998 | 79338 |
-| 256 / 259 | Nested | PASS | 281 | 1.710 | 21.9 | 386.6 | 101722 | 79234 |
-| 256 / 259 | Nested | FAIL | 0 | 1.551 | 21.9 | 351.0 | 92998 | 79338 |
-| 512 / 515 | Disjoint | PASS | 537 | 2.160 | 23.6 | 504.3 | 200538 | 156546 |
-| 512 / 515 | Disjoint | FAIL | 0 | 1.651 | 23.6 | 358.7 | 183110 | 156650 |
-| 512 / 515 | Nested | PASS | 537 | 2.158 | 23.6 | 496.2 | 200538 | 156546 |
-| 512 / 515 | Nested | FAIL | 0 | 1.650 | 23.6 | 360.9 | 183110 | 156650 |
-| 1024 / 1024 | Disjoint | PASS | 1049 | 3.586 | 26.7 | 935.2 | 397642 | 310717 |
-| 1024 / 1024 | Disjoint | FAIL | 0 | 1.768 | 27.1 | 378.7 | 362806 | 310821 |
-| 1024 / 1024 | Nested | PASS | 1049 | 3.478 | 26.8 | 886.8 | 397642 | 310717 |
-| 1024 / 1024 | Nested | FAIL | 0 | 1.769 | 27.0 | 378.5 | 362806 | 310821 |
+| 128 / 131 | Disjoint | PASS | 153 | 1.545 | 21.5 | 361.2 | 52314 | 40578 |
+| 128 / 131 | Disjoint | FAIL | 0 | 1.518 | 21.4 | 349.5 | 47942 | 41594 |
+| 128 / 131 | Nested | PASS | 153 | 1.572 | 21.4 | 355.3 | 52314 | 40578 |
+| 128 / 131 | Nested | FAIL | 0 | 1.554 | 21.4 | 344.8 | 47942 | 41594 |
+| 256 / 259 | Disjoint | PASS | 281 | 1.711 | 22.6 | 397.9 | 101722 | 79234 |
+| 256 / 259 | Disjoint | FAIL | 0 | 1.571 | 22.5 | 352.4 | 92998 | 80250 |
+| 256 / 259 | Nested | PASS | 281 | 1.706 | 22.6 | 389.6 | 101722 | 79234 |
+| 256 / 259 | Nested | FAIL | 0 | 1.570 | 22.4 | 352.1 | 92998 | 80250 |
+| 512 / 515 | Disjoint | PASS | 537 | 2.187 | 24.1 | 511.2 | 200538 | 156546 |
+| 512 / 515 | Disjoint | FAIL | 0 | 1.636 | 24.4 | 363.4 | 183110 | 157562 |
+| 512 / 515 | Nested | PASS | 537 | 2.190 | 24.2 | 494.3 | 200538 | 156546 |
+| 512 / 515 | Nested | FAIL | 0 | 1.626 | 24.2 | 356.9 | 183110 | 157562 |
+| 1024 / 1024 | Disjoint | PASS | 1049 | 3.591 | 27.3 | 941.7 | 397642 | 310717 |
+| 1024 / 1024 | Disjoint | FAIL | 0 | 1.762 | 27.6 | 382.6 | 362806 | 311733 |
+| 1024 / 1024 | Nested | PASS | 1049 | 3.479 | 27.5 | 888.8 | 397642 | 310717 |
+| 1024 / 1024 | Nested | FAIL | 0 | 1.786 | 27.6 | 382.6 | 362806 | 311733 |
 
 The 1,024-rule disjoint positive case returned UNKNOWN at the default budget of 1,000,000. The negative case still produced a checked violation. The smaller 128/131 pair produced both expected results at the default budget.

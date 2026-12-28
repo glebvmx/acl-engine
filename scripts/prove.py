@@ -12,7 +12,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
-from acl_diff import Exhausted, read_input, unique
+from acl_diff import Exhausted, MAX_BYTES, decode_input, read_input, unique
 from certificate import certificate
 from input_model import binding
 import nft_policy
@@ -116,19 +116,43 @@ def checked_evidence(term, link, snapshots, *, shadow=False):
                 "input_sha256": {name: digest(data) for name, data in snapshots.items()}}
 
 
+def snapshot_inputs(stream):
+    """The local Go adapter sends one bounded JSON object of base64 strings."""
+    limit = 4 * MAX_BYTES + 128
+    body = stream.read(limit + 1)
+    if len(body) > limit:
+        raise ValueError("oversized snapshot")
+    raw = json.loads(body.decode("utf-8"), object_pairs_hook=unique)
+    if type(raw) is not dict or set(raw) != {"current", "candidate", "operator"}:
+        raise ValueError("invalid snapshot fields")
+    inputs = {}
+    for name, value in raw.items():
+        if type(value) is not str:
+            raise ValueError("expected base64 input")
+        data = base64.b64decode(value, validate=True)
+        if base64.b64encode(data).decode("ascii") != value:
+            raise ValueError("noncanonical snapshot encoding")
+        inputs[name] = decode_input(data)
+    return inputs
+
+
 def verify(current, candidate, operator, budget, *, equivalent=False, nft=False):
     if nft and equivalent:
         raise ValueError("nftables output requires operator verification")
     if equivalent != (operator is None):
         raise ValueError("choose an operator policy or equivalence")
     inputs = {"current": read_input(current), "candidate": read_input(candidate)}
-    if equivalent:
-        # No additions allowed. All previous permits must survive.
-        guard = {"exceptions": [], "management": inputs["current"][1], "forbidden": []}
-    else:
+    if not equivalent:
         inputs["operator"] = read_input(operator)
-        guard = inputs["operator"][1]
-    report, term = certificate(inputs["current"][1], inputs["candidate"][1], guard, budget)
+    return check_inputs(inputs, budget, equivalent=equivalent, nft=nft)
+
+
+def check_inputs(inputs, budget, *, equivalent=False, nft=False):
+    current, candidate = inputs["current"][1], inputs["candidate"][1]
+    if equivalent:
+        report, term = certificate(current, candidate, None, budget, equivalent=True)
+    else:
+        report, term = certificate(current, candidate, inputs["operator"][1], budget)
     snapshots = {name: value[0] for name, value in inputs.items()}
     link = binding(snapshots, report, equivalent=equivalent)
     evidence = checked_evidence(term, link, snapshots)
@@ -153,17 +177,25 @@ def verify(current, candidate, operator, budget, *, equivalent=False, nft=False)
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("current", type=Path)
-    parser.add_argument("candidate", type=Path)
+    parser.add_argument("current", type=Path, nargs="?")
+    parser.add_argument("candidate", type=Path, nargs="?")
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--operator", type=Path, help="check the operator's invariants")
     mode.add_argument("--equivalent", action="store_true", help="compare permit sets in both directions")
+    mode.add_argument("--snapshot", action="store_true", help="read the Go adapter snapshot from stdin")
     parser.add_argument("--nft", action="store_true", help="include a checked nftables transaction on PASS")
     parser.add_argument("--budget", type=int, default=1_000_000)
     args = parser.parse_args()
     try:
-        result = verify(args.current, args.candidate, args.operator, args.budget,
-                        equivalent=args.equivalent, nft=args.nft)
+        if args.snapshot:
+            if args.current or args.candidate or not args.nft:
+                raise ValueError("snapshot mode requires --nft and no file arguments")
+            result = check_inputs(snapshot_inputs(sys.stdin.buffer), args.budget, nft=True)
+        else:
+            if not args.current or not args.candidate:
+                raise ValueError("two ACL paths are required")
+            result = verify(args.current, args.candidate, args.operator, args.budget,
+                            equivalent=args.equivalent, nft=args.nft)
     except (Exhausted, OSError, ValueError, RecursionError, subprocess.TimeoutExpired) as error:
         result = {"status": "UNKNOWN", "reason": str(error)}
     if args.nft:

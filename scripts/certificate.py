@@ -138,9 +138,16 @@ def decision_term(d):
     return f"record {{ valid = true; permit = {permit}; index = {index} }}"
 
 
-def certificate(current, candidate, guard, budget=1_000_000):
+def certificate(current, candidate, guard, budget=1_000_000, *, equivalent=False):
+    if equivalent:
+        if guard is not None:
+            raise ValueError("equivalence derives its own constraints")
+        # No additions. Require preservation of all current permits. Only
+        # the two supplied ACLs count as inputs. Both traversals still cost work.
+        guard = {"exceptions": [], "management": current, "forbidden": []}
     groups = parse_policies(current, candidate, guard, budget)
-    if sum(map(len, groups)) > MAX_CERT_RULES:
+    supplied = groups[:2] if equivalent else groups
+    if sum(map(len, supplied)) > MAX_CERT_RULES:
         raise Exhausted("certificate rule limit")
     violations, used = find_witnesses(groups, budget)
     trees = {}

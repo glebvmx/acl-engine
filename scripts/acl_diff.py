@@ -196,6 +196,10 @@ def read_input(path):
         if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
             raise ValueError("ACL input must be a regular file")
         data = stream.read(MAX_BYTES + 1)
+    return decode_input(data)
+
+
+def decode_input(data):
     if len(data) > MAX_BYTES:
         raise ValueError("file exceeds 1 MiB")
     return data, json.loads(data.decode("utf-8"), object_pairs_hook=unique)

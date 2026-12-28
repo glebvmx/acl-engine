@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"syscall"
 	"testing"
 	"time"
@@ -287,6 +288,26 @@ func TestLocalVerifier(t *testing.T) {
 	files := exampleFiles(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 	defer cancel()
+	// The OS resolves the symlink before "..". Lexical path cleaning
+	// would instead select a different (rejected) ACL in the parent.
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "selected", "child"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("selected/child", filepath.Join(dir, "link")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(files.Candidate, filepath.Join(dir, "selected", "policy")); err != nil {
+		t.Fatal(err)
+	}
+	rejected, err := os.ReadFile("../examples/candidate.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "policy"), rejected, 0600); err != nil {
+		t.Fatal(err)
+	}
+	files.Candidate = dir + "/link/../policy"
 	a, err := Verify(ctx, "..", files)
 	if err != nil {
 		t.Fatal(err)
@@ -295,21 +316,10 @@ func TestLocalVerifier(t *testing.T) {
 	if err != nil || !bytes.Contains(tx, []byte("rattle_acl")) {
 		t.Fatal("missing table", err)
 	}
-	// Exercise these exact approved bytes in a disposable network namespace.
-	parent, err := os.Readlink("/proc/self/ns/net")
-	if err != nil {
+	checkKernel(t, ctx, tx, "--approved-transaction")
+	if err := os.WriteFile(files.Candidate, rejected, 0600); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.CommandContext(ctx, "unshare", "--user", "--map-root-user", "--net", "--",
-		"python3", "-BEs", "scripts/netns.py", parent, "--approved-transaction")
-	cmd.Dir = ".."
-	cmd.Stdin = bytes.NewReader(tx)
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("isolated transaction failed: %v %s", err, out)
-	}
-	t.Logf("%s", out)
-	files.Candidate = filepath.Join("..", "examples", "candidate.json")
 	if _, err = a.Transaction(files); err == nil {
 		t.Fatal("old approval reused")
 	}
@@ -318,12 +328,80 @@ func TestLocalVerifier(t *testing.T) {
 			files.Candidate = files.Operator
 		}
 		failed, err := Verify(ctx, "..", files)
-		var rejection *Rejection
-		if !errors.As(err, &rejection) || rejection.Code != code || !json.Valid(rejection.Report) {
+		var refusal *Rejection
+		if !errors.As(err, &refusal) || refusal.Code != code || !json.Valid(refusal.Report) {
 			t.Fatal(code, err)
+		}
+		if code == 1 {
+			if errors.As(rejection(code, refusal.Report, a.result.Input), &refusal) {
+				t.Fatal("stale diagnostic reached the agent")
+			}
+			if !bytes.Contains(refusal.Report, []byte(digest(rejected))) {
+				t.Fatal("FAIL does not identify the rejected input")
+			}
 		}
 		if _, err = failed.Transaction(files); err == nil {
 			t.Fatal("failed approval became usable")
+		}
+	}
+}
+
+func checkKernel(t *testing.T, ctx context.Context, tx []byte, mode string) {
+	t.Helper()
+	parent, err := os.Readlink("/proc/self/ns/net")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(ctx, "unshare", "--user", "--map-root-user", "--net", "--",
+		"python3", "-BEs", "scripts/netns.py", parent, mode)
+	cmd.Dir = ".."
+	cmd.Stdin = bytes.NewReader(tx)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("isolated transaction failed: %v %s", err, out)
+	}
+	t.Logf("%s", out)
+}
+
+func TestEdgeRollbackAndBudget(t *testing.T) {
+	if testing.Short() {
+		t.Skip("requires the local proof checker and isolated nftables")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
+	defer cancel()
+	for _, budget := range []int{0, -1, 10_000_001} {
+		if _, err := VerifyWithBudget(ctx, "..", Files{}, budget); err == nil || errors.Is(err, os.ErrNotExist) {
+			t.Fatal("invalid budget did not stop before file I/O", budget, err)
+		}
+	}
+	for _, size := range []int{128, 1024} {
+		dir := filepath.Join(t.TempDir(), "edge")
+		cmd := exec.CommandContext(ctx, "python3", "-BEs", "scripts/scale.py", dir, "--size", strconv.Itoa(size))
+		cmd.Dir = ".."
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("generate fixture: %v %s", err, out)
+		}
+		f := Files{filepath.Join(dir, "current.json"), filepath.Join(dir, "approved.json"), filepath.Join(dir, "operator.json")}
+		a, err := Verify(ctx, "..", f)
+		if size == 1024 {
+			var r *Rejection
+			if !errors.As(err, &r) || r.Code != 2 || !bytes.Contains(r.Report, []byte("budget exhausted")) {
+				t.Fatal("expected UNKNOWN at default budget", err)
+			}
+			if _, err := a.Transaction(f); err == nil {
+				t.Fatal("exhausted budget yielded a batch")
+			}
+			a, err = VerifyWithBudget(ctx, "..", f, 5_000_000)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		tx, err := a.Transaction(f)
+		if err != nil || len(tx) == 0 {
+			t.Fatal("no transaction", err)
+		}
+		if size == 128 {
+			checkKernel(t, ctx, tx, "--approved-edge")
 		}
 	}
 }

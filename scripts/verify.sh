@@ -96,6 +96,7 @@ if [[ ${1:-} == --netns ]]; then
     ) 2>&1 | tee .work/control-go.log
     flock -n 9 || { echo "Verification workspace busy after Go checks" >&2; exit 73; }
     grep -q '^--- PASS: TestLocalVerifier (' .work/control-go.log
+    grep -q '^--- PASS: TestEdgeRollbackAndBudget (' .work/control-go.log
     grep -qx PASS .work/control-go.log
     inputs >.work/inputs.after
     cmp .work/inputs.before .work/inputs.after
