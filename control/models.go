@@ -115,6 +115,12 @@ func (p proposal) check(ctx context.Context, root string, d documents) (object, 
 	if err != nil {
 		return nil, err
 	}
+	return p.finish(ctx, d, ids)
+}
+
+// The checker may finish just as its caller cancels. Never pair a
+// cancelled operation with a usable report, including measured counts.
+func (p proposal) finish(ctx context.Context, d documents, ids proofIDs) (object, error) {
 	result := p.report
 	result["certificate"] = ".work/" + ids.certificate + ".antt"
 	result["binding"] = ".work/" + ids.binding + ".antt"
@@ -122,7 +128,10 @@ func (p proposal) check(ctx context.Context, root string, d documents) (object, 
 	for key, v := range ids.components {
 		result[key] = v
 	}
-	return result, ctx.Err()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return result, nil
 }
 func failed(bad bool) string {
 	if bad {

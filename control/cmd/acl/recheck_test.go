@@ -31,7 +31,10 @@ func TestRecheckCLI(t *testing.T) {
 	check(t, []string{"recheck"}, 2)
 	for _, raw := range []string{`null`, `{"status":"PASS","status":"FAIL"}`, `{"status":"UNKNOWN"}`, `{"status":[]} `, `{"status":"MATCH"}{}`} {
 		store(t, []byte(raw))
-		check(t, []string{"recheck", "execution", "x", "y", report}, 2)
+		out := check(t, []string{"recheck", "execution", "../../../examples/hooks.json", "../../../examples/hooks-query.json", report}, 2)
+		if !bytes.Contains(out, []byte("expected a conclusive report")) && !bytes.Contains(out, []byte("duplicate or invalid JSON key")) && !bytes.Contains(out, []byte("trailing")) {
+			t.Fatal("unexpected report validation error", string(out))
+		}
 	}
 	if testing.Short() {
 		return
@@ -79,6 +82,13 @@ func TestRecheckCLI(t *testing.T) {
 			var result map[string]string
 			if json.Unmarshal(out, &result) != nil || len(result) != 3 || result["kind"] != "recheck" || result["status"] != c.status || result["model"] != c.mode {
 				t.Fatal(string(out))
+			}
+			// All required inputs exist and this report just replayed. A
+			// permissive decoder would silently accept the duplicate status.
+			duplicate := bytes.Replace(data, []byte("{"), []byte(`{"status":"`+c.status+`",`), 1)
+			store(t, duplicate)
+			if !bytes.Contains(check(t, args, 2), []byte("duplicate or invalid JSON key")) {
+				t.Fatal("duplicate status passed preflight")
 			}
 			var m map[string]json.RawMessage
 			if json.Unmarshal(data, &m) != nil || m[c.field] == nil {

@@ -21,6 +21,11 @@ func TestMeasuredChanges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	late, cancel := context.WithCancel(ctx)
+	cancel()
+	if r, err := p.finish(late, nil, proofIDs{}); err != context.Canceled || r != nil {
+		t.Fatal("late cancellation returned counts", r, err)
+	}
 	counts := p.report["counts"].(object)
 	if counts["added"] != "4294967296" || counts["unauthorized"] != "4278190080" || counts["removed"] != "0" {
 		t.Fatal(counts)
@@ -31,6 +36,22 @@ func TestMeasuredChanges(t *testing.T) {
 		}
 		rejectProof(t, p, p.claim, strings.Replace(p.binding, "4278190080", "0", 1))
 		rejectProof(t, p, strings.Replace(p.claim, "tcp = (cut", "tcp = leaf\n-- (cut", 1), p.binding)
+		// Split an empty policy exactly at the last address. All five
+		// sums stay at zero, so only the invalid cut can reject it.
+		empty := Engine{input: sample("[]", "[]", emptyGuard), budget: DefaultBudget}
+		zero, err := empty.measurement(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := empty.Measure(ctx, ".."); err != nil {
+			t.Fatal(err)
+		}
+		broken := strings.Replace(zero.claim, "tcp = leaf", "tcp = (cut source 4294967295 leaf leaf)", 1)
+		rejectProof(t, zero, broken, zero.binding)
+		log, err := os.ReadFile("../.work/proof-error.log")
+		if err != nil || !strings.Contains(string(log), "valid_tcp") {
+			t.Fatal("expected invalid cut diagnostic", err)
+		}
 	}
 	e.budget = 1
 	if r, err := e.Measure(ctx, ".."); err == nil || r != nil {
