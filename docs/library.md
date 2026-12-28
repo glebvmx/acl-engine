@@ -73,10 +73,15 @@ The example packs four UDP decisions into exit code 70 after all other assertion
 | Function | Use |
 | --- | --- |
 | `cidr_contains`, `port_in_range` | Test IPv4 prefix membership and closed port intervals. |
+| `valid_packet`, `valid_rule`, `valid_policy` | Check normalization and supported fields. A malformed suffix invalidates the whole list. |
 | `classify` | Validate and classify once. Inspect `valid`, `permit` and the optional original index. |
 | `prepare` | Validate once and reuse a borrowed policy for multiple packets. |
 | `Prepared.index` | Restrict repeated lookups by protocol and destination prefix. |
 | `audit_packet` | Compare the previous policy and a candidate against operator constraints for one packet. |
+
+`Packet` holds two IPv4 addresses, protocol and two ports. `Rule` adds two prefix lengths, inclusive low and high endpoints for each port, and a permit bit. Use the public constants `TCP`, `UDP` and `ICMP`. The [packet model](verification.md#packet-model) specifies byte order and ICMP encoding. The library expects the caller to reject fragments and unsupported headers before building these records.
+
+`Prepared.is_valid()` reports whole-list validity. Both `Prepared.classify` and `Indexed.classify` return the same `Decision` as the linear path. `Indexed.offset()` describes a possible skip. For `Audit`, the fields `previous` and `candidate` are full decisions. The [flag definitions](verification.md#api) cover exceptions, management and isolation.
 
 See the [API guide](verification.md#api) for normalization, validity and first-match behavior. Whole-policy verification and kernel testing are separate tools. Applications can use the library without shipping them.
 

@@ -37,6 +37,18 @@ The report identifies the exact input snapshots, coverage proof and input decode
 
 The analyzer and verifier have separate work accounting. Both default to 1,000,000 units and accept `--budget` up to 10,000,000. The verifier caps each ACL at 1,024 rules, all five together at 2,112 rules and the three positive proof trees together at 2,048 leaves. Use regular local files. The Bazel check has a 90-second timeout. On timeout or cancellation the supervisor stops the private process group containing the shell and build client before releasing the proof lock. A missing or rejected proof yields UNKNOWN. See [work accounting and measurements](scaling.md).
 
+## Operation and witness selection
+
+The library supplies `classify`. For whole policies, the semantic diff operation is [`acl_diff.py`](../scripts/acl_diff.py) and the verify-change operation is [`prove.py --operator`](../scripts/prove.py). They are repository commands, with separate work accounting. Treat an invalid input, replay mismatch, timeout or incomplete result as blocking. Even a diagnostic PASS with an equivalent pair of ACLs supplies no approval.
+
+For fixed inputs, mode and work budget, the following order determines which examples can appear.
+
+- The diagnostic scan visits TCP, UDP and ICMP in order. It takes ascending cuts on source address, destination address, source port and destination port. The lower corner of the first relevant cell is retained per change direction and violation type.
+- [Certification](../scripts/certificate.py) first uses up to one eighth of the budget for distinct permit-rule lower corners, in forbidden, management and candidate order. It follows list order within each group. After finding a protected-set violation it skips candidate probing. The first witness per violation type is kept.
+- If probing gives no witness, the proof tree visits protocols in the same order. For each dimension it tries the median internal boundary. It minimizes the number of crossing rules, then the number of boundaries, then the dimension in the order above. It descends through the lower child first and stops at the first violating leaf. The checker verifies the reported decisions against the original lists.
+
+Witness order is local to each algorithm. Different budgets or modes can return different valid witnesses. Neither the Python enumeration order nor a claim of finding a globally minimal witness is part of the theorem.
+
 ## Check access equivalence
 
 Use `--equivalent` to compare two ACLs. The first command below replaces one /24 source block with two /25 blocks. The second removes HTTPS access to the server.
@@ -229,7 +241,7 @@ The extended kernel fixtures need veth, IPIP, IPv6, conntrack and NAT support in
 
 The library uses total contracts, a recursive ordered specification and loop invariants for validation and classification. The implementation widens IPv4 values before shifting. The specification compares mathematical block numbers. The port predicate is checked against closed interval membership. The classifier contract covers the decision and winning index. Audit correctness is relative to the normalized input and supplied operator sets.
 
-The evidence relies on the pinned compiler, proof checker, model and platform assumptions. The [Linux checks](linux.md) compare generated tables with the ACL and test TCP, UDP and ICMP in isolation. They do not prove equivalence of arbitrary Linux rulesets. This project is a research prototype with no deployment or release.
+The [published library](library.md#install-version-002) contains the typed IPv4 implementation, specifications and proofs. The evidence relies on the pinned compiler, proof checker, model and platform assumptions. The [Linux checks](linux.md) compare generated tables with the ACL and test TCP, UDP and ICMP in isolation. The [backend proof](backend.md#what-is-proved) covers a specific normalized input chain. Parsing, generation of raw JSON, execution by the kernel, host integration and deployment remain outside the proof. See the [v0.0.2 evidence review](review-v0.0.2.md) for the scope of each claim.
 
 ## License
 

@@ -8,6 +8,8 @@ The [library manifest](MODULE.bazel) sets the source version to **0.0.2**. The l
 
 Version 0.0.2 adds bounded IPv4 entry points for direct AnTT consumers and tests the installed library. [Follow-up work](docs/roadmap-v0.0.2.md#separate-repository-work) covers the optional verifier and adapters.
 
+The [v0.0.2 evidence review](docs/review-v0.0.2.md) maps the 42 historical checks and ten release criteria to proofs and experiments. The checkboxes below record the original milestone decisions. Use the review for limitations, unresolved measurements and the [next backlog](docs/review-v0.0.2.md#next-backlog). No new package version is assigned here.
+
 The first 16 checks cover the [stateless IPv4 model](docs/verification.md#assurance-boundary). A check mark requires evidence in this repository. Linux tests run in disposable namespaces.
 
 ## Current milestones

@@ -4,6 +4,8 @@
 
 Small, reproducible policy examples are especially useful. Use documentation addresses and synthetic ACLs. Keep live firewall configurations, credentials and internal hostnames out of public issues and pull requests.
 
+For a suspected security problem, follow [Security reports](SECURITY.md) before sharing a reproducer.
+
 ## Report a disagreement
 
 Include the current ACL, candidate and operator file separately. Give the exact command, expected result, actual exit code and the smallest packet that demonstrates the problem. State whether it happened in the Python analyzer, the AnTT check or a network test.
@@ -22,3 +24,9 @@ python3 -IB scripts/acl_diff.py examples/current.json examples/candidate.json --
 4. Describe the checked claim, remaining trusted inputs and any untested scenarios in the pull request. Keep generated Bazel output and `.work/` out of Git.
 
 For changes to first-match behavior, check the winning rule index as well as the verdict. For proof changes, show that a falsified claim is rejected for the intended reason.
+
+## Document the evidence
+
+Record the tested revision, exact command, exit code and input fixture. Separate machine-checked statements, executable tests and environment assumptions. For a change to a proof boundary, include the relevant hypothesis and the example that fails without it. Link the corresponding [audit item](docs/review-v0.0.2.md) and update the guide if observable behavior changes.
+
+Exercise public API changes from the [independent consumer](wire/src/main.rt). Keep optional tools outside the Bazel library target. Preserve existing tagged archives and pins. When documenting a package, distinguish the library source commit, the release tag and subsequent repository-only changes.

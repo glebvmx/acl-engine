@@ -12,15 +12,30 @@ An operator authorizes HTTPS from `198.51.100.0/24` to **one server**. A propose
 
 Download [`rattle_net_acl 0.0.2`](dist/rattle_net_acl-0.0.2.tar.gz) · [SHA-256](dist/rattle_net_acl-0.0.2.tar.gz.sha256) · [Bazel installation](docs/library.md#install-version-002) · [Release notes](docs/release-v0.0.2.md)
 
-[v0.0.1 installation](docs/library.md#install-version-001) · [v0.0.1 review](docs/review-v0.0.1.md) · [v0.0.2 checklist](docs/roadmap-v0.0.2.md)
+[v0.0.2 audit](docs/review-v0.0.2.md) · [Release checklist](docs/roadmap-v0.0.2.md) · [Previous installation](docs/library.md#install-version-001) · [Security reports](SECURITY.md)
 
-Import the API from Rattle.
+The smallest lookup uses an empty policy. This normalized UDP packet receives a valid implicit deny with no winning rule.
 
 ```rust
-use rattle_net_acl::{classify, prepare, Decision, Packet, Rule, UDP};
+use rattle_net_acl::{classify, Packet, UDP};
+
+fn main() -> u8
+    ensures { result ≡ 0 }
+{
+    let p = Packet { src: 0xc6336401, dst: 0xc000020a, protocol: UDP, sport: 1234, dport: 53 };
+    let d = classify(&p, &[]);
+    if d.valid && !d.permit && d.index.is_none() { 0 } else { 1 }
+}
 ```
 
-The [consumer example](wire/src/main.rt) runs without an operating system adapter, network service, Go, Python or nftables. The rest of this guide covers the optional verification tools.
+Use the [consumer build instructions](docs/library.md#build-the-consumer) with this source for exit 0 or with the [full example](wire/src/main.rt) for exit 70. Both use only Rattle and the public library target.
+
+| Question | Entry point | Scope |
+| --- | --- | --- |
+| What happens to one packet? | [`classify`, `prepare`, `audit_packet`](docs/library.md#api) | The library returns a decision or per-packet evidence. Discard invalid results. |
+| Which flows changed? | [`acl_diff.py`](docs/verification.md#offline-semantic-comparison) | Diagnostic counts and witnesses. **A diagnostic PASS cannot authorize a change.** |
+| Are all modeled packets covered? | [`prove.py`](docs/verification.md#check-a-change-with-antt) | A checked proof for specific inputs, a checked counterexample or UNKNOWN. |
+| Can a caller obtain a batch for a live table? | [IPv4 input backend](docs/backend.md) | A single-use approval requires a matching complete snapshot and generation. The caller owns application and recovery. |
 
 ## Try the example
 
@@ -86,7 +101,7 @@ The [classifier](src/lib.rt) validates the full rule list and returns the decisi
 
 The [versioned nftables backend](docs/backend.md) verifies an entire running snapshot and issues a single-use local approval for the supported IPv4 input profile. The backend, Linux fixtures and Go adapter are separate from the library target.
 
-Add `--nft` to an operator verification to produce a checked transaction on PASS. The [Go adapter](control/verify.go) binds it to the current ACL, candidate, operator constraints and proof files. Read the [Linux and rollback guide](docs/linux.md) before running the isolated tests.
+The separate [Go adapter](control/verify.go) uses `prove.py --nft`. It checks proof files at verification time and rechecks the three input files and batch digest at handoff. An unchanged input can return the same batch more than once. This path has no live ruleset or generation check. See the [Linux and rollback guide](docs/linux.md) for the caller's responsibilities.
 
 ## Scope and limits
 

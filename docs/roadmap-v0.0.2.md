@@ -4,11 +4,11 @@
 
 **Published** · [v0.0.2](https://github.com/glebvmx/rattle-acl-engine/releases/tag/v0.0.2) · [External import and release verification](#release-evidence)
 
-The goal is a standalone IPv4 library whose proof domain and complete decision results can be checked by an external consumer. Keep the Rattle API, Bazel target and sole module dependency stable. No operating system, control service or agent is required to use the package.
+The standalone IPv4 package retains the Rattle API, Bazel target and sole module dependency. It needs no operating system adapter, control service or agent. The [evidence review](review-v0.0.2.md) separates the installed API from the optional tools and lists remaining work.
 
 ## Release checklist
 
-Complete A and the source tests in B before packaging. Run the archive half of B4 on the bytes pinned in C1. Each checkbox needs a reproducible check on the corresponding sources. Keep the old archive and its digest intact.
+The source checks in A and B preceded packaging. B4 used the archive pinned in C1, and C3 checked the published bytes. The previous archive and digest remain available.
 
 ### A · P0 · Bound the public AnTT model
 
