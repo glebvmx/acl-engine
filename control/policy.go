@@ -107,7 +107,8 @@ func address(v uint64) string {
 
 // A pure JSON preflight is required before decoding into maps. encoding/json
 // would otherwise collapse duplicate keys and accept case-folded struct fields.
-func checkJSON(data []byte) error {
+func checkJSON(data []byte) error { return checkDocument(data, 5) }
+func checkDocument(data []byte, maxDepth int) error {
 	if len(data) > 1<<20 || !utf8.Valid(data) {
 		return errors.New("expected at most 1 MiB of UTF-8 JSON")
 	}
@@ -115,7 +116,7 @@ func checkJSON(data []byte) error {
 	d.UseNumber()
 	var value func(int) error
 	value = func(depth int) error {
-		if depth > 5 {
+		if depth > maxDepth {
 			return errors.New("nested policy value")
 		}
 		tok, err := d.Token()

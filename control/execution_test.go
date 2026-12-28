@@ -1,0 +1,128 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package control
+
+import (
+	"context"
+	"strings"
+	"testing"
+)
+
+func hookDocs(t *testing.T) documents { return docsFor(t, "execution", "hooks", "hooks-query") }
+func TestExecutionTrace(t *testing.T) {
+	d := hookDocs(t)
+	p := modelCase(t, "execution", d, "FAIL")
+	trace := p.report["trace"].([]object)
+	if len(trace) != 6 {
+		t.Fatal(trace)
+	}
+	for i, k := range []string{"before", "early", "late", "inspect", "finish", "late"} {
+		if trace[i]["chain"] != k || trace[i]["op"] != []string{"accept", "accept", "jump", "goto", "return", "drop"}[i] {
+			t.Fatal(trace)
+		}
+	}
+	mutate(t, p, "accept = false; trace", "accept = true; trace")
+	mutate(t, p, "trace = ", "trace = 104 ∷ ")
+	d["query"] = []byte(strings.Replace(string(d["query"]), "accept", "drop", 1))
+	q, err := generate(context.Background(), "execution", d, DefaultBudget)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rejectProof(t, p, p.claim, q.binding)
+	d = hookDocs(t)
+	d["snapshot"] = []byte(strings.Replace(string(d["snapshot"]), "goto", "jump", 1))
+	p = modelCase(t, "execution", d, "MATCH")
+	trace = p.report["trace"].([]object)
+	if trace[len(trace)-2]["chain"] != "inspect" || trace[len(trace)-2]["rule"] != 1 {
+		t.Fatal(trace)
+	}
+}
+func TestHookVisibility(t *testing.T) {
+	d := hookDocs(t)
+	m := document(d["snapshot"]).(object)
+	c := array(m["chains"])
+	guard := array(c[0].(object)["rules"])[1].(object)["match"]
+	c[4].(object)["rules"] = []object{{"op": "drop", "match": guard}, {"op": "continue"}}
+	end := document(encodeTest(t, guard)).(object)
+	end["iif"] = "absent"
+	c[5].(object)["rules"] = []object{{"op": "drop", "match": end}}
+	c[0].(object)["rules"] = []any{}
+	d["snapshot"] = encodeTest(t, m)
+	p := modelCase(t, "execution", d, "FAIL")
+	trace := p.report["trace"].([]object)
+	if len(trace) != 5 || trace[0]["op"] != "continue" || trace[4]["hook"] != "postrouting" {
+		t.Fatal(trace)
+	}
+	d = hookDocs(t)
+	orig := d["query"]
+	for i, base := range []string{"only6", "send", "local"} {
+		q := document(orig).(object)
+		switch i {
+		case 0:
+			q["src"] = "2001:db8::1"
+			q["dst"] = "2001:db8::2"
+		case 1:
+			q["iif"] = "absent"
+		case 2:
+			q["oif"] = "absent"
+		}
+		d["query"] = encodeTest(t, q)
+		p, e := generate(context.Background(), "execution", d, DefaultBudget)
+		if e != nil {
+			t.Fatal(e)
+		}
+		trace = p.report["trace"].([]object)
+		n := len(trace) - 1
+		if i == 1 {
+			n = 1
+		}
+		if trace[n]["base"] != base || trace[n]["rule"] != nil {
+			t.Fatal(trace)
+		}
+	}
+}
+func TestExecutionValidation(t *testing.T) {
+	d := hookDocs(t)
+	original := d["snapshot"]
+	for _, bad := range []object{{"priority": -10}, {"priority": false}, {"priority": 1 << 31}, {"policy": "return"}, {"hook": "ingress"}, {"name": "send"}, {"family": "arp"}, {"rules": []object{{"op": "dnat"}}}, {"rules": []object{{"op": "accept", "ct": "new"}}}} {
+		m := document(original).(object)
+		chain := array(m["chains"])[0].(object)
+		for k, v := range bad {
+			chain[k] = v
+		}
+		d["snapshot"] = encodeTest(t, m)
+		rejectModel(t, "execution", d, DefaultBudget)
+	}
+	for _, target := range []string{"inspect", "missing", "late", "send", "alien"} {
+		m := document(original).(object)
+		cs := array(m["chains"])
+		m["chains"] = append(cs, object{"name": "alien", "family": "ip6", "rules": []any{}})
+		cs[2].(object)["rules"] = []object{{"op": "jump", "target": target}}
+		d["snapshot"] = encodeTest(t, m)
+		rejectModel(t, "execution", d, DefaultBudget)
+	}
+	d = hookDocs(t)
+	orig := d["query"]
+	for _, bad := range []object{{"fragment": true}, {"sport": false}, {"protocol": "icmp"}, {"src": "::"}, {"oif": "name:fake"}, {"iif": "absent", "oif": "absent"}} {
+		q := document(orig).(object)
+		for k, v := range bad {
+			q[k] = v
+		}
+		d["query"] = encodeTest(t, q)
+		rejectModel(t, "execution", d, DefaultBudget)
+	}
+	d = hookDocs(t)
+	cs := []object{{"name": "c0", "family": "inet", "rules": []any{}}}
+	for i := 1; i <= 10; i++ {
+		r := object{"op": "jump", "target": format("c%d", i-1)}
+		cs = append(cs, object{"name": format("c%d", i), "family": "inet", "rules": []object{r, r}})
+	}
+	cs[10]["hook"] = "input"
+	cs[10]["priority"] = 0
+	cs[10]["policy"] = "drop"
+	d["snapshot"] = encodeTest(t, object{"chains": cs, "interfaces": object{"lan0": "LAN", "wan0": "WAN"}})
+	_, e := generate(context.Background(), "execution", d, DefaultBudget)
+	if e == nil || e.Error() != "chain expansion limit" {
+		t.Fatal(e)
+	}
+}

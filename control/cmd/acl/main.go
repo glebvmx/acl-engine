@@ -31,7 +31,7 @@ func run(ctx context.Context, args []string, out io.Writer) int {
 		}
 		return emit(map[string]string{"status": "UNKNOWN", "reason": err.Error()}, 2)
 	}
-	usage := errors.New("usage: acl diff|verify|equivalent [-root DIR] [-budget N] CURRENT CANDIDATE [OPERATOR]")
+	usage := errors.New("usage: acl diff|verify|equivalent|profile|replay|tracking|routing|translation|execution [-root DIR] [-budget N] FILES...")
 	if len(args) == 0 {
 		return unknown(usage)
 	}
@@ -41,6 +41,17 @@ func run(ctx context.Context, args []string, out io.Writer) int {
 	budget := fs.Int("budget", acl.DefaultBudget, "work units")
 	if fs.Parse(args[1:]) != nil {
 		return unknown(usage)
+	}
+	switch args[0] {
+	case "profile", "replay", "tracking", "routing", "translation", "execution":
+		r, err := acl.Inspect(ctx, *root, args[0], fs.Args(), *budget)
+		if err != nil {
+			return unknown(err)
+		}
+		if r["status"] == "FAIL" {
+			return emit(r, 1)
+		}
+		return emit(r, 0)
 	}
 	if args[0] == "equivalent" && fs.NArg() == 2 {
 		r, err := acl.CheckEquivalent(ctx, *root, fs.Arg(0), fs.Arg(1), *budget)

@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -17,10 +18,10 @@ import (
 const buildFile = `load("@rattle//bazel:rules.bzl", "rattle_library")
 rattle_library(name = "check_acl", deps = ["//:rattle_net_acl"])
 `
-const modules = "pub mod Coverage\npub mod PacketSets\npub mod Input\npub mod Certificate\npub mod Binding\n"
 
 type proofIDs struct {
 	binding, certificate, coverage, model, sets string
+	components                                  map[string]string
 }
 
 func buildProof(ctx context.Context, root, target string) error {
@@ -80,7 +81,17 @@ func saveProof(ctx context.Context, work string, data []byte) (string, error) {
 // The lock is shared with the standalone suite. Only a generated directory
 // name reaches the shell. Both AnTT terms are checked in one fresh package.
 func checkTerms(ctx context.Context, root string, term, binding []byte) (proofIDs, error) {
+	return checkModel(ctx, root, term, binding, "Input", "PacketSets")
+}
+
+func checkModel(ctx context.Context, root string, term, binding []byte, deps ...string) (proofIDs, error) {
 	var ids proofIDs
+	ids.components = map[string]string{}
+	mods := append([]string{"Coverage"}, deps...)
+	modules := "pub mod " + strings.Join(mods, "\npub mod ") + "\npub mod Certificate\npub mod Binding\n"
+	if len(term) > 4<<20 || len(binding) > 4<<20 {
+		return ids, errors.New("proof size limit")
+	}
 	workDir := filepath.Join(root, ".work")
 	if err := os.MkdirAll(workDir, 0700); err != nil {
 		return ids, err
@@ -107,7 +118,7 @@ func checkTerms(ctx context.Context, root string, term, binding []byte) (proofID
 		"BUILD.bazel": []byte(buildFile), "src/lib.rt": []byte("#![total]\n"),
 		"proofs/Lib.antt": []byte(modules), "proofs/Certificate.antt": term, "proofs/Binding.antt": binding,
 	}
-	for _, name := range []string{"Coverage", "Input", "PacketSets"} {
+	for _, name := range mods {
 		path := "proofs/" + name + ".antt"
 		files[path], err = readRegular(ctx, filepath.Join(root, "checks", path), 4<<20)
 		if err != nil {
@@ -134,6 +145,9 @@ func checkTerms(ctx context.Context, root string, term, binding []byte) (proofID
 		if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
 			return ids, fmt.Errorf("missing %s evidence", part)
 		}
+	}
+	for _, name := range mods {
+		ids.components[strings.ToLower(name)+"_sha256"] = digest(files["proofs/"+name+".antt"])
 	}
 	ids.coverage = digest(files["proofs/Coverage.antt"])
 	ids.model = digest(files["proofs/Input.antt"])
