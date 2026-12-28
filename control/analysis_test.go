@@ -107,6 +107,24 @@ func TestBudgetsAndReplay(t *testing.T) {
 	if out, err := compare(ctx, policies{}, 26); err == nil || !reflect.DeepEqual(out, Diff{}) {
 		t.Fatal("partial results")
 	}
+	// One deny at the maximum address and port in all four dimensions.
+	// Four cuts separate the singleton from four misses. Track the charged
+	// work independently from the number of regions retained in the tree.
+	edge, err := parsePolicies(sample("[]", "["+top+"]", emptyGuard), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	full := partition{work: work{ctx, MaxBudget}, all: edge}
+	tree, err := full.visit("tcp", edge, domain("tcp"))
+	if err != nil || full.leaves != 5 || strings.Count(tree, "leaf") != full.leaves || strings.Count(tree, "(cut ") != 4 {
+		t.Fatalf("boundary partition: %q, %d leaves, %v", tree, full.leaves, err)
+	}
+	used := MaxBudget - full.left
+	short := partition{work: work{ctx, used - 1}, all: edge}
+	if partial, err := short.visit("tcp", edge, domain("tcp")); err == nil || err.Error() != "budget exhausted" || partial != "" {
+		t.Fatalf("short budget returned %q, %v", partial, err)
+	}
+	t.Logf("TCP singleton: %d work units, %d retained regions", used, full.leaves)
 	p := policies{}
 	for i := uint64(1); i < 49; i += 2 {
 		for dim := 0; dim < 2; dim++ {
@@ -115,8 +133,8 @@ func TestBudgetsAndReplay(t *testing.T) {
 			p[dim] = append(p[dim], rule{protocol: "tcp", bounds: b, index: len(p[dim])})
 		}
 	}
-	if _, _, err = propose(ctx, p, MaxBudget, false); err == nil || err.Error() != "certificate leaf limit" {
-		t.Fatal(err)
+	if hits, trees, err := propose(ctx, p, MaxBudget, false); err == nil || err.Error() != "certificate leaf limit" || len(hits) != 0 || trees != [3]string{} {
+		t.Fatal("leaf exhaustion must discard the entire certificate", err)
 	}
 	if err := (winners{}).replay(p, "tcp", point{1, 1, 0, 0}); err == nil {
 		t.Fatal("incorrect winner accepted")

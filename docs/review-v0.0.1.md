@@ -41,14 +41,14 @@ One useful boundary case is a UDP rule followed by a TCP rule for `0.0.0.0/24`. 
 
 ### R3. A diagnostic PASS can coincide with an unproved change
 
-Run both commands on the same empty ACLs and operator sets.
+The original result below applies to the tag. For the equivalent check on the current checkout, use the [Go command](go.md#commands) and empty operator sets. Expect a diagnostic with no approval status and a checked UNKNOWN.
 
 ```sh
 d=$(mktemp -d)
 printf '[]\n' > "$d/acl"
 printf '{"exceptions":[],"management":[],"forbidden":[]}\n' > "$d/operator"
-python3 -IB scripts/acl_diff.py "$d/acl" "$d/acl" --operator "$d/operator" --budget 27
-python3 -BEs scripts/prove.py "$d/acl" "$d/acl" --operator "$d/operator" --budget 27
+.work/acl diff -budget 27 "$d/acl" "$d/acl" "$d/operator"
+.work/acl verify -budget 27 "$d/acl" "$d/acl" "$d/operator" || test "$?" = 2
 ```
 
 On the tag, [comparison](https://github.com/glebvmx/rattle-acl-engine/blob/v0.0.1/scripts/acl_diff.py#L149-L181) reported `PASS` with three cells and exit 0. [Certification](https://github.com/glebvmx/rattle-acl-engine/blob/v0.0.1/scripts/prove.py#L170-L185) returned `UNKNOWN` with `budget exhausted` and exit 2. These algorithms charge different work. A consumer that uses only the status string can confuse a diagnostic with evidence. The checked path correctly withheld authorization.

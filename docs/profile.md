@@ -16,6 +16,8 @@ Build the [Go command](go.md#commands) once and set `RATTLE_ROOT` as described i
 
 The exit codes are 0 for PASS, 1 for FAIL and 2 for UNKNOWN. Only the first is a positive result. A FAIL contains one checked packet and all violations on that packet, including both decisions and zero-based rule indices. An implicit deny has a null index. Replay requires the same bytes in all three inputs, recomputes both decisions and operator predicates and builds fresh evidence. It ignores previously reported proof paths.
 
+Keep the original FAIL for subsequent checks. In the Go implementation a replay adds the previous report's digest to `input_sha256`. Supplying that output to another replay returns UNKNOWN with `stale report`. Replaying the original FAIL again works with the original three inputs.
+
 ## Inputs and meaning
 
 Current and candidate are ordered rule arrays. The [operator document](../examples/profile-operator.json) supplies an interface-to-zone dictionary and three ordered arrays. The first matching action wins in each array, with implicit deny. A new permit must be covered by `exceptions`. Every permit in `management` must survive and every permit in `forbidden` must be denied. Conflicting constraints cannot pass.

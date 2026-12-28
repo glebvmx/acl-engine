@@ -138,11 +138,17 @@ else
         TestCertificateBinding TestCertificateBoundaries TestFullSizeEquivalence TestEdgeRefutation \
         TestShadowCertificates TestSmallEnumeration TestStrictReadback TestLiveApproval TestBackendRoundtrip \
         TestProfileCoverage TestExecutionTrace TestTrackingViews TestNATChoices TestRouteSelection \
-        TestNetworkModels TestReleaseArchives TestFixtureSources; do
-        grep -q "^--- PASS: $test (" .work/control-go.log
+        TestNetworkModels TestReleaseArchives TestFixtureSources TestFixedModelLimits TestReorderedBatchAndEndpoints \
+        TestRejectBadInput TestCountsAndShadowing TestHookVisibility TestExecutionValidation \
+        TestExportEdge TestKernelChild TestProfileBoundary TestRouteValidation TestNATValidation \
+        TestRejectReports TestRejectRehashedBatches TestInputDeadline TestCancelBuild TestStale TestBatchProjection; do
+        grep -q "^--- PASS: $test (" .work/control-go.log || { echo "Missing PASS for $test" >&2; exit 1; }
     done
     for test in profile execution tracking dnat42000 dnat42001 routing wire; do
-        grep -Fq -- "--- PASS: TestNetworkModels/$test (" .work/control-go.log
+        grep -q "^    --- PASS: TestNetworkModels/$test (" .work/control-go.log || {
+            echo "Missing PASS for TestNetworkModels/$test" >&2
+            exit 1
+        }
     done
     grep -qx PASS .work/control-go.log
     inputs >.work/inputs.after

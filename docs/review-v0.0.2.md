@@ -1,107 +1,107 @@
 # Evidence review of rattle_net_acl v0.0.2
 
-[Release](https://github.com/glebvmx/rattle-acl-engine/releases/tag/v0.0.2) · [Package source](https://github.com/glebvmx/rattle-acl-engine/commit/3e5ce44cfa3b76551d0a9ccc4a892a7411c74c9d) · [Release tree](https://github.com/glebvmx/rattle-acl-engine/tree/8571cbb0d3f9254f6b9aed574e92b6fe5546c5b0) · [Reviewed checkout](https://github.com/glebvmx/rattle-acl-engine/tree/ed634fff7c792100d9b980aa4f9a9e4f512cf436)
+[Release](https://github.com/glebvmx/rattle-acl-engine/releases/tag/v0.0.2) · [Package source](https://github.com/glebvmx/rattle-acl-engine/commit/3e5ce44cfa3b76551d0a9ccc4a892a7411c74c9d) · [Original audit](https://github.com/glebvmx/rattle-acl-engine/blob/4eb01dd01241a8e53a712e678f8c2c4dd6a6e1f5/docs/review-v0.0.2.md) · [Go migration](https://github.com/glebvmx/rattle-acl-engine/commit/aee4e3959ac5f4d097251246086d6ac190df6892)
 
 ## Findings
 
-The eight-file IPv4 library met the [ten patch criteria](roadmap-v0.0.2.md). The historical milestones also cover tools that are absent from the library archive. Their evidence ranges from checked theorems about normalized inputs to observations of particular kernel configurations.
+The [published archive](../dist/rattle_net_acl-0.0.2.tar.gz) still contains eight files. It exports the standalone Rattle classifier, specifications and proofs. The Go verifier, network models, CLI and tests live in the repository. Consumers of the archive need only the [library toolchain](library.md).
 
-| Priority | Observation | Disposition |
-| --- | --- | --- |
-| High | The [previous assurance statement](https://github.com/glebvmx/rattle-acl-engine/blob/ed634fff7c792100d9b980aa4f9a9e4f512cf436/docs/verification.md#assurance-boundary) still said there was no release. | Corrected the guide and separated the shipped classifier, optional checker and live adapter in the README. |
-| High | The [index comparison](verification.md#comparison-with-the-linear-classifier) counts visits. [Scaling](scaling.md) measures certificate checking. Neither measures per-packet latency or working memory of the lookup variants. | Open. No speedup or memory ratio is established. |
-| High | With empty policies, empty constraints and budget 27, the diagnostic returned PASS while the checker returned UNKNOWN. | Reproduced the [two commands](review-v0.0.1.md#r3-a-diagnostic-pass-can-coincide-with-an-unproved-change). Documented distinct meanings. Any consumer using status alone still needs a typed evidence check. |
-| Medium | The [Go handoff](../control/verify.go) is reusable. The [snapshot backend](backend.md) consumes its approval once and rejects even counter-only drift. | Separate contracts. Check live state under a single writer. Keep the strict snapshot check until an alternative is validated. |
-| Medium | On the release tag, cleanup could fail after a fresh consumer passed. | Fixed only in the [subsequent repository commit](https://github.com/glebvmx/rattle-acl-engine/commit/ed634fff7c792100d9b980aa4f9a9e4f512cf436). The repeated import checked the verdict, exit 70 and removal of the temporary tree. |
+All ten [release criteria](roadmap-v0.0.2.md) have evidence. Three rely on checked contracts or theorems and seven on tests or recorded release observations. The [42 historical checks](../ROADMAP.md) include 14 proof claims and 28 experimental checks. These counts describe the scope of the evidence. They do not imply that the entire stack is proved.
 
-**Reading the tables.** VERIFIED means an AnTT contract or theorem was checked under its stated assumptions. TESTED denotes a reproducible observation, including archive and kernel checks. PARTIAL means a narrower property is supported. MISSING denotes an outstanding deliverable. An implementation link identifies what was inspected. A proof about a model does not certify its parser, compiler, OS or deployment.
+| Observation after the Go migration | Consequence |
+| --- | --- |
+| [Diagnostic output](../control/cmd/acl/main.go) carries `kind: diagnostic` and omits approval status. With empty policies and budget 27, analysis can finish while certification exhausts its budget. | Use the Go approval type. Treat every error, malformed result or UNKNOWN as a refusal. |
+| [VerifyLive](backend.md) binds a generation and consumes a grant once, even if consumption fails. [Verify](go.md) has a reusable three-file contract. | Use the live path when a running snapshot matters. A change in packet counters alone can invalidate it. |
+| The [profile](profile.md) can replay an original FAIL. Replaying the output of that replay returns UNKNOWN with `stale report` even on identical inputs. | Retain the first report. The replay path adds a fourth digest to a three-input identity. No profile report authorizes an installation. |
+| [Index measurements](verification.md#comparison-with-the-linear-classifier) count visits. The [scaling matrix](scaling.md) measures policy verification. | Per-packet latency and memory comparisons remain open. |
+
+**VERIFIED** means an AnTT contract or theorem was checked for the stated model. **TESTED** identifies a concrete observation. **PARTIAL** and **MISSING** identify work outside those claims. A file link describes the evidence and its limits.
 
 ## Release checklist
 
-The labels below are the exact IDs from the [patch checklist](roadmap-v0.0.2.md). Run the [full suite](#reproduce-the-review) for the linked regression cases.
+The IDs follow the [original checklist](roadmap-v0.0.2.md#release-checklist). The [release record](release-v0.0.2.md) describes the tagged tree. Current tests compare both archives to the source commits without rewriting them.
 
-| ID | Status | Implementation, proof or test and result |
+| ID | Status | Evidence and boundary |
 | --- | --- | --- |
-| A1 | VERIFIED | [Width predicates and validators](../specs/Lib.antt) check both addresses, protocols, prefix lengths, packet ports, rule endpoints and normalization. The low-level predicates still assume machine widths. |
-| A2 | VERIFIED | [Contracts](../src/lib.rt) check both semantics. `classify_agrees` and `audit_agrees` preserve full results on representable records, including malformed policies. [Coverage](../checks/proofs/Coverage.antt) imports the same packet domain. |
-| A3 | VERIFIED | [Domain goals](../checks/proofs/Domain.antt) cover extrema and the oversized permit. The negative `false_permit` goal failed with `Path Bool false true`. |
-| B1 | TESTED | [Consumer](../wire/src/main.rt) checks validity, permit and exact optional index for all three paths. [Suffix-relative index](../scripts/reject_index.rt) failed as intended. |
-| B2 | TESTED | The consumer covers protocol and port boundaries, /0 and /32, misses, invalid ICMP and /33 hints with both matching and different protocols. |
-| B3 | TESTED | [Audit cases](../wire/src/main.rt) include five individually malformed lists, combined violations, an exception that still violates isolation and a clean change from winner 0 to 1. |
-| B4 | TESTED | [Independent module](../scripts/check_library.sh) checked executable verdicts against both archives and the working tree. The 0.0.2 archive and checkout additionally checked the bounded AnTT goals. |
-| C1 | TESTED | [Archive comparison](https://github.com/glebvmx/rattle-acl-engine/blob/adb5b9baf3ab8b562f5d2a76919bbd709c4f9dd5/scripts/check_archive.py) matched eight files and Git provenance. Missing, extra, repeated and changed entries were rejected in isolated checks. |
-| C2 | TESTED | [Release procedure](release-v0.0.2.md) and [suite](../scripts/verify.sh) covered changed bytes, checked outcomes, constrained budgets, kernel readback and rollback. |
-| C3 | TESTED | Downloaded tag bytes matched SHA-256 `8738a584b22b9077d59ccbe0b8c04f67481fe67a147facd7d8fc88274c47f805`. [Earlier installation](library.md#install-version-001) and its pin remain available. |
+| A1 | VERIFIED | The [bounded model](../specs/Lib.antt) checks addresses, prefixes, protocol, ports, interval ordering and ICMP normalization throughout a policy. Observe the width assumptions on low-level helpers. |
+| A2 | VERIFIED | [Typed contracts](../src/lib.rt), `classify_agrees` and `audit_agrees` connect representable inputs and invalid policies to the checked results. [Coverage](../checks/proofs/Coverage.antt) imports the packaged domain. |
+| A3 | VERIFIED | [Domain goals](../checks/proofs/Domain.antt) exercise extrema and one-field errors. The [negative control](../scripts/verify.sh) must reject a false permit for an oversized IPv4 value. |
+| B1 | TESTED | The [external client](../wire/src/main.rt) compares validity, action and original index on all three paths. A [suffix-relative index](../scripts/reject_index.rt) fails its proof. |
+| B2 | TESTED | The client covers three protocols, prefix and port extrema, invalid packets, hits and misses, including a /33 hint and a UDP winner at zero. |
+| B3 | TESTED | The client checks both decisions and violation flags, changes to the winning index, conflicting protection and an invalid rule in each of the five lists. |
+| B4 | TESTED | The [independent Bazel module](../scripts/check_library.sh) checks the executable against its verdict and expects exit 70 for the checkout and both archives. The bounded goals apply to 0.0.2 and the checkout. |
+| C1 | TESTED | The [archive test](../control/archive_test.go) checks both digests, the eight paths and the exact bytes from Git. [Provenance](release-v0.0.2.md) records the original version and inputs. |
+| C2 | TESTED | The [release suite](https://github.com/glebvmx/rattle-acl-engine/blob/8571cbb0d3f9254f6b9aed574e92b6fe5546c5b0/scripts/verify.sh) covered positive and negative proofs, work limits, readback and rollback. The current consumer also rejects changed archive bytes before compilation. |
+| C3 | TESTED | The [downloaded tag](roadmap-v0.0.2.md#release-evidence) matched SHA-256 `8738a584b22b9077d59ccbe0b8c04f67481fe67a147facd7d8fc88274c47f805`. The [0.0.1 installation](library.md#install-version-001) retains its own pin. |
 
 ## Historical checks
 
-Numbers follow the 42 checked lines of the [reviewed roadmap](https://github.com/glebvmx/rattle-acl-engine/blob/ed634fff7c792100d9b980aa4f9a9e4f512cf436/ROADMAP.md) in order. The proof names refer to modules under [checks/proofs](../checks/proofs). The commands below run the fixtures with the exception of the separately documented measurement matrix.
+Read these rows in [roadmap order](../ROADMAP.md#checked-milestone--128-current-rules-131-proposed-rules). Each proof applies to its stated domain. Each network observation uses a disposable namespace.
 
-| # | Status | Claim, check and qualification |
+| # | Status | Evidence and boundary |
 | --- | --- | --- |
-| 1 | TESTED | [EDGE-IN generator](https://github.com/glebvmx/rattle-acl-engine/blob/adb5b9baf3ab8b562f5d2a76919bbd709c4f9dd5/scripts/scale.py) and `test_edge_in` compare 128 rules to two 131-rule candidates. Rule 46 distinguishes the isolation outcomes. |
-| 2 | TESTED | [Certificate search](https://github.com/glebvmx/rattle-acl-engine/blob/adb5b9baf3ab8b562f5d2a76919bbd709c4f9dd5/scripts/certificate.py) validates every list before probing. The reduced budget still permits a checked failure. |
-| 3 | VERIFIED | [Coverage](../checks/proofs/Coverage.antt) checks ordered decisions over the original policies. A proposed pruned leaf needs proof even when an early rule covers it. See `test_shadowed_suffix_needs_no_cut`. |
-| 4 | TESTED | [Recorded matrix](scaling.md#measurement-protocol) covers both shapes and four sizes. The review inspected those historical verifier measurements. |
-| 5 | TESTED | [Certificate tests](https://github.com/glebvmx/rattle-acl-engine/blob/adb5b9baf3ab8b562f5d2a76919bbd709c4f9dd5/scripts/test_certificates.py) cover PASS, isolation FAIL, budget UNKNOWN and mismatched documents. |
-| 6 | VERIFIED | [PacketSets](../checks/proofs/PacketSets.antt) defines predicates for set operations, inclusion and disjointness. |
-| 7 | VERIFIED | `meet`, `join`, `remainder`, `partition` and `complement_partition` give membership and decomposition laws. [Small-domain enumeration](https://github.com/glebvmx/rattle-acl-engine/blob/adb5b9baf3ab8b562f5d2a76919bbd709c4f9dd5/scripts/test_acl_diff.py) tests the separate Python traversal. |
-| 8 | VERIFIED | `same_access` and `both_ways` establish mutual permit inclusion. The example split preserves access and can change indices. |
-| 9 | VERIFIED | [Shadow](../checks/proofs/Shadow.antt) checks a selected rule. `removal` and `removal_index` justify deletion and suffix renumbering for FULL only. Bulk labels are diagnostic. |
-| 10 | VERIFIED | [Validation invariant](../proofs/Invariants.antt) relates the iterator and whole list. A [borrowed mutation](../scripts/reject_mutation.rt) failed at assignment. |
-| 11 | TESTED | [Index fixture](https://github.com/glebvmx/rattle-acl-engine/blob/adb5b9baf3ab8b562f5d2a76919bbd709c4f9dd5/scripts/index_fixture.py) checks the protocol and destination offsets against the same EDGE-IN winners. |
-| 12 | VERIFIED | [Indexed proof](../proofs/Indexed.antt) preserves the whole decision including implicit deny. Allocation evidence is separately scoped [below](#lookup-evidence). |
-| 13 | TESTED | [Input tests](https://github.com/glebvmx/rattle-acl-engine/blob/adb5b9baf3ab8b562f5d2a76919bbd709c4f9dd5/scripts/test_acl_diff.py) and [translation tests](https://github.com/glebvmx/rattle-acl-engine/blob/adb5b9baf3ab8b562f5d2a76919bbd709c4f9dd5/scripts/test_nft.py) reject unsupported fields. A caller with raw packets must exclude fragments before normalization. |
-| 14 | TESTED | [Independent decode and mutation tests](https://github.com/glebvmx/rattle-acl-engine/blob/adb5b9baf3ab8b562f5d2a76919bbd709c4f9dd5/scripts/test_nft.py) exercise order, predicates and defaults. The formal lowering in item 40 covers the restricted backend. |
-| 15 | TESTED | [Namespace tests](https://github.com/glebvmx/rattle-acl-engine/blob/adb5b9baf3ab8b562f5d2a76919bbd709c4f9dd5/scripts/netns.py) observe UDP counters, TCP connections and ICMP replies under ordered rules. |
-| 16 | TESTED | [Go tests](../control/verify_test.go) reject malformed reports, stale files and altered batches and check rollback. The caller owns application. |
-| 17 | TESTED | `TestLocalVerifier`, `TestStale` and `TestRejectReports` cover input snapshots, paths and rejection diagnostics under the [Go contract](linux.md#go-control-plane). |
-| 18 | TESTED | `TestEdgeRollbackAndBudget` exercises a larger explicit budget and a default inconclusive result. |
-| 19 | TESTED | `test_full_size_equivalence` compares two 1,024-rule inputs under a bounded work budget. |
-| 20 | TESTED | The [Go integration tests](../control/verify_test.go) check failed replacement, 128 to 131 rules and restoration of the original table. |
-| 21 | TESTED | [Scaling protocol](scaling.md) and [test runner](../scripts/verify.sh) require both live Go tests and stable tree digests before producing the full receipt. |
-| 22 | VERIFIED | [Network](../checks/proofs/Network.antt) checks address families, port normalization and fragment exclusion. The [generated boundaries](https://github.com/glebvmx/rattle-acl-engine/blob/adb5b9baf3ab8b562f5d2a76919bbd709c4f9dd5/scripts/network_fixture.py) cover /0 through /128. |
-| 23 | TESTED | [Profile tests](https://github.com/glebvmx/rattle-acl-engine/blob/adb5b9baf3ab8b562f5d2a76919bbd709c4f9dd5/scripts/test_profile.py) reject incomplete inventories and check negation and absence. Correct operator inventory is an assumption. |
-| 24 | VERIFIED | [Interfaces](../checks/proofs/Interfaces.antt) and [Profile](../checks/proofs/Profile.antt) cover the residual class and ordered decisions. `ipv4_match` connects the IPv4 predicate. |
-| 25 | TESTED | [Dual-stack fixtures](https://github.com/glebvmx/rattle-acl-engine/blob/adb5b9baf3ab8b562f5d2a76919bbd709c4f9dd5/scripts/profile_netns.py) compare LAN, WAN and an unlisted interface. The profile suite also checks malformed combinations and replay. |
-| 26 | TESTED | [Hook tests](https://github.com/glebvmx/rattle-acl-engine/blob/adb5b9baf3ab8b562f5d2a76919bbd709c4f9dd5/scripts/test_execution.py) exercise family, visibility, priorities and selected path. The caller supplies the path. |
-| 27 | TESTED | Jump, goto, return, fallthrough and default decisions use the [finite program](execution.md). Unreachable errors, cycles and ambiguous priorities must be rejected. |
-| 28 | VERIFIED | [Execution](../checks/proofs/Execution.antt) uses structural recursion. `preserves` and `same_trace` relate the ordered evaluations and traces. |
-| 29 | TESTED | [Router tests](https://github.com/glebvmx/rattle-acl-engine/blob/adb5b9baf3ab8b562f5d2a76919bbd709c4f9dd5/scripts/execution_netns.py) check local and forwarded traffic. `test_checked_late_drop_and_trace_integrity` checks later rejection and a changed trace. |
-| 30 | TESTED | [Tracking tests](https://github.com/glebvmx/rattle-acl-engine/blob/adb5b9baf3ab8b562f5d2a76919bbd709c4f9dd5/scripts/test_tracking.py) exercise the six declared observation classes and reject unsupported assumptions. |
-| 31 | VERIFIED | [Tracking](../checks/proofs/Tracking.antt) proves `cover` and `across_change` over declared observations. State observation and the kernel transition mechanism remain trusted. |
-| 32 | TESTED | [Connection fixtures](https://github.com/glebvmx/rattle-acl-engine/blob/adb5b9baf3ab8b562f5d2a76919bbd709c4f9dd5/scripts/tracking_netns.py) exercise UDP replies, unsolicited ingress and a change with live entries. |
-| 33 | TESTED | [Translation model](translation.md) requires explicit first-packet allocations. Dynamic discovery of possible allocations lies outside this input model. |
-| 34 | VERIFIED | [Translation](../checks/proofs/Translation.antt) checks `sticky`, `inverse` and `cover` for the submitted choices. The operator must supply an exhaustive set. |
-| 35 | TESTED | [Translation fixtures](https://github.com/glebvmx/rattle-acl-engine/blob/adb5b9baf3ab8b562f5d2a76919bbd709c4f9dd5/scripts/translation_netns.py) exercise both target ports and reverse traffic. [Tests](https://github.com/glebvmx/rattle-acl-engine/blob/adb5b9baf3ab8b562f5d2a76919bbd709c4f9dd5/scripts/test_translation.py) cover isolation and incomplete mappings. |
-| 36 | TESTED | [Route tests](https://github.com/glebvmx/rattle-acl-engine/blob/adb5b9baf3ab8b562f5d2a76919bbd709c4f9dd5/scripts/test_routing.py) cover local delivery, missing routes, stale generations, ties and multiple outputs. |
-| 37 | VERIFIED | [Routing](../checks/proofs/Routing.antt) checks `certify_path` and `reject_path` for a submitted packet and pinned table. This is per-query evidence. |
-| 38 | TESTED | [Tunnel tests](https://github.com/glebvmx/rattle-acl-engine/blob/adb5b9baf3ab8b562f5d2a76919bbd709c4f9dd5/scripts/routing_netns.py) observe primary, alternate and forbidden WAN fallback paths following withdrawal. |
-| 39 | TESTED | The [IPv4 input profile](backend.md#exact-profile) rejects lossy listings, extra expressions and ambiguity in [backend tests](https://github.com/glebvmx/rattle-acl-engine/blob/adb5b9baf3ab8b562f5d2a76919bbd709c4f9dd5/scripts/test_backend.py). |
-| 40 | VERIFIED | [Backend.compose](../checks/proofs/Backend.antt) transfers invariant preservation to the modeled executions. Independent JSON decoding and kernel readback are tested separately. |
-| 41 | TESTED | [Backend](https://github.com/glebvmx/rattle-acl-engine/blob/adb5b9baf3ab8b562f5d2a76919bbd709c4f9dd5/scripts/backend.py) checks snapshot, generation, components, proof and transaction digests on single-use consumption. A serialized report grants no authority. |
-| 42 | TESTED | [Replacement and rollback](https://github.com/glebvmx/rattle-acl-engine/blob/adb5b9baf3ab8b562f5d2a76919bbd709c4f9dd5/scripts/backend_netns.py) and the backend suite cover mutations, drift, insufficient work, failed batches, readback and recovery in isolated namespaces. |
+| 1 | TESTED | [EDGE-IN fixtures](../control/fixtures_test.go) compare 128 running rules with two 131-rule candidates. One candidate permits forbidden SSH at zero-based index 46. |
+| 2 | TESTED | [Search](../control/partition.go) validates inputs before corner probes. [TestEdgeRefutation](../control/certificate_test.go) checks the cheaper refutation path. |
+| 3 | VERIFIED | [Coverage](../checks/proofs/Coverage.antt) establishes ordered decisions on a leaf against the original policies, including a suffix behind a covering rule. |
+| 4 | TESTED | [Scaling](scaling.md) covers four sizes and both overlap patterns. Historical process memory and Go allocation measurements use different methods. |
+| 5 | TESTED | [Certificate tests](../control/certificate_test.go) and [rollback tests](../control/verify_test.go) cover PASS, isolation FAIL, budget UNKNOWN and altered input bindings. |
+| 6 | VERIFIED | [PacketSets](../checks/proofs/PacketSets.antt) defines membership, intersection, union, difference, complement, inclusion and disjointness on normalized IPv4 packets. |
+| 7 | VERIFIED | `meet`, `join`, `remainder`, `partition` and `complement_partition` give membership and decomposition laws. [Small-domain enumeration](../control/enumeration_test.go) tests the separate Go implementation. |
+| 8 | VERIFIED | `same_access` and `both_ways` establish mutual permit inclusion. [Equivalent rewrites](../control/analysis_test.go) can change the original winning index. |
+| 9 | VERIFIED | [Shadow](../checks/proofs/Shadow.antt) proves the selected rule's coverage. `removal` and `removal_index` apply to a single fully shadowed rule. |
+| 10 | VERIFIED | [Loop invariants](../proofs/Invariants.antt) connect validation to the whole borrowed slice. A [mutation](../scripts/reject_mutation.rt) while borrowed must fail. |
+| 11 | TESTED | The [index fixture](../control/fixtures_test.go) compares protocol and destination offsets with the linear EDGE-IN winners. |
+| 12 | VERIFIED | [Indexed](../proofs/Indexed.antt) preserves validity, action and absolute index, including a miss. See [lookup evidence](#lookup-evidence) for the allocation check. |
+| 13 | TESTED | [Strict parsing](../control/analysis_test.go) rejects unsupported input. A caller must exclude fragments before converting a raw packet to this domain. |
+| 14 | TESTED | [Projection](../control/batch.go) and [readback tests](../control/backend_test.go) reject reordered rules, changed endpoints and verdicts. Item 40 covers the modeled lowering. |
+| 15 | TESTED | [TestTraffic](../control/traffic_test.go) checks TCP, UDP and ICMP delivery and counters. The narrow deny precedes the broad permit. |
+| 16 | TESTED | [Go handoff tests](../control/verify_test.go) reject malformed reports, stale snapshots and rehashed transactions. The consumer owns application and recovery. |
+| 17 | TESTED | `TestLocalVerifier`, `TestStale` and `TestRejectReports` cover file snapshots, rejection diagnostics and path handling. |
+| 18 | TESTED | `TestEdgeRollbackAndBudget` obtains UNKNOWN at the default budget and PASS at a higher budget on the 1,024-rule example. |
+| 19 | TESTED | [TestFullSizeEquivalence](../control/certificate_test.go) compares two full-size inputs. The derived management copy still costs traversal work. |
+| 20 | TESTED | The [kernel fixture](../control/kernel_test.go) verifies failed application and replacement with readback at 128 → 131 → 128 rules. |
+| 21 | TESTED | The [full runner](../scripts/verify.sh) checks stable inputs, named test results, seven network cases and absence of skips or failures before writing a receipt. |
+| 22 | VERIFIED | [Network](../checks/proofs/Network.antt) covers address families, transport normalization and fragment exclusion. [Generated boundaries](../control/fixtures_test.go) include all 129 IPv6 prefix lengths. |
+| 23 | TESTED | [Profile tests](../control/models_test.go) check directions, interface absence, negation and unknown zones. The operator supplies the inventory. |
+| 24 | VERIFIED | [Interfaces](../checks/proofs/Interfaces.antt) and [Profile](../checks/proofs/Profile.antt) cover ordered classification and the residual class. `ipv4_match` relates IPv4 matching to the reference predicate. |
+| 25 | TESTED | [Network fixtures](../control/topology_test.go) exercise LAN, WAN and unlisted interfaces. A witness from the original FAIL replays. See [findings](#findings) for the second replay limitation. |
+| 26 | TESTED | [Execution tests](../control/execution_test.go) exercise families, hook visibility, priorities and a caller-selected path. |
+| 27 | TESTED | Jump, goto, return, fallthrough and defaults use a finite program. Invalid targets, cycles and ambiguous priorities are rejected. |
+| 28 | VERIFIED | [Execution](../checks/proofs/Execution.antt) uses structural recursion. `preserves` and `same_trace` relate ordered evaluation and traces. |
+| 29 | TESTED | `TestExecutionTrace` checks a later drop and trace tampering. The execution namespace checks local and forwarded packets. |
+| 30 | TESTED | [Tracking tests](../control/models_test.go) check the declared observation classes and reject unsupported assumptions. |
+| 31 | VERIFIED | [Tracking](../checks/proofs/Tracking.antt) proves `cover` and `across_change` over supplied observations. The kernel state transition mechanism remains trusted. |
+| 32 | TESTED | [Tracking fixtures](../control/topology_test.go) compare UDP replies, unsolicited ingress and changes with live entries. |
+| 33 | TESTED | [Translation](../control/translation.go) requires explicit allocations and reverse mappings. The operator supplies the set of possible choices. |
+| 34 | VERIFIED | [Translation proofs](../checks/proofs/Translation.antt) check `sticky`, `inverse` and `cover` for the declared choices. |
+| 35 | TESTED | [NAT tests](../control/paths_test.go) and the two translation namespaces check both target ports, isolation, incomplete mappings and reverse traffic. |
+| 36 | TESTED | [Route tests](../control/paths_test.go) cover missing routes, lookup order, stale generations, ties and possible outputs. |
+| 37 | VERIFIED | [Routing](../checks/proofs/Routing.antt) checks `certify_path` and `reject_path` for a submitted packet and table. This is per-query evidence. |
+| 38 | TESTED | [Routing fixtures](../control/topology_test.go) exercise IPIP withdrawal, the alternate tunnel and forbidden WAN fallback. |
+| 39 | TESTED | [Strict readback](../control/backend_test.go) rejects ambiguity, incomplete listings and unsupported expressions under the [IPv4 input profile](backend.md#exact-profile). |
+| 40 | VERIFIED | [Backend.compose](../checks/proofs/Backend.antt) transfers preservation to the modeled old and new programs. JSON decoding and kernel behavior have separate tests. |
+| 41 | TESTED | [LiveApproval](../control/backend.go) binds snapshot, generation, components, proofs and transaction. A serialized report cannot spend a grant. |
+| 42 | TESTED | [Backend tests](../control/backend_test.go) cover drift, races, budgets and mutations. Kernel tests cover failed installation, readback and rollback. Continuous writer ownership across verification and commit remains a separate integration check. |
 
 ## Lookup evidence
 
-The [typed implementation](../src/lib.rt) uses fixed-size fields and borrowed slices. The recursive `first` consumes one rule per miss and returns the current index on a hit. The [loop invariant](../proofs/Invariants.antt) relates the remaining suffix to the original decision and bounds the index. A valid input with no winner returns `(true, false, None)`. Invalid input returns `(false, false, None)`. Determinism follows from evaluation against a single pure reference function. Totality and bounds apply to the finite typed input model.
+The [typed implementation](../src/lib.rt) uses borrowed slices and fixed-size fields. The [reference](../specs/Lib.antt) consumes one rule on every miss and returns immediately on a match. The [loop invariant](../proofs/Invariants.antt) bounds the index and relates the remaining suffix to the original decision. Implicit deny returns `(true, false, None)`. Invalid input returns `(false, false, None)`. The single reference function determines the result for each finite input.
 
-On the audited Linux x86-64 build, both linked test clients matched their checked verdicts. A disassembly review of the eight emitted `rattle_net_acl::` functions in each client found no indirect branches, allocator calls or system calls in these bodies. Direct transfers stayed inside the library except for the runtime overflow trap (`int3`, `ud2`). This is **TESTED** evidence for two binaries. It does not measure heap usage, stack depth or latency, and cannot establish an arbitrary toolchain's behavior.
+On the audited Linux x86-64 binaries, inspection of the eight emitted classifier functions in each linked client found no indirect branches, allocator calls or system calls in those bodies. Direct transfers stayed inside the library apart from the runtime overflow trap. This observation is specific to the following binaries.
 
-| Client | Observed SHA-256 |
+| Client | SHA-256 of executable and checked verdict |
 | --- | --- |
 | `checks/check_acl` | `f329461fd52d140a44aca18152710fb49801acda52611e20a23e7c01250ed7fd` |
 | `wire/wire_probe` | `c6a32172d1d1c85b5f9d0fc9d08fb8009373056dacd6ef27618e9d90045d6ad2` |
 
 ## Reproduce the review
 
-The commands below refer to the [historical checkout](https://github.com/glebvmx/rattle-acl-engine/tree/adb5b9baf3ab8b562f5d2a76919bbd709c4f9dd5). For current commands see [Go verification](go.md#verification).
-
-Use the [pinned environment](verification.md#verify-locally) in a Linux checkout. The full suite uses disposable namespaces. For the two installed clients, follow [release verification](release-v0.0.2.md) and [0.0.1 installation](library.md#install-version-001).
+Use Linux, both source commits in Git, the [pinned toolchain](verification.md#verify-locally) and unprivileged namespaces. The first command prepares the linked consumers. The second runs vet and all Go tests. The third runs the full suite. Preserve an earlier receipt before starting a new full run.
 
 ```sh
-(cd dist && sha256sum -c rattle_net_acl-0.0.1.tar.gz.sha256 && sha256sum -c rattle_net_acl-0.0.2.tar.gz.sha256)
-python3 -IB scripts/check_archive.py dist/rattle_net_acl-0.0.2.tar.gz 3e5ce44cfa3b76551d0a9ccc4a892a7411c74c9d
+set -eu
+scripts/verify.sh
+ACL_REQUIRE_HISTORY=1 scripts/verify.sh --go
 scripts/verify.sh --netns
 sha256sum -c .work/full-e2e.sha256
 sha256sum --quiet -c .work/e2e.sha256
@@ -115,21 +115,21 @@ do
 done
 ```
 
-The reviewed suite passed 67 Python tests and eight Go tests, Go vet, linked verdict checks, negative proofs and namespace scenarios. The [standalone example](../README.md#use-the-library) returned zero. The [operator examples](verification.md#check-a-change-with-antt) returned PASS and FAIL. The [split and removal comparisons](verification.md#check-access-equivalence) returned EQUIVALENT and DIFFERENT. In the wider HTTPS example, the witness was TCP from `198.51.100.0:0` to `192.0.2.0:443`, from implicit deny to permit at index 0. Changing the diagnostic budget to 40 returned UNKNOWN.
+The Go migration suite has 42 top-level tests across two packages. The seven required network cases are `profile`, `execution`, `tracking`, `dnat42000`, `dnat42001`, `routing` and `wire`. These test counts are independent of the roadmap rows. [TestTraffic](../control/traffic_test.go) additionally checks three permitted and three denied flows. The [child process](../control/kernel_test.go) checks the namespace identity, initial interfaces, routes and empty firewall before installing rules.
 
-The proof inputs are normalized policies, any witness or partition, the input binding and the selected model. The raw parser, toolchain and host remain trusted. A receipt records one tree and run. Documentation edits change the tree digest. Keep the release receipt separate from the working tree receipt.
+[TestProofExamples and TestCertificateBinding](../control/certificate_test.go) compare generated terms with fixtures and challenge the checker with mismatched claims, substitutions and witness changes. [TestIndependentBinding](../control/analysis_test.go) changes the candidate from a host to a subnet while retaining the original certificate and requires a binding failure. The raw input parser, projection to proof terms, checker, compiler and kernel remain trusted at their respective boundaries.
+
+The full manifest covers the input manifest, seven proof outputs through their manifest and the Go test log. Verify its own digest against the independently saved value for the reviewed tree. A matching digest identifies the recorded bytes. It supplies neither a signature nor a production deployment guarantee.
 
 ## Next backlog
 
-These are follow-ups for the repository. None changes the published package or assigns a new version.
-
-| Priority | Status | Evidence still needed |
+| Priority | Status | Remaining evidence |
 | --- | --- | --- |
-| P1 | MISSING | Compare per-packet latency and memory for linear, prepared and indexed lookup on pinned inputs. Include hits, misses, early deny and late permit. Report construction separately, sample counts, environment, distribution and memory method. |
-| P1 | PARTIAL | Distinguish diagnostic and checked results at the interface. A diagnostic PASS or exhausted proof budget must yield no transaction. |
-| P1 | PARTIAL | Offer a generation-bound Go path and verify single consumption, stale state, readback and rollback under one writer. Keep the reusable API documented. |
-| P1 | PARTIAL | Investigate counter-only drift under live traffic while retaining changes to handles, structure, predicates, verdicts and generation as blocking differences. |
-| P2 | PARTIAL | The bulk diff is diagnostic. Cross-check each selected bulk witness against both reference decisions and original indices. Track peak live regions separately from charged work and certificate leaf limits. |
-| P2 | MISSING | Certify a proposed batch of rule removals against the final list with index remapping before recommending any deletion. |
+| P1 | MISSING | Publish pinned per-packet latency and memory measurements for linear, prepared and indexed paths. Include hits, misses, early deny, late permit and separate construction costs. |
+| P1 | PARTIAL | Verify snapshot, single consumption, replacement, fresh readback and rollback in one continuously owned network namespace. The current roundtrip captures and installs in different namespaces. |
+| P1 | PARTIAL | Test a versioned counter comparison under live traffic. Keep strict checks for handles, predicates, order, generations and structural drift. |
+| P2 | PARTIAL | Make a replayed profile FAIL usable as another replay input. Preserve the original three digests and test a changed input. |
+| P2 | PARTIAL | The [Go diff](../control/diff.go) checks selected witnesses against the original lists. Work, cells and retained leaves are counted. Peak simultaneous live storage still needs a separate measurement. |
+| P2 | MISSING | Certify proposed batch removals against the final policy and report index remapping before recommending deletion. |
 
-See the [integration acceptance cases](roadmap-v0.0.2.md#separate-repository-work). All deployment policy, identity, exclusive writing and recovery remain with the consumer.
+See [integration acceptance cases](roadmap-v0.0.2.md#separate-repository-work). Authentication, exclusive writes, recovery and deployment remain the consumer's responsibility.

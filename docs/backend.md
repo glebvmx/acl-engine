@@ -36,6 +36,8 @@ The generation is an external monotonic fence. The caller supplies authenticated
 
 The [test matrix](../control/backend_test.go) covers reordering, lossy imports, mutations, budget exhaustion, stale generations, changed kernel state, missing proofs, concurrent consumption, rejected batches, replacement, independent readback and rollback. Run `scripts/verify.sh --netns` to include it and the [larger regression fixtures](scaling.md).
 
+The [roundtrip fixture](../control/backend_test.go) captures a listing in one namespace and installs the old table in a fresh namespace for replacement and rollback. This tests the transaction bytes against the expected rules. A consumer still needs an integration check covering the entire sequence under one writer in a single live namespace.
+
 ## Limits
 
 Each policy or operator file is limited to 1 MiB. The table decoder accepts at most 4 MiB, 1,024 ACL rules and the fixed envelope. The combined rule limit is 2,112, the leaf limit is 2,048 and the proof timeout is 90 seconds. The default budget is 1,000,000 units, configurable up to 10,000,000. A limit can be reached before the maximum rule count.

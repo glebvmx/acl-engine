@@ -200,6 +200,12 @@ This example intentionally exits 1. It finds 4,294,967,296 newly permitted norma
 
 The bulk scan, volume counts and shadow labels are diagnostic. Use `acl verify` for the invariant proof, `acl equivalent` to prove equality of permit sets and `acl shadow` to check a specific rule.
 
+### Work and retained regions
+
+The [diagnostic scan](../control/diff.go) charges work before descending. It streams cells through four dimensions, retaining the active path and rule subsets. The cell count measures completed visits. The [certificate search](../control/partition.go) separately charges probes, tree visits and final checks. Its three roots share a limit of 2,048 positive leaves. An exhausted budget or leaf limit discards the partial certificate. On a complete positive tree with L leaves across three nonempty roots there are L − 3 binary cuts.
+
+[TestBudgetsAndReplay](../control/analysis_test.go) isolates the TCP tree for one deny rule at both maximum addresses and ports. Four cuts produce five leaves and cost 80 work units in this traversal. One unit less fails without returning a tree. A different input exceeds the leaf limit even with the maximum work budget. These counters do not measure peak heap usage or simultaneous temporary regions.
+
 ## Dual-stack reference domain
 
 [Network.antt](../checks/proofs/Network.antt) defines the domain for [offline dual-stack verification](profile.md). The Rattle classifier, Go adapter and generated Linux table remain IPv4-only. They cannot authorize IPv6 changes.
@@ -229,9 +235,9 @@ export RATTLE_ROOT=/path/to/rattle/rattle
 
 The first verification run checks the library contracts, theorems and typing evidence and runs a linked consumer with 67 checks. A second consumer encodes four decisions in its exit status. The script checks both executables against their Rattle verdicts. A negative control must fail to prove that an empty policy permits a TCP packet. Its expected diagnostic is in `.work/negative.log`. A [false index claim](../scripts/reject_index.rt) must fail when it treats the first match in a suffix as rule zero. A [borrow check](../scripts/reject_mutation.rt) must fail specifically at the assignment to a borrowed rule before the next prepared lookup. See `.work/negative_mutation.log`.
 
-The proof suite exercises all three protocols, all 33 IPv4 prefix lengths and all three violations. It also tries to reuse a correct proof with eight modified inputs. It requires rejection of a missing split, a false universal claim even with a complete partition, and a forged rule index.
+The [certificate tests](../control/certificate_test.go) exercise all three protocols, all 33 IPv4 prefix lengths and all three violations. The checker must reject a missing split, a forged rule index and a proof paired with different submitted inputs. [TestIndependentBinding](../control/analysis_test.go) checks the failure location after substituting a wider destination.
 
-The optional network check also needs Go 1.22 or newer, util-linux, iproute2, ping, nftables with JSON batch support and unprivileged user and network namespaces. It runs the offline analysis tests, including exhaustive comparisons on small domains, then runs the [wire probe](../wire/src/main.rt) and compares its indexed classifier decisions with actual UDP delivery and rule counters in a fresh loopback-only namespace. No host firewall changes or administrator access are required.
+Network tests in both `--go` and `--netns` require util-linux, iproute2, ping, nftables with JSON batch support and unprivileged user and network namespaces. Run the default suite first to prepare the [wire probe](../wire/src/main.rt) for `--go`. Its indexed decisions are compared with actual UDP delivery and rule counters. [TestTraffic](../control/traffic_test.go) separately exercises TCP, UDP and ICMP. The [namespace guard](../control/kernel_test.go) checks for a different network namespace, unconfigured interfaces, empty route tables and an empty firewall before changes. No host firewall privileges are required.
 
 Both modes build an [external Rattle consumer](library.md) against the standalone source set and run the offline proof tests. The `./scripts/verify.sh --netns` command also requires Git history for both [archive checks](../control/archive_test.go) and runs [Go vet, live verification and rollback tests](linux.md#reproduce-the-go-and-rollback-tests). A skipped integration test prevents publication of the completion marker.
 
