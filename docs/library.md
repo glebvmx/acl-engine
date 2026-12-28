@@ -27,7 +27,7 @@ For local development, put the source set in a sibling directory named `library`
 
 ```starlark
 bazel_dep(name = "rattle")
-bazel_dep(name = "rattle_net_acl", version = "0.0.1")
+bazel_dep(name = "rattle_net_acl", version = "0.0.2")
 local_path_override(module_name = "rattle_net_acl", path = "../library")
 ```
 
@@ -62,3 +62,13 @@ The example packs four classification decisions into exit code 70. The [standalo
 | `audit_packet` | Compare the previous policy and a candidate against operator constraints for one packet. |
 
 See the [API guide](verification.md#api) for normalization, validity and first-match behavior. Whole-policy verification and kernel testing are separate tools. Applications can use the library without shipping them.
+
+Read the entire decision. A valid permit or explicit deny carries the original zero-based rule index. A valid deny without an index is the implicit default. Discard an invalid result, even if all violation flags are clear. For `audit_packet`, inspect `valid` first, then the previous and candidate decisions and all three violation flags. A valid violation supplies a packet witness. A clean packet says nothing about other packets.
+
+## AnTT records in 0.0.2
+
+Use [`checked_classify` and `checked_audit`](../specs/Lib.antt) when constructing records directly over natural numbers. They reject oversized values before evaluating any permit. An invalid operator ACL invalidates the audit. Use `ipv4_packet_ok`, `ipv4_rule_ok` and `ipv4_policy_ok` to check widths and normalization together. The width predicates alone describe representability, so a prefix of 33 fits in a byte but is invalid for IPv4.
+
+The low-level `packet_ok`, `rule_ok`, `policy_ok`, `classify` and `audit` assume the widths of the Rattle types. `first` and `matches` also assume validated data. Use `classify_agrees` and `audit_agrees` to transfer results on representable values, including malformed policies. The [Rattle contracts](../src/lib.rt) check both interpretations. `ipv4_valid` and `ipv4_domain` connect the boolean validator to the packet domain used by [coverage](../checks/proofs/Coverage.antt).
+
+The [external consumer](../wire/src/main.rt) checks the full decision for linear, prepared and indexed lookups before running the UDP probe. An offset measures a possible skip on a hit. Even when a /33 hint stores a nonzero offset, a miss starts at rule zero.

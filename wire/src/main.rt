@@ -2,7 +2,7 @@
 //! Each two-bit field of the process exit status records one decision.
 //! 0 = implicit deny, 1 = explicit deny, 2 = permit, 3 = invalid.
 #![total]
-use rattle_net_acl::{prepare, Decision, Packet, Rule, UDP};
+use rattle_net_acl::{audit_packet, classify, prepare, Decision, Packet, Rule, ICMP, TCP, UDP};
 
 fn code(d: Decision) -> u8
     ensures {
@@ -15,9 +15,175 @@ fn code(d: Decision) -> u8
     0
 }
 
+// Check all three fields. A wrong index or inconsistent decision gets 4,
+// outside the four codes used by the loopback probe.
+fn exact(d: Decision, index: usize) -> u8
+    ensures {
+        result ≡ elim d.index [
+            None ↦ cond d.permit 4 (cond d.valid 0 3)
+          | Some i ↦ cond (d.valid && eqb i index) (cond d.permit 2 1) 4
+        ]
+    }
+{
+    match d.index {
+        None => if d.permit { 4 } else if d.valid { 0 } else { 3 },
+        Some(i) => if !d.valid || i != index { 4 } else if d.permit { 2 } else { 1 },
+    }
+}
+
+fn lookups() -> u8
+    ensures { result ≡ 0 }
+{
+    let udp = Packet { src: 0xffffffff, dst: 0, protocol: UDP, sport: 0, dport: 65535 };
+    let tcp = Packet { src: 0, dst: 0xffffffff, protocol: TCP, sport: 65535, dport: 0 };
+    let icmp = Packet { src: 0, dst: 0, protocol: ICMP, sport: 0, dport: 0 };
+    let bad = Packet { src: 0, dst: 0, protocol: ICMP, sport: 0, dport: 1 };
+    let rules = [
+        Rule {
+            src: 0xffffffff, src_prefix: 32, dst: 0, dst_prefix: 0, protocol: UDP,
+            sport_lo: 0, sport_hi: 0, dport_lo: 65535, dport_hi: 65535, permit: false,
+        },
+        Rule {
+            src: 0, src_prefix: 0, dst: 0xffffffff, dst_prefix: 32, protocol: TCP,
+            sport_lo: 65535, sport_hi: 65535, dport_lo: 0, dport_hi: 0, permit: true,
+        },
+        Rule {
+            src: 0, src_prefix: 0, dst: 0, dst_prefix: 0, protocol: ICMP,
+            sport_lo: 0, sport_hi: 65535, dport_lo: 0, dport_hi: 65535, permit: true,
+        },
+    ];
+    let acl = prepare(&rules);
+    let hit = acl.index(TCP, 0xffffffff, 32);
+    if hit.offset() != 1 { return 1; }
+    if exact(classify(&tcp, &rules), 1) != 2 || exact(acl.classify(&tcp), 1) != 2
+        || exact(hit.classify(&tcp), 1) != 2 { return 2; }
+    // Both a protocol miss and an invalid hint must search from rule zero.
+    let miss = acl.index(TCP, 0xffffffff, 33);
+    if miss.offset() != 1 { return 3; }
+    if exact(classify(&udp, &rules), 0) != 1 || exact(acl.classify(&udp), 0) != 1
+        || exact(hit.classify(&udp), 0) != 1 || exact(miss.classify(&udp), 0) != 1 { return 4; }
+    let ping = acl.index(ICMP, 0, 0);
+    if exact(classify(&icmp, &rules), 2) != 2 || exact(acl.classify(&icmp), 2) != 2
+        || exact(ping.classify(&icmp), 2) != 2 { return 5; }
+    if exact(classify(&bad, &rules), 0) != 3 || exact(acl.classify(&bad), 0) != 3
+        || exact(ping.classify(&bad), 0) != 3 { return 6; }
+    let none = prepare(&[]);
+    if exact(classify(&tcp, &[]), 0) != 0 || exact(none.classify(&tcp), 0) != 0
+        || exact(none.index(TCP, 0, 0).classify(&tcp), 0) != 0 { return 7; }
+    let other = Packet { src: 0, dst: 1, protocol: TCP, sport: 65535, dport: 0 };
+    if exact(classify(&other, &rules), 0) != 0 || exact(acl.classify(&other), 0) != 0
+        || exact(hit.classify(&other), 0) != 0 { return 8; }
+    0
+}
+
+fn ordered(permit: bool, prefix: u8) -> u8
+    ensures { result ≡ 0 }
+{
+    let p = Packet { src: 0, dst: 0, protocol: TCP, sport: 0, dport: 0 };
+    let rules = [
+        Rule {
+            src: 0, src_prefix: 0, dst: 0, dst_prefix: 0, protocol: TCP,
+            sport_lo: 0, sport_hi: 65535, dport_lo: 0, dport_hi: 65535, permit: permit,
+        },
+        Rule {
+            src: 0, src_prefix: 0, dst: 0, dst_prefix: prefix, protocol: TCP,
+            sport_lo: 0, sport_hi: 65535, dport_lo: 0, dport_hi: 65535, permit: !permit,
+        },
+    ];
+    let want: u8 = if prefix > 32 { 3 } else if permit { 2 } else { 1 };
+    let acl = prepare(&rules);
+    if exact(classify(&p, &rules), 0) != want { return 9; }
+    if exact(acl.classify(&p), 0) != want { return 10; }
+    if exact(acl.index(TCP, 0, 0).classify(&p), 0) != want { return 11; }
+    0
+}
+
+fn audits() -> u8
+    ensures { result ≡ 0 }
+{
+    let p = Packet { src: 0, dst: 0, protocol: TCP, sport: 0, dport: 443 };
+    let yes = [Rule {
+        src: 0, src_prefix: 0, dst: 0, dst_prefix: 0, protocol: TCP,
+        sport_lo: 0, sport_hi: 65535, dport_lo: 443, dport_hi: 443, permit: true,
+    }];
+    let bad = [Rule {
+        src: 0, src_prefix: 0, dst: 0, dst_prefix: 0, protocol: TCP,
+        sport_lo: 0, sport_hi: 65535, dport_lo: 443, dport_hi: 442, permit: true,
+    }];
+    let strict = audit_packet(&p, &[], &yes, &[], &[], &[]);
+    if !strict.valid ||
+        !strict.unauthorized ||
+        strict.missing_management ||
+        strict.isolation_violation
+        || exact(strict.previous, 0) != 0 || exact(strict.candidate, 0) != 2 { return 12; }
+    let excepted = audit_packet(&p, &[], &yes, &yes, &[], &[]);
+    if !excepted.valid ||
+        excepted.unauthorized ||
+        excepted.missing_management ||
+        excepted.isolation_violation
+        || exact(excepted.previous, 0) != 0 || exact(excepted.candidate, 0) != 2 { return 13; }
+    let lost = audit_packet(&p, &yes, &[], &[], &yes, &[]);
+    if !lost.valid ||
+        lost.unauthorized ||
+        !lost.missing_management ||
+        lost.isolation_violation
+        || exact(lost.previous, 0) != 2 || exact(lost.candidate, 0) != 0 { return 14; }
+    let isolated = audit_packet(&p, &[], &yes, &yes, &[], &yes);
+    if !isolated.valid ||
+        isolated.unauthorized ||
+        isolated.missing_management ||
+        !isolated.isolation_violation
+        || exact(isolated.previous, 0) != 0 || exact(isolated.candidate, 0) != 2 { return 15; }
+    let same = audit_packet(&p, &yes, &yes, &[], &yes, &[]);
+    if !same.valid ||
+        same.unauthorized ||
+        same.missing_management ||
+        same.isolation_violation
+        || exact(same.previous, 0) != 2 || exact(same.candidate, 0) != 2 { return 16; }
+    let both = audit_packet(&p, &[], &yes, &[], &[], &yes);
+    if !both.valid ||
+        !both.unauthorized ||
+        both.missing_management ||
+        !both.isolation_violation
+        || exact(both.previous, 0) != 0 || exact(both.candidate, 0) != 2 { return 17; }
+    let bad_current = audit_packet(&p, &bad, &yes, &yes, &yes, &yes);
+    if bad_current.valid ||
+        bad_current.unauthorized ||
+        bad_current.missing_management ||
+        bad_current.isolation_violation
+        || exact(bad_current.previous, 0) != 3 || exact(bad_current.candidate, 0) != 2 { return 18; }
+    let bad_candidate = audit_packet(&p, &yes, &bad, &yes, &yes, &yes);
+    if bad_candidate.valid ||
+        bad_candidate.unauthorized ||
+        bad_candidate.missing_management ||
+        bad_candidate.isolation_violation
+        || exact(bad_candidate.previous, 0) != 2 || exact(bad_candidate.candidate, 0) != 3 { return 19; }
+    let bad_exceptions = audit_packet(&p, &yes, &yes, &bad, &yes, &yes);
+    if bad_exceptions.valid ||
+        bad_exceptions.unauthorized ||
+        bad_exceptions.missing_management ||
+        bad_exceptions.isolation_violation
+        || exact(bad_exceptions.previous, 0) != 2 || exact(bad_exceptions.candidate, 0) != 2 { return 20; }
+    let bad_management = audit_packet(&p, &yes, &yes, &yes, &bad, &yes);
+    if bad_management.valid ||
+        bad_management.unauthorized ||
+        bad_management.missing_management ||
+        bad_management.isolation_violation
+        || exact(bad_management.previous, 0) != 2 || exact(bad_management.candidate, 0) != 2 { return 21; }
+    let bad_forbidden = audit_packet(&p, &yes, &yes, &yes, &yes, &bad);
+    if bad_forbidden.valid ||
+        bad_forbidden.unauthorized ||
+        bad_forbidden.missing_management ||
+        bad_forbidden.isolation_violation
+        || exact(bad_forbidden.previous, 0) != 2 || exact(bad_forbidden.candidate, 0) != 2 { return 22; }
+    0
+}
+
 fn main() -> u8
     ensures { result ≡ 70 }
 {
+    if lookups() != 0 || ordered(false, 0) != 0 || ordered(true, 0) != 0
+        || ordered(true, 33) != 0 || audits() != 0 { return 255; }
     let rules = [
         Rule {
             src: 0x7f000001, src_prefix: 32, dst: 0x7f000001, dst_prefix: 32, protocol: UDP,

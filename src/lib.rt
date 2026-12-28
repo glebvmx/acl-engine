@@ -109,13 +109,15 @@ fn transport(protocol: u8) -> bool
 }
 
 pub fn valid_packet(p: &Packet) -> bool
-    ensures { result ≡ specs.packet_ok p.now }
+    ensures valid { result ≡ specs.packet_ok p.now }
+    ensures widths { specs.packet_widths p.now ≡ true }
 {
     transport(p.protocol) || (p.protocol == ICMP && p.sport == 0 && p.dport == 0)
 }
 
 pub fn valid_rule(r: &Rule) -> bool
-    ensures { result ≡ specs.rule_ok r.now }
+    ensures valid { result ≡ specs.rule_ok r.now }
+    ensures widths { specs.rule_widths r.now ≡ true }
 {
     if r.src_prefix > 32 || r.dst_prefix > 32 { return false; }
     if r.protocol == ICMP {
@@ -126,7 +128,8 @@ pub fn valid_rule(r: &Rule) -> bool
 }
 
 pub fn valid_policy(rules: &[Rule]) -> bool
-    ensures { result ≡ specs.policy_ok rules.now }
+    ensures valid { result ≡ specs.policy_ok rules.now }
+    ensures bounded { result ≡ true → specs.policy_widths rules.now ≡ true }
 {
     for rule in rules {
         if !valid_rule(rule) { return false; }
@@ -146,7 +149,8 @@ fn matches(p: &Packet, r: &Rule) -> bool
 
 /// Check the entire ACL before permitting anything, even if its first rule matches.
 pub fn classify(p: &Packet, rules: &[Rule]) -> Decision
-    ensures { result ≡ specs.classify p.now rules.now }
+    ensures reference { result ≡ specs.classify p.now rules.now }
+    ensures checked { result ≡ specs.checked_classify p.now rules.now }
 {
     if !valid_packet(p) || !valid_policy(rules) {
         return Decision { valid: false, permit: false, index: None };
@@ -311,8 +315,11 @@ pub fn audit_packet(
     management: &[Rule],
     forbidden: &[Rule],
 ) -> Audit
-    ensures {
+    ensures reference {
         result ≡ specs.audit p.now current.now proposed.now exceptions.now management.now forbidden.now
+    }
+    ensures checked {
+        result ≡ specs.checked_audit p.now current.now proposed.now exceptions.now management.now forbidden.now
     }
 {
     let a = classify(p, current);

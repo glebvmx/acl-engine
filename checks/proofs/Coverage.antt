@@ -6,6 +6,7 @@ from native.Nat use div-mul-le_self, le-div_iff_mul-le, le_trans, pow-le-pow_rig
 from std.Bool use Bool, true≢false, cond, false, true, not, ◌&&◌, ◌||◌
 from std.List use List, [], ◌∷◌
 from std.Path use refl, sym, ap, ◌≡◌, ◌∙◌
+pub from Rattle.rattle_net_acl.specs use IPv4
 from Rattle.rattle_net_acl.specs use
   Rule, Packet, Decision, Audit, first, matches, packet_ok, policy_ok,
   classify, audit, evidence, same_block, in_interval
@@ -252,10 +253,6 @@ root proto last_port = box proto (span 0 4294967295) (span 0 4294967295)
   (span 0 last_port) (span 0 last_port)
 
 -- Exactly the normalized packet universe of the Rattle interface.
-abbrev pub IPv4 : Packet → Type 0
-IPv4 p = (p.src ≤ 4294967295) × (p.dst ≤ 4294967295)
-    × (p.sport ≤ 65535) × (p.dport ≤ 65535) × (packet_ok p ≡ true)
-
 abbrev pub Preserved : Policies → Type 0
 Preserved c = (p : Packet) → IPv4 p → clean (report c p) ≡ true
 

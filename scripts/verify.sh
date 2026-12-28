@@ -94,6 +94,20 @@ grep -Fq 'false_boundary' .work/negative_network.log
 grep -Fq 'Path Bool false true' .work/negative_network.log
 grep -Fq 'found 1 error' .work/negative_network.log
 echo "False IPv6 boundary rejected"
+sed -i '/^pub false_boundary/,$d' "$fixture/proofs/Network.antt"
+echo 'pub mod Domain' >> "$fixture/proofs/Lib.antt"
+cp checks/proofs/Domain.antt "$fixture/proofs/Domain.antt"
+echo 'pub false_permit : (checked_classify outside (wide ∷ [])).permit ≡ true' >> "$fixture/proofs/Domain.antt"
+echo 'false_permit = refl' >> "$fixture/proofs/Domain.antt"
+if build "//$fixture:index_check" > .work/negative_domain.log 2>&1; then
+    echo "Out-of-domain permit accepted" >&2
+    exit 1
+fi
+grep -Fq 'Domain.antt:' .work/negative_domain.log
+grep -Fq 'false_permit' .work/negative_domain.log
+grep -Fq 'Path Bool false true' .work/negative_domain.log
+grep -Fq 'found 1 error' .work/negative_domain.log
+echo "Out-of-domain IPv4 permit rejected"
 rm -r -- "$fixture"
 trap - EXIT
 

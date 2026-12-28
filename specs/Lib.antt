@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: Apache-2.0
-from Prim.Native.Nat use ℕ, ◌+◌, ◌/◌, ◌^◌, ◌-◌
+from Prim.Native.Nat use ℕ, ◌+◌, ◌/◌, ◌^◌, ◌-◌, ◌≤◌
+from std.Path use ◌≡◌, refl, ap, ◌∙◌
 from native.Bool use eqb, leb, ltb
 from std.Bool use Bool, cond, false, true, not, ◌&&◌, ◌||◌
 from std.List use List, [], ◌∷◌
@@ -42,6 +43,8 @@ pub record Decision : Type 0 where
 abbrev pub transport : ℕ → Bool
 transport proto = eqb proto 6 || eqb proto 17
 
+-- The original validators and classify/audit below assume Rattle field widths.
+-- Use the checked entry points for records constructed directly over ℕ.
 abbrev pub packet_ok : Packet → Bool
 packet_ok p = transport p.protocol ||
   (eqb p.protocol 1 && eqb p.sport 0 && eqb p.dport 0)
@@ -98,6 +101,71 @@ evidence a b e m f =
 
 abbrev pub audit : Packet → List Rule → List Rule → List Rule → List Rule → List Rule → Audit
 audit p a b e m f = evidence (classify p a) (classify p b) (classify p e) (classify p m) (classify p f)
+
+-- Representability is independent of semantic validity. A u8 prefix of 33
+-- fits in a Rule but invalidates the policy, including after a winning rule.
+abbrev pub packet_widths : Packet → Bool
+packet_widths p = leb p.src 4294967295 && leb p.dst 4294967295 &&
+  leb p.protocol 255 && leb p.sport 65535 && leb p.dport 65535
+
+abbrev pub rule_widths : Rule → Bool
+rule_widths r = leb r.src 4294967295 && leb r.dst 4294967295 &&
+  leb r.protocol 255 && leb r.src_prefix 255 && leb r.dst_prefix 255 &&
+  leb r.sport_lo 65535 && leb r.sport_hi 65535 &&
+  leb r.dport_lo 65535 && leb r.dport_hi 65535
+
+abbrev pub policy_widths : List Rule → Bool
+policy_widths [] = true
+policy_widths (r ∷ rs) = rule_widths r && policy_widths rs
+
+abbrev pub ipv4_packet_ok : Packet → Bool
+ipv4_packet_ok p = packet_widths p && packet_ok p
+
+abbrev pub ipv4_rule_ok : Rule → Bool
+ipv4_rule_ok r = rule_widths r && rule_ok r
+
+abbrev pub ipv4_policy_ok : List Rule → Bool
+ipv4_policy_ok rs = policy_widths rs && policy_ok rs
+
+-- Shared domain of the coverage theorem. Its protocol bound follows from
+-- packet_ok, which admits exactly 1, 6 and 17.
+abbrev pub IPv4 : Packet → Type 0
+IPv4 p = (p.src ≤ 4294967295) × (p.dst ≤ 4294967295)
+    × (p.sport ≤ 65535) × (p.dport ≤ 65535) × (packet_ok p ≡ true)
+
+pub ipv4_valid : (p : Packet) → IPv4 p → ipv4_packet_ok p ≡ true
+ipv4_valid p inside = grind_qf
+
+pub ipv4_domain : (p : Packet) → ipv4_packet_ok p ≡ true → IPv4 p
+ipv4_domain p ok = (grind_qf, grind_qf, grind_qf, grind_qf, grind_qf)
+
+abbrev pub checked_classify : Packet → List Rule → Decision
+checked_classify p rs =
+  cond (packet_widths p && policy_widths rs) (classify p rs) reject
+
+abbrev pub checked_audit : Packet → List Rule → List Rule → List Rule → List Rule → List Rule → Audit
+checked_audit p a b e m f = evidence (checked_classify p a) (checked_classify p b)
+  (checked_classify p e) (checked_classify p m) (checked_classify p f)
+
+pub classify_agrees : (p : Packet) (rs : List Rule) →
+    packet_widths p ≡ true → policy_widths rs ≡ true →
+    checked_classify p rs ≡ classify p rs
+classify_agrees p rs hp hr =
+  ap (λ x. cond (x && policy_widths rs) (classify p rs) reject) hp
+  ∙ ap (λ x. cond (true && x) (classify p rs) reject) hr
+
+pub audit_agrees : (p : Packet) (a b e m f : List Rule) →
+    packet_widths p ≡ true → policy_widths a ≡ true → policy_widths b ≡ true →
+    policy_widths e ≡ true → policy_widths m ≡ true → policy_widths f ≡ true →
+    checked_audit p a b e m f ≡ audit p a b e m f
+audit_agrees p a b e m f hp ha hb he hm hf =
+  let c = checked_classify p in
+  let d = classify p in
+  ap (λ x. evidence x (c b) (c e) (c m) (c f)) (classify_agrees p a hp ha)
+  ∙ ap (λ x. evidence (d a) x (c e) (c m) (c f)) (classify_agrees p b hp hb)
+  ∙ ap (λ x. evidence (d a) (d b) x (c m) (c f)) (classify_agrees p e hp he)
+  ∙ ap (λ x. evidence (d a) (d b) (d e) x (c f)) (classify_agrees p m hp hm)
+  ∙ ap (λ x. evidence (d a) (d b) (d e) (d m) x) (classify_agrees p f hp hf)
 
 -- The shorter of two CIDR prefixes determines whether their ranges overlap.
 abbrev pub possible : Rule → ℕ → ℕ → ℕ → Bool
