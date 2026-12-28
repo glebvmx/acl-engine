@@ -301,3 +301,60 @@ func TestReorderedBatchAndEndpoints(t *testing.T) {
 		}
 	}
 }
+
+func TestReadbackFence(t *testing.T) {
+	before, err := os.ReadFile("../examples/backend-running.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	batch := func(name string) []byte {
+		b, err := os.ReadFile("../examples/" + name + ".json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		tx, err := expectedBatch(b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return tx
+	}
+	tx := batch("approved")
+	old := batch("current")
+	if _, err := NewReadbackFence(42, 7, before, old); err == nil {
+		t.Fatal("identical sides")
+	}
+	f, err := NewReadbackFence(42, 7, before, tx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if side, err := f.Observe(42, 7, before, tx, before); err != nil || side != "previous" {
+		t.Fatal(side, err)
+	}
+	for _, change := range []string{"namespace", "generation", "checkpoint", "transaction", "unknown", "same", "alteredGuard", "zero"} {
+		t.Run(change, func(t *testing.T) {
+			n, g, prior, next, live, pin := uint64(42), uint64(7), before, tx, before, f
+			switch change {
+			case "namespace":
+				n++
+			case "generation":
+				g++
+			case "checkpoint":
+				prior = append(bytes.Clone(before), ' ')
+			case "transaction":
+				next = batch("candidate")
+			case "unknown":
+				live = []byte("{}")
+			case "same":
+				next = old
+				pin.TransactionSHA256 = digest(old)
+			case "alteredGuard":
+				live = bytes.Replace(before, []byte(`"drop": null`), []byte(`"accept": null`), 1)
+			case "zero":
+				pin = ReadbackFence{}
+			}
+			if side, err := pin.Observe(n, g, prior, next, live); err == nil || side != "" {
+				t.Fatal(side, err)
+			}
+		})
+	}
+}

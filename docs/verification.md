@@ -232,7 +232,7 @@ This example intentionally exits 1. It finds 4,294,967,296 newly permitted norma
 - A diagnostic report identifies itself with `kind: diagnostic` and omits `status`. Exit 0 means the offline scan found no invariant violation. Exit 1 includes a witness per violated invariant. Exit 2 (`UNKNOWN`) indicates invalid input or an incomplete comparison. Treat any error, absent report or unknown status as inconclusive. A permitted reduction can pass with `equivalent: false`. An unchanged forbidden flow can fail with `equivalent: true`.
 - The report gives a witness for each nonempty change direction and identifies partially and fully shadowed candidate rules. An index of null means implicit deny. No rule is deleted automatically.
 
-The bulk scan, volume counts and shadow labels are diagnostic. Use `acl verify` for the invariant proof, `acl equivalent` to prove equality of permit sets and `acl shadow` to check a specific rule.
+The bulk scan, its volume counts and shadow labels are diagnostic. For independently checked sums use [`acl measure`](go.md#checked-volumes). Use `acl verify` for the invariant proof, `acl equivalent` to prove equality of permit sets and `acl shadow` to check a specific rule.
 
 ### Work and retained regions
 

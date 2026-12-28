@@ -29,9 +29,9 @@ func Check(ctx context.Context, root string, files control.Files) (control.Diff,
 }
 ```
 
-Keep all three files stable while `NewEngine` reads them. It opens them sequentially and retains their bytes. The caller supplies a consistent revision. Construction can succeed with malformed policy data because parsing occurs during the checks. Each call gets the configured work budget. A zero-value engine rejects both operations.
+Keep all three files stable while `NewEngine` reads them. It opens them sequentially and retains their bytes. The caller supplies a consistent revision. Construction can succeed with malformed policy data because parsing occurs during the checks. Each call gets the configured work budget. A zero-value engine rejects every operation.
 
-`Compare` runs without a toolchain. `Verify` checks a fresh certificate and input binding independently of the diagnostic result. It can run on its own. If the files change later, the engine continues to describe the original snapshot. Create a new engine for the new revision. Two separate CLI invocations each capture their own inputs.
+`Compare` runs without a toolchain. [`Measure`](#checked-volumes) checks the aggregate arithmetic with AnTT. `Verify` checks a fresh certificate and input binding independently of the diagnostic result. It can run on its own. If the files change later, the engine continues to describe the original snapshot. Create a new engine for the new revision. Two separate CLI invocations each capture their own inputs.
 
 Stop on any error, even if a diagnostic is available. For a checked rejection, inspect `*control.Rejection` using `errors.As`. Under an exclusive writer lock, `approval.Transaction(files)` rechecks the three current digests before returning a batch. A stale snapshot cannot issue a batch against changed inputs. For a complete running table and single-use handoff use [live verification](backend.md). The engine never installs rules.
 
@@ -61,6 +61,8 @@ The last command intentionally returns UNKNOWN. Place flags before the input pat
 | Command | Exit 0 | Exit 1 | Exit 2 |
 | --- | --- | --- | --- |
 | `diff` | Diagnostic completed with no invariant violation | Diagnostic found a violation | Inconclusive |
+| `measure` | Five checked sums, including any violations | Unused | UNKNOWN |
+| `recheck` | Reproduced PASS or MATCH | Reproduced FAIL | UNKNOWN or report mismatch |
 | `verify` | PASS with a checked v1 receipt | FAIL with checked witness and binding | UNKNOWN |
 | `equivalent` | EQUIVALENT | DIFFERENT with a checked witness | UNKNOWN |
 | `remove` | EQUIVALENT with survivor map | DIFFERENT with a checked witness | UNKNOWN |
@@ -137,3 +139,30 @@ The benchmark measures the Go semantic comparison of normalized inputs. The gene
 The [full suite](../scripts/verify.sh) requires each listed top-level result and all named network, counter and replay subtests. An omitted required PASS, a skip or a failure prevents a new receipt. The [audit procedure](review-v0.0.2.md#reproduce-the-review) explains how to validate an existing receipt.
 
 The full command also checks the [original source archives](../control/archive_test.go) against Git, runs the negative proof suite and compares the models with [isolated Linux routers](../control/topology_test.go). Use a checkout containing both release source commits. Only this command writes `.work/full-e2e.sha256`. The control module and its tests require no third-party Go packages or Python interpreter.
+
+## Checked volumes
+
+On the development branch, use the same three files as for `verify`.
+
+```sh
+.work/acl measure examples/current.json examples/candidate.json examples/operator.json
+```
+
+The candidate opens 256 × 256 × 65,536 TCP headers. The operator allowed only one destination. Expect `added` to be `4294967296` and `unauthorized` to be `4278190080`. The other three counts are zero. Counts are decimal strings. They measure distinct normalized headers, independent of traffic frequency. An ICMP address pair has a single port encoding. A packet can contribute to several counts.
+
+[Engine.Measure](../control/measure.go) partitions all three protocols even when a violation is already known. [Measure.antt](../checks/proofs/Measure.antt) requires every cut to be internal and every leaf to have uniform first-match decisions. The checker evaluates the product of the four inclusive widths for each matching leaf. It checks five sums against the independently decoded input documents. The tree and arithmetic are checked for this instance. The interpretation of rectangular volume as packet cardinality uses the product rule. The scan's bulk shadow labels remain diagnostic.
+
+At most 2,048 leaves share the work budget. The proof size and time limits of the verifier apply. A failed check returns no counts. Exit zero means the measurement succeeded, even when violations are nonzero. For a decision use `verify`.
+
+## Recheck a report
+
+Supply the original model, its input files in their original order and the saved JSON last. For example, in a trusted checkout with the pinned checker available, run
+
+```sh
+.work/acl routing examples/current.json examples/route-candidate.json examples/route-operator.json examples/route-primary.json examples/query-primary.json >.work/primary.json
+.work/acl recheck routing examples/current.json examples/route-candidate.json examples/route-operator.json examples/route-primary.json examples/query-primary.json .work/primary.json
+```
+
+[`control.Recheck`](../control/recheck.go) repeats `verify`, `profile`, `execution`, `tracking`, `translation` or `routing` and compares the complete report, including the input hashes, proof identifiers, results and any witness or trace. It never opens proof paths supplied in the report. The limit is 4 MiB. JSON object key order and whitespace may differ. Duplicate keys, changed fields and incomplete reports fail. Use the original input **bytes**, including whitespace. A different generation or model requires a fresh decision.
+
+A reproduced FAIL remains a rejection. MATCH only describes the requested execution query. The output contains the model and status without any transaction. This operation checks reproducibility, without authenticating the original sender. The earlier `replay` command continues to check dual-stack FAIL witnesses and permits obsolete proof paths.

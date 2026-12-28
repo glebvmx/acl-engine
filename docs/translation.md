@@ -28,4 +28,6 @@ Both destination transformations set DNAT status. The first confirmed allocation
 
 [Translation.antt](../checks/proofs/Translation.antt) proves first-binding stability, the reverse identity and coverage of both directions of every listed choice. The generated modules check each translated and restored tuple, DNAT flag, policies, inventory and input digests. [Negative tests](../control/paths_test.go) remove a choice, corrupt status and substitute the wrong direction. The [kernel test](../control/topology_test.go) checks four rewrites, first-packet counters, repeated datagrams, return addresses and isolation after translation. Each DNAT port is forced in its own disposable namespace.
 
+The isolated test also flushes the translation rules after a confirmed DNAT exchange and checks delivery in both directions on the retained binding. This models an existing session, without predicting allocation for a new tuple.
+
 The size limits are 1 MiB per file, 256 total ACL rules, 12 interfaces, 128 allocations and 90 seconds for proof checking. Parsing, projection and the supplied mapping remain trusted. Coverage is limited to these declared flows and allocations.

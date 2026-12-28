@@ -114,6 +114,13 @@ func serveEndpoint(t *testing.T, run command, ns, subnet string) {
 		}
 		result := "ok"
 		switch r.Op {
+		case "close":
+			if err := c.Close(); err != nil {
+				t.Fatal(err)
+			}
+		case "reopen":
+			ports[r.Port] = udpSocket(t, host, r.Port)
+			defer ports[r.Port].Close()
 		case "read":
 			result = receiveUDP(t, c)
 		case "send":
@@ -294,6 +301,14 @@ table inet profile {
 				}
 				expected[strconv.Itoa(winner)]++
 				observe(t, run, name+" "+dev+" "+addr, localUDP(t, addr, 43000, addr, 42000), packetSource(addr, 43000, r != nil && r.allow), expected)
+				for _, sport := range []int{42999, 43001} {
+					adjacent := datagram(f.i, 0, addr, sport, addr, 42000)
+					if sets[0].lookup(v, adjacent)[1] != nil {
+						t.Fatal("out-of-range source port matched", sport)
+					}
+					expected["3"]++
+					observe(t, run, format("%s %s %s %d", name, dev, addr, sport), localUDP(t, addr, sport, addr, 42000), "", expected)
+				}
 			}
 		}
 		run(nil, "nft", "delete", "table", "inet", "profile")
@@ -349,9 +364,6 @@ table ip6 hooks {
 `), "nft", "-f", "-")
 	for _, path := range []string{"input", "output", "forward"} {
 		for _, port := range []int{42000, 42001} {
-			if path == "output" && port == 42001 {
-				continue
-			}
 			i, o, src, dst := p.v.id("name:lan0"), p.v.id("name:wan0"), lanIP, wanIP
 			if path == "input" {
 				o, dst = 0, "192.0.2.1"
@@ -415,6 +427,7 @@ func probeTracking(t *testing.T, run command, lan, wan endpoint) {
 		batch += `ct state new counter drop comment "new.deny"
  ct state established ct direction reply counter drop comment "established_reply.deny"
  ct state established ct direction original counter drop comment "established_original.deny"
+ ct state related ct direction reply ip protocol icmp icmp type destination-unreachable counter drop comment "related_reply.deny"
  }
 }
 `
@@ -437,6 +450,27 @@ func probeTracking(t *testing.T, run command, lan, wan endpoint) {
 		}
 		if name == "current" {
 			probe("new", true, 42001)
+			// An otherwise permitted UDP datagram reaches a closed port.
+			// The real kernel then supplies the associated ICMP reply.
+			outbound := datagram(v.id("name:lan0"), v.id("name:wan0"), lanIP, 42000, wanIP, 42001)
+			back := datagram(outbound.o, outbound.i, wanIP, 0, lanIP, 0)
+			back.proto = "icmp"
+			start := views[slices.Index(trackingViews, "new")].lookup(v, outbound)[1]
+			reply := views[slices.Index(trackingViews, "related_reply")].lookup(v, back)[1]
+			if start == nil || !start.allow || (reply != nil && reply.allow) {
+				t.Fatal("related reply fixture")
+			}
+			want := counters(run)
+			want["new.allow"]++
+			want["related_reply.deny"]++
+			wan(request{Op: "close", Port: 42001})
+			lan(request{"send", 42000, wanIP, 42001})
+			deadline := time.Now().Add(2 * time.Second)
+			for !reflect.DeepEqual(counters(run), want) && time.Now().Before(deadline) {
+				time.Sleep(10 * time.Millisecond)
+			}
+			observe(t, run, "related_reply.deny", "", "", want)
+			wan(request{Op: "reopen", Port: 42001})
 			probe("new", false, 42000)
 			probe("established_reply", true, 42000)
 		} else {
@@ -511,8 +545,28 @@ table ip bindings {
 	if (port == "42000" && tested != 4) || (port == "42001" && tested != 1) {
 		t.Fatal("missing mappings", tested)
 	}
+	if port == "42000" {
+		// Remove the translation rules, keeping the hooks and the filter.
+		// The confirmed tuple must still travel through its old binding.
+		run(nil, "nft", "flush", "chain", "ip", "bindings", "pre")
+		run(nil, "nft", "flush", "chain", "ip", "bindings", "post")
+		expected := counters(run)
+		lan(request{"send", 42000, "192.0.2.1", 42001})
+		observe(t, run, "retained DNAT", wan(request{Op: "read", Port: 42000}), packetSource(lanIP, 42000, true), expected)
+		wan(request{"send", 42000, lanIP, 42000})
+		observe(t, run, "retained reply", lan(request{Op: "read", Port: 42000}), packetSource("192.0.2.1", 42001, true), expected)
+	}
 }
 func probeRoutes(t *testing.T, run command) {
+	local := routeDocs(t, "primary")
+	query := document(local["query"]).(object)
+	query["packet"].(object)["dst"] = "192.0.2.1"
+	local["query"] = encodeTest(t, query)
+	selected := routeProposal(local).report["paths"].([]object)
+	gotLocal := array(document(run(nil, "ip", "-j", "route", "get", "192.0.2.1", "from", lanIP, "iif", "lan0")))
+	if len(selected) != 1 || selected[0]["kind"] != "local" || len(gotLocal) != 1 || gotLocal[0].(object)["type"] != "local" {
+		t.Fatal("local route mismatch", selected, gotLocal)
+	}
 	run(nil, "ip", "route", "add", "default", "via", wanIP, "metric", "1")
 	for i, name := range []string{"tun0", "tun1"} {
 		run(nil, "ip", "link", "add", name, "type", "ipip", "local", "198.51.100.1", "remote", format("198.51.100.%d", i+2))

@@ -134,12 +134,8 @@ from std.Path use refl, subst, sym
 abbrev pub submitted : Documents
 submitted = record {
 `)
-	for i, data := range []json.RawMessage{s.current, s.candidate, guard["exceptions"], guard["management"], guard["forbidden"]} {
-		text, err := bindingRows(data)
-		if err != nil {
-			return nil, err
-		}
-		fmt.Fprintf(&out, "  %s = %s;\n", names[i], text)
+	if err := writeInputRows(&out, s, guard); err != nil {
+		return nil, err
 	}
 	out.WriteString("}\n\npub bound : ReadAs submitted policies\nbound = (refl, refl)\n")
 	for _, k := range reasons {
@@ -197,4 +193,15 @@ func bindingRows(data []byte) (string, error) {
 	}
 	out.WriteString("[]")
 	return out.String(), nil
+}
+
+func writeInputRows(out *strings.Builder, s snapshot, guard map[string]json.RawMessage) error {
+	for i, data := range []json.RawMessage{s.current, s.candidate, guard["exceptions"], guard["management"], guard["forbidden"]} {
+		text, err := bindingRows(data)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "  %s = %s;\n", names[i], text)
+	}
+	return nil
 }

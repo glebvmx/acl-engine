@@ -1,0 +1,72 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package control
+
+import (
+	"context"
+	"os"
+	"strings"
+	"testing"
+)
+
+func TestMeasuredChanges(t *testing.T) {
+	ctx := context.Background()
+	f := exampleFiles(t)
+	f.Candidate = "../examples/candidate.json"
+	e, err := NewEngine(ctx, f, DefaultBudget)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := e.measurement(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	counts := p.report["counts"].(object)
+	if counts["added"] != "4294967296" || counts["unauthorized"] != "4278190080" || counts["removed"] != "0" {
+		t.Fatal(counts)
+	}
+	if !testing.Short() {
+		if _, err := e.Measure(ctx, ".."); err != nil {
+			t.Fatal(err)
+		}
+		rejectProof(t, p, p.claim, strings.Replace(p.binding, "4278190080", "0", 1))
+		rejectProof(t, p, strings.Replace(p.claim, "tcp = (cut", "tcp = leaf\n-- (cut", 1), p.binding)
+	}
+	e.budget = 1
+	if r, err := e.Measure(ctx, ".."); err == nil || r != nil {
+		t.Fatal("partial measurement")
+	}
+	// ICMP has one canonical port pair. One TCP packet is denied by
+	// the first rule and the rest of the 96-bit domain is newly open.
+	f = exampleFiles(t)
+	for path, value := range map[string]string{
+		f.Current:   "[" + ping + "]",
+		f.Candidate: "[" + top + "," + entire + "]",
+		f.Operator:  `{"exceptions":[],"management":[` + ping + `],"forbidden":[` + entire + `]}`,
+	} {
+		if err := os.WriteFile(path, []byte(value), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e, err = NewEngine(ctx, f, DefaultBudget)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err = e.measurement(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	diff, err := e.Compare(ctx)
+	if err != nil || diff.Added != "79228162514264337593543950335" || diff.Removed != "18446744073709551616" {
+		t.Fatal(diff, err)
+	}
+	want := object{"added": diff.Added, "removed": diff.Removed, "unauthorized": diff.Added, "missing_management": diff.Removed, "isolation_violation": diff.Added}
+	if !sameJSON(p.report["counts"], want) {
+		t.Fatal(p.report)
+	}
+	if !testing.Short() {
+		if _, err := e.Measure(ctx, ".."); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

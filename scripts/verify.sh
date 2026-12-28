@@ -151,7 +151,7 @@ else
         TestRemovalInputs TestRemovalBinding TestChainedReplay TestReplayCLI TestRemovalCLI \
         TestPartitionStorage TestPartitionMatrix TestSharedClassifier \
         TestRecommendationSnapshot TestCompilerProvenance TestExecutionReportOwnership TestGatewayBoundary \
-        TestEngineSnapshot TestEngineBoundary TestEngineCLI; do
+        TestEngineSnapshot TestEngineBoundary TestEngineCLI TestRecheckCLI TestReadbackFence TestMeasuredChanges; do
         grep -q "^--- PASS: $test (" .work/control-go.log || { echo "Missing PASS for $test" >&2; exit 1; }
     done
     for test in profile execution tracking dnat42000 dnat42001 routing wire; do
@@ -164,6 +164,12 @@ else
         predicate verdict table metadata format generation namespace namespace_missing current candidate operator proof v1; do
         grep -q "^    --- PASS: TestCounterApproval/$test (" .work/control-go.log || {
             echo "Missing PASS for TestCounterApproval/$test" >&2
+            exit 1
+        }
+    done
+    for test in verify-PASS verify-FAIL profile-PASS profile-FAIL execution-FAIL execution-MATCH tracking-PASS tracking-FAIL translation-PASS translation-FAIL routing-PASS routing-FAIL; do
+        grep -q "^    --- PASS: TestRecheckCLI/$test (" .work/control-go.log || {
+            echo "Missing PASS for TestRecheckCLI/$test" >&2
             exit 1
         }
     done

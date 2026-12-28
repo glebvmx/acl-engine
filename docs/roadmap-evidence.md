@@ -1,0 +1,35 @@
+# Evidence through the v1.0.0 milestone
+
+[Roadmap](../ROADMAP.md) · [Run the suite](verification.md#verify-locally) · [Go commands](go.md#commands)
+
+The version labels below identify development milestones. The new commands are available from this checkout. Historical release archives and tags keep their original contents.
+
+## What to test
+
+| Milestone | Reproducible check | Boundary |
+| --- | --- | --- |
+| v0.4.0 | [TestMeasuredChanges](../control/measure_test.go) compares added and removed header counts across independent traversals, including a deny at the maximum endpoint. AnTT rejects a missing partition. | IPv4 with canonical ICMP ports. Check individual shadow labels with the separate shadow proof. |
+| v0.5.0 | The [volume proof](../checks/proofs/Measure.antt) checks unauthorized expansion, missing management access and forbidden permits separately. The [report tests](../control/cmd/acl/recheck_test.go) alter a batch and a rejection. | The operator supplies protected constraints. Counts never grant an approval. |
+| v0.7.0 | [TestSingleWriter](../control/live_test.go) verifies the previous, proposed and restored policies using the same saved checkpoint. | The consuming platform owns the writer lock, persistence and independent reachability checks. |
+| v0.8.0 | [Profile replay](../control/cmd/acl/recheck_test.go) checks both PASS and FAIL. A changed profile digest or binding invalidates the result. | The interface dictionary must describe the intended network. The [namespace fixture](../control/topology_test.go) tests both families on example links. |
+| v0.9.0 | [TestExecutionTrace](../control/execution_test.go) checks ordered hook evaluation. Rechecking a changed trace fails even if the verdict is intact. Linux checks two ports at each of input, output and forward. | The execution query specifies one packet and an assumed path. |
+| v0.10.0 | [TestTrackingViews](../control/models_test.go) covers the six state views. A changed observation in a rejection is detected on recheck. | The model trusts connection classification. The live fixture tests UDP continuity and a related ICMP reply. |
+| v0.11.0 | [TestNATChoices](../control/paths_test.go) checks allocation alternatives and reverse tuples. A changed restored tuple fails recheck. A live confirmed binding survives removal of the NAT rules. | A complete finite inventory of IPv4 bindings is supplied externally. |
+| v0.12.0 | [TestRouteSelection](../control/paths_test.go) checks local delivery and egress alternatives. Recheck rejects a changed path list after tunnel withdrawal. | A proof covers one input packet at one pinned generation. |
+| v1.0.0 | [TestReadbackFence](../control/backend_test.go) rejects changed checkpoint bytes, different generation or namespace and ambiguous revisions. [TestCounterApproval](../control/live_test.go) compares actual kernel state across replacement and rollback. | The [backend](backend.md) accepts one IPv4 input profile. This is separate from the five offline models. |
+
+## Reproduce
+
+Use the pinned compiler with the [local setup](verification.md#verify-locally). Run the following from the repository root.
+
+```sh
+./scripts/verify.sh --netns
+sha256sum -c .work/full-e2e.sha256 .work/e2e.sha256 .work/proofs.sha256
+grep -E 'PASS: Test(MeasuredChanges|RecheckCLI|ReadbackFence|SingleWriter|CounterApproval|NetworkModels)' .work/control-go.log
+```
+
+The [portable CI job](../.github/workflows/ci.yml) exercises the short Go cases and original archives. The full suite additionally checks the proofs, rejects false claims and runs the isolated kernel tests. An old receipt, missing case, failure or skip leaves verification incomplete.
+
+## What remains outside these checks
+
+A deployment still needs authenticated collection of live state, crash-safe storage, confirmation from an independent management endpoint and demonstrated recovery after loss of power. See the [platform checklist](gateway.md#remaining-platform-tests). Separate proofs for execution, connection tracking, translation and routing do not compose into a proof of a live multi-table installation. Such a request must remain outside the transaction API.

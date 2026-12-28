@@ -1,0 +1,86 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Check nonempty cuts and evaluate the exact integer sum for each predicate.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌*◌, ◌≤◌
+from native.Bool use leb, ltb
+from std.Bool use Bool, true, false, cond, not, ◌&&◌
+from std.Path use ◌≡◌
+from Rattle.rattle_net_acl.specs use Packet, Audit, packet_ok
+from Rattle.check_acl.crate.proofs.Coverage use
+  Span, Box, Inside, Policies, Axis, Tree, source, destination, source_port,
+  destination_port, cut, leaf, root, corner, left, right, report, stable, audit_same, choose
+
+abbrev side : Axis → Box → Span
+side source b = b.src
+side destination b = b.dst
+side source_port b = b.sport
+side destination_port b = b.dport
+
+abbrev pub checked : Policies → Box → Tree → Bool
+checked c b leaf = stable c b && packet_ok (corner b)
+checked c b (cut a n l r) =
+  leb (side a b).lo n && ltb n (side a b).hi &&
+  checked c (left a n b) l && checked c (right a n b) r
+
+-- Equality of the full audit also preserves both original rule indices.
+pub uniform_leaf : (c : Policies) (b : Box) (p : Packet) →
+    checked c b leaf ≡ true → Inside p b → packet_ok p ≡ true →
+    report c p ≡ report c (corner b)
+uniform_leaf c b p ok h v = audit_same c b p h v grind_qf grind_qf
+
+abbrev width : Span → ℕ
+width s = (s.hi + 1) - s.lo
+
+abbrev volume : Box → ℕ
+volume b = width b.src * width b.dst * width b.sport * width b.dport
+
+abbrev pub added : Audit → Bool
+added a = a.candidate.permit && not a.previous.permit
+
+abbrev pub removed : Audit → Bool
+removed a = a.previous.permit && not a.candidate.permit
+
+abbrev pub unauthorized : Audit → Bool
+unauthorized a = a.unauthorized
+
+abbrev pub missing : Audit → Bool
+missing a = a.missing_management
+
+abbrev pub forbidden : Audit → Bool
+forbidden a = a.isolation_violation
+
+abbrev count : (Audit → Bool) → Policies → Box → Tree → ℕ
+count f c b leaf = cond (f (report c (corner b))) (volume b) 0
+count f c b (cut a n l r) = count f c (left a n b) l + count f c (right a n b) r
+
+abbrev pub total : (Audit → Bool) → Policies → Tree → Tree → Tree → ℕ
+total f c t u i = count f c (root 6 65535) t + count f c (root 17 65535) u + count f c (root 1 0) i
+
+-- Every packet inside a parent goes to one child, including the pivot.
+pub cover_cut : (a : Axis) (n : ℕ) (b : Box) (p : Packet) → Inside p b →
+    (P : Type 0) → (Inside p (left a n b) → P) → (Inside p (right a n b) → P) → P
+cover_cut source n b p h P l r =
+  choose (leb p.src n)
+    (λ le. l (h.0, (h.1.0, grind_qf), h.2, h.3, h.4))
+    (λ gt. r (h.0, (grind_qf, h.1.1), h.2, h.3, h.4))
+cover_cut destination n b p h P l r =
+  choose (leb p.dst n)
+    (λ le. l (h.0, h.1, (h.2.0, grind_qf), h.3, h.4))
+    (λ gt. r (h.0, h.1, (grind_qf, h.2.1), h.3, h.4))
+cover_cut source_port n b p h P l r =
+  choose (leb p.sport n)
+    (λ le. l (h.0, h.1, h.2, (h.3.0, grind_qf), h.4))
+    (λ gt. r (h.0, h.1, h.2, (grind_qf, h.3.1), h.4))
+cover_cut destination_port n b p h P l r =
+  choose (leb p.dport n)
+    (λ le. l (h.0, h.1, h.2, h.3, (h.4.0, grind_qf)))
+    (λ gt. r (h.0, h.1, h.2, h.3, (grind_qf, h.4.1)))
+
+exclusive : (x n : ℕ) → x ≤ n → (n + 1 ≤ x) → ⊥
+exclusive x n lo hi = omega
+
+pub disjoint_cut : (a : Axis) (n : ℕ) (b : Box) (p : Packet) →
+    Inside p (left a n b) → Inside p (right a n b) → ⊥
+disjoint_cut source n b p l r = exclusive p.src n l.1.1 r.1.0
+disjoint_cut destination n b p l r = exclusive p.dst n l.2.1 r.2.0
+disjoint_cut source_port n b p l r = exclusive p.sport n l.3.1 r.3.0
+disjoint_cut destination_port n b p l r = exclusive p.dport n l.4.1 r.4.0

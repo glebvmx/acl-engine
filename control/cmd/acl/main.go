@@ -21,6 +21,8 @@ import (
 const help = `Rattle ACL Engine
 Usage: acl COMMAND [options] FILES...
 
+  recheck      MODEL INPUTS... REPORT        Repeat a decision and compare the full report
+  measure      CURRENT CANDIDATE OPERATOR    Check exact IPv4 volumes with AnTT
   diff         CURRENT CANDIDATE OPERATOR    Diagnostic changes and witnesses
   verify       CURRENT CANDIDATE OPERATOR    Check a policy change with AnTT
   equivalent   CURRENT CANDIDATE             Compare allowed traffic
@@ -49,7 +51,7 @@ func run(ctx context.Context, args []string, out io.Writer) int {
 		}
 		return emit(map[string]string{"status": "UNKNOWN", "reason": err.Error()}, 2)
 	}
-	usage := errors.New("usage: acl help or acl diff|verify|equivalent|remove|shadow|backend|profile|replay|tracking|routing|translation|execution [-root DIR] [-budget N] FILES...")
+	usage := errors.New("usage: acl help or acl recheck|measure|diff|verify|equivalent|remove|shadow|backend|profile|replay|tracking|routing|translation|execution [-root DIR] [-budget N] FILES...")
 	if len(args) == 1 {
 		switch args[0] {
 		case "version", "--version":
@@ -76,6 +78,20 @@ func run(ctx context.Context, args []string, out io.Writer) int {
 		return unknown(usage)
 	}
 	switch args[0] {
+	case "recheck":
+		if fs.NArg() < 3 {
+			return unknown(usage)
+		}
+		n := fs.NArg() - 1
+		status, err := acl.Recheck(ctx, *root, fs.Arg(0), fs.Args()[1:n], fs.Arg(n), *budget)
+		if err != nil {
+			return unknown(err)
+		}
+		code := 0
+		if status == "FAIL" {
+			code = 1
+		}
+		return emit(map[string]string{"kind": "recheck", "model": fs.Arg(0), "status": status}, code)
 	case "remove":
 		if fs.NArg() < 2 || fs.NArg()-1 > acl.MaxRules {
 			return unknown(usage)
@@ -146,6 +162,16 @@ func run(ctx context.Context, args []string, out io.Writer) int {
 	}
 	files := acl.Files{Current: fs.Arg(0), Candidate: fs.Arg(1), Operator: fs.Arg(2)}
 	switch args[0] {
+	case "measure":
+		engine, err := acl.NewEngine(ctx, files, *budget)
+		if err != nil {
+			return unknown(err)
+		}
+		result, err := engine.Measure(ctx, *root)
+		if err != nil {
+			return unknown(err)
+		}
+		return emit(result, 0)
 	case "diff":
 		d, err := acl.Compare(ctx, files, *budget)
 		if err != nil {

@@ -113,6 +113,7 @@ func serveLiveACL(t *testing.T, run command, ns string) {
 		t.Fatal("unexpected transaction or drift")
 	}
 	install(tx, 1)
+	send(read())
 	install(old, 0)
 	send(read())
 }
@@ -256,6 +257,22 @@ func runWriter(t *testing.T, twins bool) {
 	if again, _, e := grant.Consume(ctx, fresh, after.Namespace, grant.Report()); e == nil || again != nil {
 		t.Fatal("grant reused")
 	}
+	fence, err := NewReadbackFence(after.Namespace, fresh.Generation, after.Listing, a.tx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	observe := func(reading liveReading, want string) {
+		t.Helper()
+		var restoredFence ReadbackFence
+		if err := json.Unmarshal(encodeTest(t, fence), &restoredFence); err != nil {
+			t.Fatal(err)
+		}
+		got, err := restoredFence.Observe(reading.Namespace, fresh.Generation, after.Listing, a.tx, reading.Listing)
+		if err != nil || got != want {
+			t.Fatal("readback", got, want, err)
+		}
+	}
+	observe(after, "previous")
 	if err := enc.Encode(a.tx); err != nil {
 		t.Fatal(err)
 	}
@@ -263,7 +280,17 @@ func runWriter(t *testing.T, twins bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	installed := listing()
+	observe(installed, "candidate")
+	third := bytes.Replace(installed.Listing, []byte("42002"), []byte("42003"), 1)
+	if _, err := decodeTable(third, true); err != nil || bytes.Equal(third, installed.Listing) {
+		t.Fatal("third policy fixture", err)
+	}
+	if side, err := fence.Observe(installed.Namespace, fresh.Generation, after.Listing, a.tx, third); err == nil || side != "" {
+		t.Fatal("unexpected third policy", side)
+	}
 	restored := listing()
+	observe(restored, "previous")
 	if restored.Namespace != before.Namespace || CheckReadback(old, restored.Listing) != nil {
 		t.Fatal("rollback")
 	}

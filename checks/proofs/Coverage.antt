@@ -173,7 +173,7 @@ report c p = audit p c.current c.candidate c.exceptions c.management c.forbidden
 abbrev pub clean : Audit → Bool
 clean a = a.valid && not a.unauthorized && not a.missing_management && not a.isolation_violation
 
-abbrev stable : Policies → Box → Bool
+abbrev pub stable : Policies → Box → Bool
 stable c b = uniform b c.current && uniform b c.candidate && uniform b c.exceptions
   && uniform b c.management && uniform b c.forbidden
 
@@ -248,7 +248,7 @@ sound c b (cut a n l r) ok =
   join c a n b (sound c (left a n b) l grind_qf) (sound c (right a n b) r grind_qf)
 
 
-abbrev root : ℕ → ℕ → Box
+abbrev pub root : ℕ → ℕ → Box
 root proto last_port = box proto (span 0 4294967295) (span 0 4294967295)
   (span 0 last_port) (span 0 last_port)
 

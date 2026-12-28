@@ -229,7 +229,7 @@ func componentsAt(ctx context.Context, root, base string) (object, error) {
 	for _, name := range append([]string{"Coverage"}, backendModules...) {
 		files = append(files, "checks/proofs/"+name+".antt")
 	}
-	for _, name := range []string{"backend", "counters", "batch", "render", "checker", "engine", "terms", "partition", "policy", "verify", "diff", "network", "profile", "models", "shadow"} {
+	for _, name := range []string{"backend", "counters", "batch", "render", "checker", "engine", "measure", "terms", "partition", "policy", "verify", "diff", "network", "profile", "models", "shadow"} {
 		files = append(files, "control/"+name+".go")
 	}
 	hashes := map[string]string{}
@@ -466,4 +466,64 @@ func checkLive(ctx context.Context, root string, live LiveFiles, budget int, nam
 		return nil, e
 	}
 	return &grant{root: root, batch: batch, report: report, ids: ids, counters: counters}, nil
+}
+
+// ReadbackFence identifies both sides of one attempted replacement. Store
+// it with the checkpoint under the external writer's authentication. Its
+// hashes detect changed bytes but do not authenticate the journal itself.
+type ReadbackFence struct {
+	Namespace         uint64 `json:"namespace"`
+	Generation        uint64 `json:"generation"`
+	PreviousSHA256    string `json:"previous_sha256"`
+	TransactionSHA256 string `json:"transaction_sha256"`
+}
+
+// NewReadbackFence takes the refreshed numeric listing and the exact batch
+// returned by Consume, under the same writer lock. No approval is created.
+func NewReadbackFence(namespace, generation uint64, previous, tx []byte) (ReadbackFence, error) {
+	if namespace == 0 || generation == 0 {
+		return ReadbackFence{}, errors.New("missing writer identity")
+	}
+	old, err := decodeTable(previous, true)
+	if err != nil {
+		return ReadbackFence{}, err
+	}
+	next, err := decodeTable(tx, false)
+	if err != nil {
+		return ReadbackFence{}, err
+	}
+	if slices.Equal(old, next) {
+		return ReadbackFence{}, errors.New("indistinguishable revisions")
+	}
+	return ReadbackFence{namespace, generation, digest(previous), digest(tx)}, nil
+}
+
+// Observe identifies the installed rules after an uncertain response, before
+// advancing the protected generation. It cannot tell whether an attempt ran
+// and never grants permission to retry. An error leaves the outcome unknown.
+func (f ReadbackFence) Observe(namespace, generation uint64, previous, tx, listing []byte) (string, error) {
+	if namespace == 0 || generation == 0 || namespace != f.Namespace || generation != f.Generation ||
+		len(previous) > 4<<20 || len(tx) > 4<<20 || digest(previous) != f.PreviousSHA256 || digest(tx) != f.TransactionSHA256 {
+		return "", errors.New("stale readback fence")
+	}
+	old, err := decodeTable(previous, true)
+	if err != nil {
+		return "", err
+	}
+	next, err := decodeTable(tx, false)
+	if err != nil {
+		return "", err
+	}
+	current, err := decodeTable(listing, true)
+	if err != nil {
+		return "", err
+	}
+	was, now := slices.Equal(current, old), slices.Equal(current, next)
+	if was == now {
+		return "", errors.New("ambiguous or unexpected installed policy")
+	}
+	if now {
+		return "candidate", nil
+	}
+	return "previous", nil
 }

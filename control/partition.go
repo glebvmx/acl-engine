@@ -18,6 +18,7 @@ type partition struct {
 	hits   map[string]Witness
 	leaves int
 	meter  *traversalMeter
+	totals *volumes
 }
 
 func (p *partition) remember(proto string, at point, w winners) error {
@@ -158,7 +159,9 @@ func (p *partition) visit(proto string, g policies, b box) (string, error) {
 		}
 		return tree, nil
 	}
-	if err := p.remember(proto, b.corner(), g.first()); err != nil || len(p.hits) > 0 {
+	if p.totals != nil {
+		p.totals.add(b, g.first())
+	} else if err := p.remember(proto, b.corner(), g.first()); err != nil || len(p.hits) > 0 {
 		return "", err
 	}
 	if err := p.spend(len(p.all) + p.all.size()); err != nil {
