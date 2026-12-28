@@ -139,18 +139,11 @@ func (w winners) replay(all policies, proto string, at point) error {
 // Compare enumerates exact disjoint IPv4 cells. On failure the zero Diff
 // carries no partial counts, decisions or witnesses.
 func Compare(ctx context.Context, files Files, budget int) (Diff, error) {
-	if err := validBudget(budget); err != nil {
-		return Diff{}, err
-	}
-	s, err := fingerprint(ctx, files)
+	engine, err := NewEngine(ctx, files, budget)
 	if err != nil {
 		return Diff{}, err
 	}
-	all, err := parsePolicies(s, false)
-	if err != nil {
-		return Diff{}, err
-	}
-	return compare(ctx, all, budget)
+	return engine.Compare(ctx)
 }
 func compare(ctx context.Context, all policies, budget int) (Diff, error) {
 	return compareTracked(ctx, all, budget, nil)

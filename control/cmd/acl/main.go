@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// Command acl checks policy files. It never applies a firewall change.
+// Command acl runs Rattle ACL Engine. It never applies a firewall change.
 package main
 
 import (
@@ -18,6 +18,23 @@ import (
 	acl "github.com/glebvmx/rattle-acl-engine/control"
 )
 
+const help = `Rattle ACL Engine
+Usage: acl COMMAND [options] FILES...
+
+  diff         CURRENT CANDIDATE OPERATOR    Diagnostic changes and witnesses
+  verify       CURRENT CANDIDATE OPERATOR    Check a policy change with AnTT
+  equivalent   CURRENT CANDIDATE             Compare allowed traffic
+  shadow       ACL INDEX                     Check whether a rule can win
+  remove       ACL INDEX...                  Check a proposed batch deletion
+  backend      -generation N CURRENT CANDIDATE OPERATOR RUNNING
+                                             Check an IPv4 input snapshot
+
+Other models: profile, replay, execution, tracking, translation, routing.
+Use -root DIR and -budget N after the command and before input paths.
+Use acl version for component versions. See docs/go.md for formats and exits.
+A diagnostic diff never authorizes a change. No command installs rules.
+`
+
 func run(ctx context.Context, args []string, out io.Writer) int {
 	emit := func(v any, code int) int {
 		if err := json.NewEncoder(out).Encode(v); err != nil {
@@ -32,7 +49,18 @@ func run(ctx context.Context, args []string, out io.Writer) int {
 		}
 		return emit(map[string]string{"status": "UNKNOWN", "reason": err.Error()}, 2)
 	}
-	usage := errors.New("usage: acl diff|verify|equivalent|remove|shadow|backend|profile|replay|tracking|routing|translation|execution [-root DIR] [-budget N] FILES...")
+	usage := errors.New("usage: acl help or acl diff|verify|equivalent|remove|shadow|backend|profile|replay|tracking|routing|translation|execution [-root DIR] [-budget N] FILES...")
+	if len(args) == 1 {
+		switch args[0] {
+		case "version", "--version":
+			return emit(map[string]string{"kind": "version", "name": "Rattle ACL Engine", "version": acl.Version, "core": "rattle_net_acl", "core_version": acl.CoreVersion}, 0)
+		case "help", "--help", "-h":
+			if _, err := io.WriteString(out, help); err != nil {
+				return 2
+			}
+			return 0
+		}
+	}
 	if len(args) == 0 {
 		return unknown(usage)
 	}

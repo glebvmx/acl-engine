@@ -1,8 +1,43 @@
-# Policy verification from Go
+# Rattle ACL Engine for Go
 
-The [control module](../control/go.mod) and its CLI use the Go standard library. The standalone [Rattle package](library.md) remains independent. It has no Go dependency.
+The [engine and CLI](../control/engine.go) use the Go standard library. The [Rattle core](library.md) can be installed independently and has no Go dependency.
+
+## One snapshot for two checks
+
+Import `github.com/glebvmx/rattle-acl-engine/control` from the [Go module](../control/go.mod). The following function takes paths supplied by the caller. Use the repository root as `root` and protect the operator file separately from the candidate.
+
+```go
+package example
+
+import (
+    "context"
+
+    "github.com/glebvmx/rattle-acl-engine/control"
+)
+
+func Check(ctx context.Context, root string, files control.Files) (control.Diff, control.Approval, error) {
+    engine, err := control.NewEngine(ctx, files, control.DefaultBudget)
+    if err != nil {
+        return control.Diff{}, control.Approval{}, err
+    }
+    diff, err := engine.Compare(ctx)
+    if err != nil {
+        return control.Diff{}, control.Approval{}, err
+    }
+    approval, err := engine.Verify(ctx, root)
+    return diff, approval, err
+}
+```
+
+Keep all three files stable while `NewEngine` reads them. It opens them sequentially and retains their bytes. The caller supplies a consistent revision. Construction can succeed with malformed policy data because parsing occurs during the checks. Each call gets the configured work budget. A zero-value engine rejects both operations.
+
+`Compare` runs without a toolchain. `Verify` checks a fresh certificate and input binding independently of the diagnostic result. It can run on its own. If the files change later, the engine continues to describe the original snapshot. Create a new engine for the new revision. Two separate CLI invocations each capture their own inputs.
+
+Stop on any error, even if a diagnostic is available. For a checked rejection, inspect `*control.Rejection` using `errors.As`. Under an exclusive writer lock, `approval.Transaction(files)` rechecks the three current digests before returning a batch. A stale snapshot cannot issue a batch against changed inputs. For a complete running table and single-use handoff use [live verification](backend.md). The engine never installs rules.
 
 ## Commands
+
+Run `acl help` for a command summary. `acl version` prints a JSON object with the engine and core versions. These informational requests exit zero and contain no approval. The command examples below use a local executable.
 
 Use Linux and Go 1.22 or later. Run the examples at the root of a trusted checkout. Build the command once and reuse that binary.
 

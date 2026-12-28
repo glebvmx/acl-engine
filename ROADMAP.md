@@ -2,15 +2,15 @@
 
 [Project](README.md) · [Verification guide](docs/verification.md) · [Contributing](CONTRIBUTING.md)
 
-The [library manifest](MODULE.bazel) sets the source version to **0.0.2**. The labels v0.1.0 through v1.0.0 below identify development milestones. Release numbering is independent of these milestones.
+[Engine 0.0.3](docs/release-v0.0.3.md) brings together the Go verifier, CLI and proof workspace. The [standalone core](MODULE.bazel) remains at **0.0.2**. Repository checklists and development milestones have their own numbering. Read the [engine release notes](docs/release-v0.0.3.md) for the scope of the source distribution.
 
-**Released** · [v0.0.2](https://github.com/glebvmx/rattle-acl-engine/releases/tag/v0.0.2) · [Release checklist and evidence](docs/roadmap-v0.0.2.md) · [v0.0.1 review](docs/review-v0.0.1.md)
+**Core releases** · [v0.0.2](https://github.com/glebvmx/rattle-acl-engine/releases/tag/v0.0.2) · [Release checklist and evidence](docs/roadmap-v0.0.2.md) · [v0.0.1 review](docs/review-v0.0.1.md)
 
 **Repository checks** · [v0.0.3 roadmap](docs/roadmap-v0.0.3.md) · [v0.0.3 verification review](docs/review-v0.0.3.md)
 
 **Gateway readiness** · [v0.0.4 roadmap](docs/roadmap-v0.0.4.md) · [Verification review](docs/review-v0.0.4.md) · [Operator guide](docs/gateway.md)
 
-The optional verifier now supports [live counter changes](docs/backend.md#optional-counter-comparison), [batch removal checks](docs/go.md#batch-removal), [repeated replay](docs/profile.md) and [peak storage measurements](docs/scaling.md#peak-partition-storage). The optional tools can change independently of the published library.
+The engine supports [live counter changes](docs/backend.md#optional-counter-comparison), [batch removal checks](docs/go.md#batch-removal), [repeated replay](docs/profile.md) and [peak storage measurements](docs/scaling.md#peak-partition-storage). The engine can change independently of the published library.
 
 Version 0.0.2 adds bounded IPv4 entry points for direct AnTT consumers and tests the installed library. The [earlier integration criteria](docs/roadmap-v0.0.2.md#separate-repository-work) cover the optional verifier and adapters.
 

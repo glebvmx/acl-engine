@@ -1,4 +1,6 @@
-# Using rattle_net_acl
+# Using the rattle_net_acl core
+
+This guide covers the standalone classification library. For the complete Rattle ACL Engine checkout, see the [Go API and CLI](go.md).
 
 The public target is `@rattle_net_acl//:rattle_net_acl`. It contains the [Rattle implementation](../src/lib.rt), [AnTT specification](../specs/Lib.antt) and [proofs](../proofs/Lib.antt). Its only Bazel module dependency is Rattle. The library takes packet fields and borrowed slices of rules. It does not open files, parse firewall commands, configure networking or call a service.
 

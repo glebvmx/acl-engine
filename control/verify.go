@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// Package control consumes a local Rattle ACL Engine verification result.
-// It never changes the host firewall.
 package control
 
 import (
@@ -135,13 +133,14 @@ func Verify(ctx context.Context, root string, files Files) (Approval, error) {
 // VerifyWithBudget snapshots all three documents exactly once, checks an
 // AnTT certificate and its binding, then compares two nftables projections.
 func VerifyWithBudget(ctx context.Context, root string, files Files, budget int) (Approval, error) {
-	if err := validBudget(budget); err != nil {
-		return Approval{}, err
-	}
-	before, err := fingerprint(ctx, files)
+	engine, err := NewEngine(ctx, files, budget)
 	if err != nil {
 		return Approval{}, err
 	}
+	return engine.Verify(ctx, root)
+}
+
+func verifySnapshot(ctx context.Context, root string, before snapshot, budget int) (Approval, error) {
 	all, hits, ids, err := certify(ctx, root, before, budget, false)
 	if err != nil {
 		return Approval{}, inconclusive(ctx, err)

@@ -1,6 +1,6 @@
 # Security reports
 
-The latest standalone package is [v0.0.2](https://github.com/glebvmx/rattle-acl-engine/releases/tag/v0.0.2). Include the exact tag or commit you tested and identify the library, checker or adapter involved. The [assurance boundary](docs/verification.md#assurance-boundary) describes which components are trusted.
+For Rattle ACL Engine, include the output of `acl version` when available. The latest standalone core is [v0.0.2](https://github.com/glebvmx/rattle-acl-engine/releases/tag/v0.0.2). Include the exact tag or commit you tested and identify the library, checker or adapter involved. The [assurance boundary](docs/verification.md#assurance-boundary) describes which components are trusted.
 
 ## Contact the maintainer
 

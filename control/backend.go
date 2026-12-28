@@ -229,7 +229,7 @@ func componentsAt(ctx context.Context, root, base string) (object, error) {
 	for _, name := range append([]string{"Coverage"}, backendModules...) {
 		files = append(files, "checks/proofs/"+name+".antt")
 	}
-	for _, name := range []string{"backend", "counters", "batch", "render", "checker", "terms", "partition", "policy", "verify", "diff", "network", "profile", "models", "shadow"} {
+	for _, name := range []string{"backend", "counters", "batch", "render", "checker", "engine", "terms", "partition", "policy", "verify", "diff", "network", "profile", "models", "shadow"} {
 		files = append(files, "control/"+name+".go")
 	}
 	hashes := map[string]string{}

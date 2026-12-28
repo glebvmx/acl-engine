@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"os"
 	"testing"
 )
 
@@ -43,6 +44,34 @@ func TestDiagnosticCLI(t *testing.T) {
 			}
 		} else if result["kind"] != "diagnostic" || result["status"] != nil {
 			t.Fatal(result)
+		}
+	}
+}
+
+func TestEngineCLI(t *testing.T) {
+	ctx := context.Background()
+	for _, flag := range []string{"version", "--version"} {
+		var out bytes.Buffer
+		var meta map[string]string
+		if run(ctx, []string{flag}, &out) != 0 || json.Unmarshal(out.Bytes(), &meta) != nil || meta["name"] != "Rattle ACL Engine" || meta["version"] != "0.0.3" || meta["kind"] != "version" || len(meta) != 5 {
+			t.Fatal(flag, out.String())
+		}
+		manifest, err := os.ReadFile("../../../MODULE.bazel")
+		if err != nil || meta["core"] != "rattle_net_acl" || meta["core_version"] == "" || !bytes.Contains(manifest, []byte(`module(name = "`+meta["core"]+`", version = "`+meta["core_version"]+`")`)) {
+			t.Fatal("core version mismatch", meta, err)
+		}
+	}
+	for _, flag := range []string{"help", "-h", "--help"} {
+		var out bytes.Buffer
+		if run(ctx, []string{flag}, &out) != 0 || !bytes.Contains(out.Bytes(), []byte("Rattle ACL Engine")) || !bytes.Contains(out.Bytes(), []byte("verify")) {
+			t.Fatal(flag, out.String())
+		}
+	}
+	for _, args := range [][]string{{"version", "file"}, {"help", "verify"}, {"verify", "--help"}, {"diff", "--version"}} {
+		var out bytes.Buffer
+		var report map[string]any
+		if run(ctx, args, &out) != 2 || json.Unmarshal(out.Bytes(), &report) != nil || report["status"] != "UNKNOWN" {
+			t.Fatal(args, out.String())
 		}
 	}
 }

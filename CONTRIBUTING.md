@@ -1,4 +1,4 @@
-# Contributing
+# Contributing to Rattle ACL Engine
 
 [Project](README.md) · [Roadmap](ROADMAP.md) · [Verification guide](docs/verification.md)
 
@@ -29,4 +29,4 @@ For changes to first-match behavior, check the winning rule index as well as the
 
 Record the tested revision, exact command, exit code and input fixture. Separate machine-checked statements, executable tests and environment assumptions. For a change to a proof boundary, include the relevant hypothesis and the example that fails without it. Link the corresponding [audit item](docs/review-v0.0.2.md) and update the guide if observable behavior changes.
 
-Exercise public API changes from the [independent consumer](wire/src/main.rt). Keep optional tools outside the Bazel library target. Preserve existing tagged archives and pins. When documenting a package, distinguish the library source commit, the release tag and subsequent repository-only changes.
+Exercise public API changes from the [independent consumer](wire/src/main.rt). Keep the Go engine outside the Bazel library target. Preserve existing tagged archives and pins. Document the engine version, core version and source revision separately. Changes to the engine do not require repackaging an unchanged core.

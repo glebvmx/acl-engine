@@ -1,53 +1,30 @@
 # Rattle ACL Engine
 
-**`rattle_net_acl` is a standalone Rattle library for IPv4 packet classification and ACL verification.** It exports a public Bazel target, carries its AnTT specifications and proofs, and depends only on [Rattle](https://github.com/anthropics/rattle). Packet lookup uses caller-owned data and performs no allocations or system calls.
+**Check a firewall change before applying it.** Rattle ACL Engine compares ordered IPv4 policies, finds newly permitted traffic and checks the candidate against constraints controlled by the operator. The Go API and CLI use Rattle and AnTT for checked decisions and counterexamples.
 
-[Try the example](#try-the-example) · [Verification guide](docs/verification.md) · [Linux checks](docs/linux.md) · [Go adapter](docs/linux.md#go-control-plane) · [Roadmap](ROADMAP.md) · [Contributing](CONTRIBUTING.md) · [Apache 2.0](LICENSE)
+[Try the CLI](#try-the-example) · [Go API](docs/go.md#one-snapshot-for-two-checks) · [Rattle core](#use-the-library) · [Proofs](docs/verification.md) · [Linux integration](docs/linux.md) · [Release notes](docs/release-v0.0.3.md) · [Roadmap](ROADMAP.md)
 
 ![HTTPS policy change with 256 proposed destinations. Only 192.0.2.10 is authorized. The other 255 addresses violate the policy.](docs/https.svg)
 
-An operator authorizes HTTPS from `198.51.100.0/24` to **one server**. A proposed rule opens the entire destination subnet. A test against the intended server succeeds for both configurations. A counterexample exposes the difference.
+An operator authorizes HTTPS from `198.51.100.0/24` to **one server**. The candidate opens the entire destination subnet. A connection test to the intended server succeeds in both cases. The engine finds a packet that exposes the difference.
 
-## Use the library
-
-Download [`rattle_net_acl 0.0.2`](dist/rattle_net_acl-0.0.2.tar.gz) · [SHA-256](dist/rattle_net_acl-0.0.2.tar.gz.sha256) · [Bazel installation](docs/library.md#install-version-002) · [Release notes](docs/release-v0.0.2.md)
-
-[v0.0.2 audit and Go migration](docs/review-v0.0.2.md) · [v0.0.2 checklist](docs/roadmap-v0.0.2.md) · [v0.0.3 verification review](docs/review-v0.0.3.md) · [v0.0.3 verification roadmap](docs/roadmap-v0.0.3.md) · [Previous installation](docs/library.md#install-version-001) · [Security reports](SECURITY.md)
-
-[Gateway readiness](docs/gateway.md) · [v0.0.4 review](docs/review-v0.0.4.md) · [v0.0.4 checklist](docs/roadmap-v0.0.4.md)
-
-The archive contains the standalone Rattle library. For the optional verifier, use a checkout of the [Go implementation](docs/go.md) with its matching guides. The release tag predates the migration. See the [verification matrix](docs/review-v0.0.2.md#historical-checks) for the scope of each proof and Linux test.
-
-The smallest lookup uses an empty policy. This normalized UDP packet receives a valid implicit deny with no winning rule.
-
-```rust
-use rattle_net_acl::{classify, Packet, UDP};
-
-fn main() -> u8
-    ensures { result ≡ 0 }
-{
-    let p = Packet { src: 0xc6336401, dst: 0xc000020a, protocol: UDP, sport: 1234, dport: 53 };
-    let d = classify(&p, &[]);
-    if d.valid && !d.permit && d.index.is_none() { 0 } else { 1 }
-}
-```
-
-Use the [consumer build instructions](docs/library.md#build-the-consumer) with this source for exit 0 or with the [full example](wire/src/main.rt) for exit 70. Both use only Rattle and the public library target.
-
-| Question | Entry point | Scope |
+| Task | Entry point | Result |
 | --- | --- | --- |
-| What happens to one packet? | [`classify`, `prepare`, `audit_packet`](docs/library.md#api) | The library returns a decision or per-packet evidence. Discard invalid results. |
-| Which flows changed? | [`acl diff`](docs/go.md#commands) | Diagnostic counts and witnesses. The diagnostic has no approval status. |
-| Are all modeled packets covered? | [`acl verify`](docs/go.md#commands) | A checked proof for specific inputs, a checked counterexample or UNKNOWN. |
-| Can a caller obtain a batch for a live table? | [IPv4 input backend](docs/backend.md) | A single-use approval requires a matching complete snapshot and generation. The caller owns application and recovery. |
+| See which flows change | [`acl diff`](docs/go.md#commands) | Diagnostic counts and witnesses |
+| Check the whole modeled policy | [`acl verify`](#check-the-proof) | PASS, FAIL with a witness, or UNKNOWN |
+| Compare and prove the same snapshot from Go | [`control.NewEngine`](control/engine.go) | Independent checks over one capture |
+| Check a complete live table | [`acl backend`](docs/backend.md) | Evidence for the limited IPv4 input profile |
+| Classify a single packet | [`rattle_net_acl`](docs/library.md#api) | Action, validity and first matching index |
 
 ## Try the example
 
-Use Go 1.22 or newer on Linux from a repository checkout. The [Go command](docs/go.md) and adapter use the standard library. The diagnostic command needs only the compiled Go executable.
+Use Go 1.22 or newer on Linux from a repository checkout. The [Go command](docs/go.md) and engine use the standard library. The diagnostic command needs only the compiled Go executable.
 
 ```sh
 mkdir -p .work
 (cd control && go build -trimpath -o ../.work/acl ./cmd/acl)
+.work/acl version
+.work/acl help
 .work/acl diff examples/current.json examples/candidate.json examples/operator.json
 ```
 
@@ -107,7 +84,7 @@ The [classifier](src/lib.rt) validates the full rule list and returns the decisi
 
 The [versioned nftables backend](docs/backend.md) verifies an entire running snapshot and issues a single-use local approval for the supported IPv4 input profile. The backend, Linux fixtures and Go adapter are separate from the library target.
 
-The [Go adapter](control/verify.go) generates its own certificate and binding, then invokes the pinned AnTT checker. Its [tests](docs/go.md#verification) exercise the entire path through kernel readback and rollback. It checks proof files at verification time and rechecks the three input files and batch digest at handoff. An unchanged input can return the same batch more than once. This path has no live ruleset or generation check. See the [Linux and rollback guide](docs/linux.md) for the caller's responsibilities.
+The [Go engine](control/verify.go) generates its own certificate and binding, then invokes the pinned AnTT checker. Its [tests](docs/go.md#verification) exercise the entire path through kernel readback and rollback. It checks proof files at verification time and rechecks the three input files and batch digest at handoff. An unchanged input can return the same batch more than once. This path has no live ruleset or generation check. See the [Linux and rollback guide](docs/linux.md) for the caller's responsibilities.
 
 ## Scope and limits
 
@@ -126,3 +103,29 @@ These tools have separate formats and limits. The following limits apply to the 
 - **Trust boundary** — raw JSON parsing and field projection remain trusted. The Go bulk diff, volume counts and list of shadowed rules remain diagnostic. The [nftables subset](docs/linux.md) has independent translation checks and isolated UDP, TCP and ICMP tests. The kernel and translation layer remain outside the formal proof.
 
 See the [verification guide](docs/verification.md) for the packet model, API, input format, proof construction and local tests.
+
+## Use the library
+
+The standalone **`rattle_net_acl` 0.0.2** core exports a public Bazel target with AnTT specifications and proofs. It depends only on [Rattle](https://github.com/anthropics/rattle). Keep the existing library pin when upgrading the engine. The eight-file library archive excludes the Go verifier and CLI.
+
+[Download the core](dist/rattle_net_acl-0.0.2.tar.gz) · [SHA-256](dist/rattle_net_acl-0.0.2.tar.gz.sha256) · [Bazel installation](docs/library.md#install-version-002) · [Core release notes](docs/release-v0.0.2.md)
+
+The smallest lookup uses an empty policy. This normalized UDP packet receives a valid implicit deny with no winning rule.
+
+```rust
+use rattle_net_acl::{classify, Packet, UDP};
+
+fn main() -> u8
+    ensures { result ≡ 0 }
+{
+    let p = Packet { src: 0xc6336401, dst: 0xc000020a, protocol: UDP, sport: 1234, dport: 53 };
+    let d = classify(&p, &[]);
+    if d.valid && !d.permit && d.index.is_none() { 0 } else { 1 }
+}
+```
+
+Use the [consumer build instructions](docs/library.md#build-the-consumer) with this source for exit 0 or with the [full example](wire/src/main.rt) for exit 70. Both use only Rattle and the public library target.
+
+## Evidence and project information
+
+[Verification matrix](docs/review-v0.0.2.md#historical-checks) · [Counter and replay review](docs/review-v0.0.3.md) · [Gateway review](docs/review-v0.0.4.md) · [Operator guide](docs/gateway.md) · [Contributing](CONTRIBUTING.md) · [Security reports](SECURITY.md) · [Apache 2.0](LICENSE)
