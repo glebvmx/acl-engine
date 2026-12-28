@@ -1,0 +1,10 @@
+{
+  "exhaustive": true,
+  "addresses": {"lan0":"192.0.2.1","wan0":"198.51.100.1"},
+  "flows": [
+    {"iif":"lan0","oif":"wan0","kind":"dnat","src":"192.0.2.2","sport":42000,"dst":"192.0.2.1","dport":42001,"protocol":"udp","targets":[{"address":"198.51.100.2","port":42000},{"address":"198.51.100.2","port":42001}]},
+    {"iif":"lan0","oif":"wan0","kind":"snat","src":"192.0.2.2","sport":42001,"dst":"198.51.100.2","dport":42000,"protocol":"udp","targets":[{"address":"198.51.100.1","port":42000}]},
+    {"iif":"lan0","oif":"wan0","kind":"masquerade","src":"192.0.2.2","sport":42000,"dst":"198.51.100.2","dport":42001,"protocol":"udp","targets":[{"address":"198.51.100.1","port":42000}]},
+    {"iif":"lan0","oif":null,"kind":"redirect","src":"192.0.2.2","sport":42001,"dst":"192.0.2.1","dport":42001,"protocol":"udp","targets":[{"address":"192.0.2.1","port":42000}]}
+  ]
+}

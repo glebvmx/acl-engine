@@ -19,7 +19,7 @@ Versions are development targets. The first 16 checks cover the [stateless IPv4 
 | v0.8.0 | Extended packet model | Checked within limits | [Dual-stack proofs, replay and interface tests](docs/profile.md) cover stateless decisions. Live integration remains outside this profile. |
 | v0.9.0 | nftables execution model | Checked within limits | [Hook semantics, checked traces and router tests](docs/execution.md) cover finite filter programs. |
 | v0.10.0 | Stateful verification | Checked within limits | [Observation coverage and session continuity](docs/tracking.md) include changes with live UDP entries in isolation. |
-| v0.11.0 | NAT verification | Planned | Address and port transformations, including reverse traffic. |
+| v0.11.0 | NAT verification | Checked within limits | [Fixed IPv4 bindings, reverse proofs and namespace tests](docs/translation.md) cover explicit allocation sets. |
 | v0.12.0 | Routing-aware verification | Planned | Route selection, egress constraints and route changes. |
 | v1.0.0 | Verified nftables backend | Planned | Certified lowering and independent readback for a declared profile. |
 
@@ -91,9 +91,9 @@ For each extension, publish the model, AnTT claims and limits, a working verifie
 
 ### v0.11.0 · NAT verification
 
-- [ ] Model DNAT, SNAT, masquerade and redirect with original and translated tuples, first-packet binding, DNAT status and reverse mapping.
-- [ ] Prove invariants across supported rewrites and all allowed allocation choices. Treat missing mappings and unsupported rewrite combinations as UNKNOWN.
-- [ ] Check port redirection, source translation, reverse traffic and isolation after translation against namespace fixtures.
+- [x] Model DNAT, SNAT, masquerade and redirect with original and translated tuples, first-packet binding, DNAT status and reverse mapping.
+- [x] Prove invariants across supported rewrites and all allowed allocation choices. Treat missing mappings and unsupported rewrite combinations as UNKNOWN.
+- [x] Check port redirection, source translation, reverse traffic and isolation after translation against namespace fixtures.
 
 ### v0.12.0 · Routing-aware verification
 

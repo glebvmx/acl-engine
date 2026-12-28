@@ -100,6 +100,7 @@ python3 -BEs scripts/test_certificates.py -v
 python3 -BEs scripts/test_profile.py -v
 python3 -BEs scripts/test_execution.py -v
 python3 -BEs scripts/test_tracking.py -v
+python3 -BEs scripts/test_translation.py -v
 python3 -BEs scripts/test_nft.py -v
 
 if [[ ${1:-} == --netns ]]; then
@@ -108,6 +109,9 @@ if [[ ${1:-} == --netns ]]; then
     unshare --user --map-root-user --net -- python3 -BEs scripts/profile_netns.py "$(readlink /proc/self/ns/net)"
     timeout -k 5s 45s unshare --user --map-root-user --net -- python3 -BEs scripts/execution_netns.py "$(readlink /proc/self/ns/net)"
     timeout -k 5s 45s unshare --user --map-root-user --net -- python3 -BEs scripts/tracking_netns.py "$(readlink /proc/self/ns/net)"
+    for port in 42000 42001; do
+        timeout -k 5s 45s unshare --user --map-root-user --net -- python3 -BEs scripts/translation_netns.py "$(readlink /proc/self/ns/net)" "$port"
+    done
     flock -u 9
     (
         cd control

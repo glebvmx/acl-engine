@@ -1,0 +1,92 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Finite first-packet choices. The bound endpoint cannot be selected again
+-- by later packets of the same flow.
+from Prim.Native.Nat use ℕ
+from std.Bool use Bool, cond, true, false, true≢false, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Path use refl, sym, ◌≡◌, ◌∙◌
+from Rattle.rattle_net_acl.specs use Packet
+from Rattle.check_acl.crate.proofs.Profile use Policy, audit
+from Rattle.check_acl.crate.proofs.Interfaces use Context, pair
+from Rattle.check_acl.crate.proofs.Coverage use clean
+
+pub data Kind : Type 0 where
+  dnat : Kind
+  snat : Kind
+  redirect : Kind
+  masquerade : Kind
+
+pub record Choice : Type 0 where
+  pub kind : Kind
+  pub original : Packet
+  pub path : Context
+  pub address : ℕ
+  pub port : ℕ
+
+abbrev pub is_dnat : Kind → Bool
+is_dnat dnat = true
+is_dnat redirect = true
+is_dnat snat = false
+is_dnat masquerade = false
+
+abbrev pub reverse : Packet → Packet
+reverse p = record { src = p.dst; dst = p.src; protocol = p.protocol; sport = p.dport; dport = p.sport }
+
+abbrev replace : Bool → Packet → ℕ → ℕ → Packet
+replace true p a n = record { src = p.src; dst = a; protocol = p.protocol; sport = p.sport; dport = n }
+replace false p a n = record { src = a; dst = p.dst; protocol = p.protocol; sport = n; dport = p.dport }
+
+abbrev pub translated : Choice → Packet
+translated c = replace (is_dnat c.kind) c.original c.address c.port
+
+abbrev restore : Bool → Packet → Packet → Packet
+restore true p r = replace false r p.dst p.dport
+restore false p r = replace true r p.src p.sport
+
+abbrev pub reply : Choice → Packet
+reply c = restore (is_dnat c.kind) c.original (reverse (translated c))
+
+undo : (d : Bool) (p : Packet) (a n : ℕ) →
+    restore d p (reverse (replace d p a n)) ≡ reverse p
+undo true p a n = refl
+undo false p a n = refl
+
+pub inverse : (c : Choice) → reply c ≡ reverse c.original
+inverse c = undo (is_dnat c.kind) c.original c.address c.port
+
+-- A new choice is used only when no binding exists. A replacement policy
+-- can still see packets using any previously confirmed binding.
+pub data Binding : Type 0 where
+  vacant : Binding
+  bound : Choice → Binding
+
+abbrev pub bind : Binding → Choice → Choice
+bind vacant c = c
+bind (bound c) _ = c
+
+pub sticky : (first later : Choice) →
+    bind (bound (bind vacant first)) later ≡ first
+sticky first later = refl
+
+abbrev pub safe : Policy → Choice → Bool
+safe s c = clean (audit s c.path 4 (translated c)) &&
+    clean (audit s (pair c.path.outgoing c.path.incoming) 4 (reply c))
+
+abbrev pub check : Policy → List Choice → Bool
+check s [] = true
+check s (c ∷ cs) = safe s c && check s cs
+
+abbrev pub All : Policy → List Choice → Type 0
+All s [] = true ≡ true
+All s (c ∷ cs) = (safe s c ≡ true) × All s cs
+
+pub cover : (s : Policy) (cs : List Choice) → check s cs ≡ true → All s cs
+cover s [] h = refl
+cover s (c ∷ cs) h = (grind_qf, cover s cs grind_qf)
+
+complete : (s : Policy) (cs : List Choice) → All s cs → check s cs ≡ true
+complete s [] h = refl
+complete s (c ∷ cs) h = grind_qf (h.0, complete s cs h.1)
+
+pub reject : (s : Policy) (cs : List Choice) → check s cs ≡ false → All s cs → ⊥
+reject s cs bad ok = true≢false (sym (complete s cs ok) ∙ bad)

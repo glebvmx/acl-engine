@@ -109,9 +109,21 @@ def service_cases():
 def check_fresh(parent):
     if os.readlink("/proc/self/ns/net") == parent:
         raise RuntimeError("Run via verify.sh in a fresh network namespace")
-    interfaces = [x["ifname"] for x in json.loads(run("ip", "-j", "link", "show"))]
-    if interfaces != ["lo"]:
-        raise RuntimeError(f"Unexpected interfaces {interfaces}")
+    check_links(json.loads(run("ip", "-j", "addr", "show")),
+                json.loads(run("ip", "-j", "route", "list", "table", "all")),
+                json.loads(run("ip", "-6", "-j", "route", "list", "table", "all")))
+
+
+def check_links(links, ipv4, ipv6):
+    # Once IPIP is available, Linux creates a dormant fallback device in
+    # every new netns. Require pristine kernel defaults for both devices.
+    expected = {"lo": ("loopback", "00:00:00:00:00:00"), "tunl0": ("ipip", "0.0.0.0")}
+    if ipv4 or ipv6 or [x["ifname"] for x in links] not in (["lo"], ["lo", "tunl0"]):
+        raise RuntimeError("unexpected interfaces or routes")
+    for x in links:
+        if ((x["link_type"], x["address"]) != expected[x["ifname"]] or x["addr_info"]
+                or x["operstate"] != "DOWN" or "UP" in x["flags"]):
+            raise RuntimeError("expected an unconfigured network namespace")
 
 
 def check():

@@ -1,0 +1,4 @@
+[
+  {"action":"deny","src":"192.0.2.2/32","dst":"198.51.100.2/32","protocol":"udp","sport":[0,65535],"dport":[42001,42001]},
+  {"action":"permit","src":"0.0.0.0/0","dst":"0.0.0.0/0","protocol":"udp","sport":[0,65535],"dport":[0,65535]}
+]
