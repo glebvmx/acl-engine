@@ -2,7 +2,9 @@
 
 [Review of v0.0.1](review-v0.0.1.md) · [Milestone history](../ROADMAP.md) · [Public API](library.md#api)
 
-**Release candidate.** The published version remains [v0.0.1](https://github.com/glebvmx/rattle-acl-engine/releases/tag/v0.0.1). The goal is a standalone IPv4 library whose proof domain and complete decision results can be checked by an external consumer. Keep the Rattle API, Bazel target and sole module dependency stable. No operating system, control service or agent is required to use the package.
+**Published** · [v0.0.2](https://github.com/glebvmx/rattle-acl-engine/releases/tag/v0.0.2) · [External import and release verification](#release-evidence)
+
+The goal is a standalone IPv4 library whose proof domain and complete decision results can be checked by an external consumer. Keep the Rattle API, Bazel target and sole module dependency stable. No operating system, control service or agent is required to use the package.
 
 ## Release checklist
 
@@ -29,13 +31,14 @@ Addresses [R2](review-v0.0.1.md#r2-the-external-consumer-loses-part-of-the-decis
 
 - [x] **C1** Confirm the version is unused, set the manifest and record the candidate source commit and changed library inputs before packaging. Compare the archive member list and file contents to that commit. Include only module metadata, license, implementation, specifications and proofs. Reject missing, extra or changed files. Record the archive SHA-256 once and reuse those bytes.
 - [x] **C2** Update the install snippet, checksums and release notes against the pin. Run [`scripts/verify.sh --netns`](../scripts/verify.sh) on the release tree with the pinned toolchain. Require the negative proofs, both consumers, tested proof and input digests, checked 128/131-rule PASS and FAIL, budget UNKNOWN, Go tests, isolated readback and rollback. Preserve the full run evidence against the tested tree. Reject a tampered archive before compilation.
-- [ ] **C3** Verify the published tag, downloaded bytes and clean external import against that pin. Preserve the installation path for v0.0.1.
+- [x] **C3** Verify the published tag, downloaded bytes and clean external import against that pin. Preserve the installation path for v0.0.1.
 
 ## Release evidence
 
 - A1–A3 · [Bounded model](../specs/Lib.antt), [typed contracts](../src/lib.rt), [input regressions](../checks/proofs/Domain.antt) and [negative proof](../scripts/verify.sh).
 - B1–B4 · [External client](../wire/src/main.rt) and [consumer builds](../scripts/check_library.sh) for the checkout and both pinned archives.
 - C1–C2 · [Source commit](https://github.com/glebvmx/rattle-acl-engine/commit/3e5ce44cfa3b76551d0a9ccc4a892a7411c74c9d), [package verification](../scripts/check_archive.py), [checksum and reproduction steps](release-v0.0.2.md).
+- C3 · [Released tree](https://github.com/glebvmx/rattle-acl-engine/tree/8571cbb0d3f9254f6b9aed574e92b6fe5546c5b0) and [tagged archive](https://github.com/glebvmx/rattle-acl-engine/blob/v0.0.2/dist/rattle_net_acl-0.0.2.tar.gz). The downloaded archive matched the pin. A fresh external Bazel module checked its bounded AnTT goals and executable verdict and returned 70. The [0.0.1 install instructions](library.md#install-version-001) remain available.
 
 ## Separate repository work
 

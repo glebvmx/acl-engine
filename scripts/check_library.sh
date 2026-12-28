@@ -7,7 +7,15 @@ set -euo pipefail
 tmp=$(mktemp -d "$PWD/.work/library-XXXXXXXX")
 cache="$PWD/.work/library-output"
 test ! -L "$cache"
-trap 'rm -rf -- "$tmp"' EXIT
+cleanup() {
+    # A fresh Bazel output base contains read-only tree artifacts. Restore
+    # directory write access only inside this run, without following symlinks.
+    if [[ -d "$tmp/output" ]]; then
+        find "$tmp/output" -type d ! -perm -u+w -exec chmod u+w -- {} +
+    fi
+    rm -rf -- "$tmp"
+}
+trap cleanup EXIT
 mkdir -p "$tmp/client/src"
 dist="$PWD/dist"
 cp wire/src/main.rt "$tmp/client/src/main.rt"

@@ -23,3 +23,18 @@ From a checkout containing the source commit, verify the original bytes and comp
 python3 -IB scripts/check_archive.py dist/rattle_net_acl-0.0.2.tar.gz 3e5ce44cfa3b76551d0a9ccc4a892a7411c74c9d
 scripts/verify.sh --netns
 ```
+
+## Post-release check
+
+The [release commit](https://github.com/glebvmx/rattle-acl-engine/commit/8571cbb0d3f9254f6b9aed574e92b6fe5546c5b0) passed the full suite, including 67 Python tests, eight Go tests, proof checks, both pinned archives and isolated rollback. A fresh external client imported the tagged download, passed the bounded proofs and returned 70.
+
+For a separate download check, place the archive and checksum in one directory and run the following from the current checkout. This uses a fresh Bazel output directory. The helper on the original release tag can report an error removing read-only Bazel directories after a successful build. The updated helper restores write access to its temporary directories before cleanup. The library archive is unchanged.
+
+```sh
+(
+  set -euo pipefail
+  mkdir -p .work
+  source scripts/toolchain.sh
+  bash scripts/check_library.sh "$DOWNLOAD_DIR"
+)
+```

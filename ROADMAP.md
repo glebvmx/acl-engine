@@ -4,9 +4,9 @@
 
 The [library manifest](MODULE.bazel) sets the source version to **0.0.2**. The labels v0.1.0 through v1.0.0 below identify development milestones. Release numbering is independent of these milestones.
 
-**Next patch** · [v0.0.2 release checklist](docs/roadmap-v0.0.2.md) · [v0.0.1 review against the original plan](docs/review-v0.0.1.md)
+**Released** · [v0.0.2](https://github.com/glebvmx/rattle-acl-engine/releases/tag/v0.0.2) · [Release checklist and evidence](docs/roadmap-v0.0.2.md) · [v0.0.1 review](docs/review-v0.0.1.md)
 
-The next patch focuses on the public AnTT domain and tests of the installed library. The checklist separates these release criteria from follow-up work on the optional verifier and adapters.
+Version 0.0.2 adds bounded IPv4 entry points for direct AnTT consumers and tests the installed library. [Follow-up work](docs/roadmap-v0.0.2.md#separate-repository-work) covers the optional verifier and adapters.
 
 The first 16 checks cover the [stateless IPv4 model](docs/verification.md#assurance-boundary). A check mark requires evidence in this repository. Linux tests run in disposable namespaces.
 
