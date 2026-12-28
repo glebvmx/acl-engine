@@ -17,6 +17,44 @@ All ten [release criteria](roadmap-v0.0.2.md) have evidence. Three rely on check
 
 **VERIFIED** means an AnTT contract or theorem was checked for the stated model. **TESTED** identifies a concrete observation. **PARTIAL** and **MISSING** identify work outside those claims. A file link describes the evidence and its limits.
 
+## Follow-up review
+
+The [reviewed checkout](https://github.com/glebvmx/rattle-acl-engine/commit/6c4968c7b8a4966c997aa2d66ba3adaa43d016a3) covers the original stateless IPv4 design and the isolated control-plane contract. Two cases deserve priority in the [v0.0.3 plan](roadmap-v0.0.3.md). Ordinary traffic can invalidate a live approval. Separately, combining individually safe edits can open a flow. The current verifier refused the changed snapshot and detected the added access in the final ACL.
+
+### Original design
+
+| Original goal | Evidence and limit |
+| --- | --- |
+| IPv4 CIDR /0–32, TCP, UDP, ICMP, closed port ranges | [Typed contracts](../src/lib.rt) and the [bounded domain](../specs/Lib.antt) cover normalized inputs. Raw parsing, reassembly and input authenticity remain external. |
+| Deterministic first match, implicit deny, safe finite traversal | [Invariants](../proofs/Invariants.antt) relate the remaining slice and absolute position to the ordered specification. The [allocation inspection](#lookup-evidence) applies to the measured binaries. |
+| Packet sets, semantic differences and witnesses | [Set laws](../checks/proofs/PacketSets.antt) support checked access equality. [Go enumeration](../control/enumeration_test.go) tests diagnostic counts. Counts alone cannot approve a change. |
+| Restrict changes proposed by an untrusted caller | For current and candidate permit sets A and B, [the checked guarantees](../checks/proofs/PacketSets.antt) require B ∖ A ⊆ E, M ⊆ B and B ∩ F = ∅. The operator defines allowed expansion E, required access M and forbidden traffic F. Empty E prevents all expansion. Only a complete checked result can support approval. |
+| Optimized lookup | [Indexed equivalence](../proofs/Indexed.antt) preserves validity, action and absolute index. [Measurements](verification.md#lookup-measurements) cover fixed inputs. The prepared scan wins on an early deny outside the bucket. |
+| Atomic application and recovery | [Backend composition](../checks/proofs/Backend.antt) concerns a modeled input chain. [One isolated writer](../control/live_test.go) checked real replacement, delivery, readback and rollback. Authentication, production fencing and deployment belong to consumers. |
+
+The [extended models](go.md#extended-models) cover additional research questions separately. Their results do not extend installation authority to IPv6, NAT, connection tracking, routing or arbitrary nftables programs.
+
+### Reproduced cases
+
+**A · A packet can invalidate an approval.** A temporary Go test overlay of [TestSingleWriter](../control/live_test.go) sent one more UDP datagram from `127.0.0.2:44000` to `127.0.0.1:42001` after approval and before refresh. The old empty ACL dropped it. Only the terminal counter's packet and byte totals changed. `CheckReadback` still matched the old policy. `Consume` returned `stale approval` with no transaction, then `no unspent approval` on retry. This is a fail-closed availability issue. The [decoder](../control/backend.go) discards handles and metadata when projecting a listing to rules. Reusing that projection alone for pre-commit equality would lose structural checks. The overlay was an experiment. The permanent fixture still tests an unchanged snapshot.
+
+**B · Individual deletion results do not compose.** Let P be the one rule in [approved.json](../examples/approved.json) and D the same rule with action `deny`. The following comparisons used the checked `equivalent` command on the original and final arrays. The diagnostic `shadow` result alone cannot establish batch safety.
+
+| Original | Remove original positions | Result | Checked observation |
+| --- | --- | --- | --- |
+| D, D, P | 0 or 1 | EQUIVALENT | Both edits produce the same array D, P |
+| D, D, P | 0 and 1 | DIFFERENT | TCP `198.51.100.0:0 → 192.0.2.10:443` changes from deny at 0 to permit at 0 |
+| P, P | 0 or 1 | EQUIVALENT | The original positions have different shadow status, NONE and FULL |
+| P, P | 0 and 1 | DIFFERENT | The same flow loses permit at 0 and reaches implicit deny |
+
+The [single-rule theorem](../checks/proofs/Shadow.antt) applies to one fully shadowed rule. The [equivalence checker](../control/verify.go) can already compare a supplied final ACL. It does not certify which original positions the caller deleted. A budget of 1 on the duplicate permit versus a single permit returned UNKNOWN.
+
+**C · Replay loses its own input identity.** Using the [profile example](profile.md#try-the-two-candidates), the rejected candidate and the first replay both returned FAIL (1). Replaying the newly emitted report returned UNKNOWN (2) with `stale report`. Reusing the original report returned FAIL again. Changing the current file from `[]` to the same array with different whitespace was correctly rejected. [Replay validation](../control/profile.go) expects three digests. [Report construction](../control/models.go) also hashes the prior report. The [existing unit test](../control/models_test.go) compares generated proof terms before the public output is assembled.
+
+**D · Work and retained leaves do not measure peak storage.** [TestBudgetsAndReplay](../control/analysis_test.go) used 80 work units and five retained regions for the TCP singleton. At 79 units it discarded the partial tree. [Compare](../control/diff.go) counts visited cells while traversing temporary rule subsets. The [certificate builder](../control/partition.go) separately limits positive leaves to 2,048. The [proof benchmark](../control/matrix_test.go) reports cumulative Go allocations. None of these quantities measures the maximum simultaneous storage of traversal buffers.
+
+The baseline full-suite manifest had SHA-256 `6071f3e97812c3b239202b5d875a4195b84d3fd4fae117c0d00fb08ead3e79e6`. The separate command-line checks used the existing Go executable with SHA-256 `fe540c0baae131ea8947bac84630125c8f954a3fece23ba7853319f4366b4359`. The overlay and extra command-line cases were outside that baseline manifest.
+
 ## Release checklist
 
 The IDs follow the [original checklist](roadmap-v0.0.2.md#release-checklist). The [release record](release-v0.0.2.md) describes the tagged tree. Current tests compare both archives to the source commits without rewriting them.
@@ -123,11 +161,13 @@ The full manifest covers the input manifest, seven proof outputs through their m
 
 ## Next backlog
 
+The [v0.0.3 roadmap](roadmap-v0.0.3.md) defines acceptance checks for all four findings. Batch removal moves up to P1 because the combined edit can introduce a permit. The current tool does not issue batch recommendations.
+
 | Priority | Status | Remaining evidence |
 | --- | --- | --- |
-| P1 | PARTIAL | Test a versioned counter comparison under live traffic. Keep strict checks for handles, predicates, order, generations and structural drift. |
-| P2 | PARTIAL | Make a replayed profile FAIL usable as another replay input. Preserve the original three digests and test a changed input. |
-| P2 | PARTIAL | The [Go diff](../control/diff.go) checks selected witnesses against the original lists. Work, cells and retained leaves are counted. Peak simultaneous live storage still needs a separate measurement. |
-| P2 | MISSING | Certify proposed batch removals against the final policy and report index remapping before recommending deletion. |
+| P1 | PARTIAL | [A · Counter comparison](roadmap-v0.0.3.md#a--live-counters) under traffic, with mixed structural changes rejected |
+| P1 | MISSING | [B · Batch removal](roadmap-v0.0.3.md#b--batch-removal) bound to exact positions, the final ACL and the index map |
+| P2 | PARTIAL | [C · Repeated replay](roadmap-v0.0.3.md#c--replay) with stable three-input identity and fresh checks |
+| P2 | PARTIAL | [D · Peak storage](roadmap-v0.0.3.md#d--partition-memory) measured separately for diagnostics and certification |
 
-See [integration acceptance cases](roadmap-v0.0.2.md#separate-repository-work). Authentication, exclusive writes, recovery and deployment remain the consumer's responsibility.
+The [prior integration criteria](roadmap-v0.0.2.md#separate-repository-work) remain available for comparison.
