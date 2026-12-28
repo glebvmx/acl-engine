@@ -152,6 +152,8 @@ func (r Removal) Recommend(ctx context.Context, current string, positions []int)
 	if err != nil || !slices.Equal(order, r.Removed) {
 		return nil, errors.New("changed removal set")
 	}
+	// Validate and return the same private bytes, including across callbacks.
+	r.Final = bytes.Clone(r.Final)
 	report, err := json.Marshal(r)
 	if err != nil || digest(report) != r.checked || digest(r.Final) != r.Candidate {
 		return nil, errors.New("changed removal report")
@@ -166,5 +168,5 @@ func (r Removal) Recommend(ctx context.Context, current string, positions []int)
 	if err := evidenceOK(ctx, r.root, proofIDs{binding: r.Binding, certificate: r.Certificate}); err != nil {
 		return nil, err
 	}
-	return bytes.Clone(r.Final), nil
+	return r.Final, nil
 }

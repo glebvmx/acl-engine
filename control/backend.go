@@ -216,8 +216,8 @@ func components(ctx context.Context, root string) (object, error) {
 		hashes[path] = digest(data)
 	}
 	base := os.Getenv("RATTLE_ROOT")
-	if base == "" {
-		return nil, errors.New("missing toolchain")
+	if !filepath.IsAbs(base) {
+		return nil, errors.New("absolute RATTLE_ROOT required")
 	}
 	bin, err := os.Open(filepath.Join(base, "build/rattle"))
 	if err != nil {

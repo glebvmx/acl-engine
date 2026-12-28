@@ -4,7 +4,9 @@ The optional [backend](../control/backend.go) implements [nft-input-ipv4/v1](../
 
 ## Check a snapshot
 
-Use the [pinned toolchain](verification.md#verify-locally) from the repository root. The [running example](../examples/backend-running.json) is a complete numeric JSON listing from an isolated namespace with an empty ACL installed.
+Use the [pinned toolchain](verification.md#verify-locally) from the repository root. Set `RATTLE_ROOT` to an absolute path before starting the process. Verification and consumption in both modes reject a relative path because the checker and the caller can have different working directories. Keep the compiler and its environment immutable throughout. See [gateway requirements](gateway.md).
+
+The [running example](../examples/backend-running.json) is a complete numeric JSON listing from an isolated namespace with an empty ACL installed.
 
 ```sh
 .work/acl backend -generation 1 examples/current.json examples/approved.json \

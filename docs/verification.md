@@ -259,7 +259,7 @@ The theorem `ipv4_match` establishes equality with the existing IPv4 matching pr
 
 ## Verify locally
 
-Use Linux x86-64, Go 1.22 or newer, Bazel 9.3.1, a populated Bazel dependency cache and [the pinned Rattle revision](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56) at `3237c1496bb7566637d2bacf51c67d8c984d4e56`. Point `RATTLE_ROOT` at the directory with Rattle's `MODULE.bazel` and prebuilt `build/rattle`. The verification script checks the source revision and compiler digest. It disables repository downloads and takes an exclusive lock for this workspace.
+Use Linux x86-64, Go 1.22 or newer, Bazel 9.3.1, a populated Bazel dependency cache and [the pinned Rattle revision](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56) at `3237c1496bb7566637d2bacf51c67d8c984d4e56`. Set `RATTLE_ROOT` to the absolute path of the directory with Rattle's `MODULE.bazel` and prebuilt `build/rattle`. The verification script checks the source revision and compiler digest. It disables repository downloads and takes an exclusive lock for this workspace.
 
 ```sh
 export RATTLE_ROOT=/path/to/rattle/rattle
@@ -273,7 +273,7 @@ The [certificate tests](../control/certificate_test.go) exercise all three proto
 
 Network tests in both `--go` and `--netns` require util-linux, iproute2, ping, nftables with JSON batch support and unprivileged user and network namespaces. Run the default suite first to prepare the [wire probe](../wire/src/main.rt) for `--go`. Its indexed decisions are compared with actual UDP delivery and rule counters. [TestTraffic](../control/traffic_test.go) separately exercises TCP, UDP and ICMP. The [namespace guard](../control/kernel_test.go) checks for a different network namespace, unconfigured interfaces, empty route tables and an empty firewall before changes. No host firewall privileges are required.
 
-Both modes build an [external Rattle consumer](library.md) against the standalone source set and run the offline proof tests. The `./scripts/verify.sh --netns` command also requires Git history for both [archive checks](../control/archive_test.go) and runs [Go vet, live verification and rollback tests](linux.md#reproduce-the-go-and-rollback-tests). A skipped integration test prevents publication of the completion marker.
+The default and `--netns` modes build an [external Rattle consumer](library.md) against the standalone source set and run the offline proof tests. The `--go` mode reuses the prepared probe and does not issue a full-suite receipt. The `./scripts/verify.sh --netns` command also requires Git history for both [archive checks](../control/archive_test.go) and runs [Go vet, live verification and rollback tests](linux.md#reproduce-the-go-and-rollback-tests). A skipped integration test prevents publication of the completion marker.
 
 The extended kernel fixtures need veth, IPIP, IPv6, conntrack and NAT support in disposable namespaces. They include a router and two endpoints, route withdrawals and the [single-use backend matrix](backend.md). These requirements apply to the test environment only.
 

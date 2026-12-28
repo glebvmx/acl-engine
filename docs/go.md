@@ -62,7 +62,7 @@ The first result is EQUIVALENT with `old_to_new` equal to `[null,0,1]`. The seco
 
 [CheckRemoval](../control/removal.go) sorts a copy of the positions and constructs the surviving rules in original order. A checked [AnTT equality](../checks/proofs/Removal.antt) binds the requested positions, exact submitted rows and map to the same documents used for access comparison. The final digest covers the compact JSON array. A DIFFERENT report includes that array only to explain the difference.
 
-In Go, call `r, err := control.CheckRemoval(ctx, root, current, positions, budget)`. On EQUIVALENT, `r.Recommend(ctx, current, positions)` rechecks the original bytes, canonical set, report and both stored proof terms. A deserialized report cannot issue a recommendation. Stop on any error. The toolchain, model sources and checker must remain trusted. Check the proposed result separately against the operator policy and live state before any installation.
+In Go, call `r, err := control.CheckRemoval(ctx, root, current, positions, budget)`. On EQUIVALENT, `r.Recommend(ctx, current, positions)` rechecks the original bytes, canonical set, report and both stored proof terms. It snapshots the proposed bytes before validation and returns that checked copy. Callers must synchronize concurrent access to mutable fields. A deserialized report cannot issue a recommendation. Stop on any error. The toolchain, model sources and checker must remain trusted. Check the proposed result separately against the operator policy and live state before any installation.
 
 
 ## Extended models
@@ -99,6 +99,6 @@ The script runs Go packages serially because both the CLI and the library use th
 
 The benchmark measures the Go semantic comparison of normalized inputs. The generator and policy sizes are fixed in the test. The [lookup comparison](verification.md#lookup-measurements) measures per-packet Rattle classification. See [scaling](scaling.md) for the separate proof benchmark.
 
-The full suite checks all 42 required top-level results and the seven named network scenarios. An omitted required PASS, a skip or a failure prevents a new receipt. The [audit procedure](review-v0.0.2.md#reproduce-the-review) explains how to validate an existing receipt.
+The [full suite](../scripts/verify.sh) requires 59 top-level results, seven network scenarios, 22 counter checks and five replay checks. An omitted required PASS, a skip or a failure prevents a new receipt. The [audit procedure](review-v0.0.2.md#reproduce-the-review) explains how to validate an existing receipt.
 
 The full command also checks the [original source archives](../control/archive_test.go) against Git, runs the negative proof suite and compares the models with [isolated Linux routers](../control/topology_test.go). Use a checkout containing both release source commits. Only this command writes `.work/full-e2e.sha256`. The control module and its tests require no third-party Go packages or Python interpreter.

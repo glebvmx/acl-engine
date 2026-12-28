@@ -8,6 +8,8 @@ The [library manifest](MODULE.bazel) sets the source version to **0.0.2**. The l
 
 **Repository checks** · [v0.0.3 roadmap](docs/roadmap-v0.0.3.md) · [v0.0.3 verification review](docs/review-v0.0.3.md)
 
+**Gateway readiness** · [v0.0.4 roadmap](docs/roadmap-v0.0.4.md) · [Operator guide](docs/gateway.md)
+
 The optional verifier now supports [live counter changes](docs/backend.md#optional-counter-comparison), [batch removal checks](docs/go.md#batch-removal), [repeated replay](docs/profile.md) and [peak storage measurements](docs/scaling.md#peak-partition-storage). The optional tools can change independently of the published library.
 
 Version 0.0.2 adds bounded IPv4 entry points for direct AnTT consumers and tests the installed library. The [earlier integration criteria](docs/roadmap-v0.0.2.md#separate-repository-work) cover the optional verifier and adapters.

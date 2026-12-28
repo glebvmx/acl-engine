@@ -42,7 +42,7 @@ Addresses [R2](review-v0.0.1.md#r2-the-external-consumer-loses-part-of-the-decis
 
 ## Separate repository work
 
-The [current audit](review-v0.0.2.md#findings) tracks these follow-ups after the Go migration. R3 now has a diagnostic-only CLI result and a typed approval path. R4 has single consumption, drift tests and a [continuous writer test](backend.md#contract-for-an-external-writer). R5 counter comparison and batch removal checks remain open.
+The [v0.0.2 audit](review-v0.0.2.md#findings) tracks these follow-ups after the Go migration. R3 now has a diagnostic-only CLI result and a typed approval path. R4 has single consumption, drift tests and a [continuous writer test](backend.md#contract-for-an-external-writer). At that point R5 still lacked counter comparison and batch removal checks. See the [v0.0.3 results](review-v0.0.3.md) and [follow-up checks](roadmap-v0.0.4.md) for their current scope.
 
 These follow-ups are outside the patch release criteria. They can proceed independently of the package. Keep the same rejection behavior for unsupported inputs, exhausted budgets and unverifiable results.
 
