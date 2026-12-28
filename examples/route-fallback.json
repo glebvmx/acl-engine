@@ -1,0 +1,50 @@
+{
+  "complete": true,
+  "generation": 3,
+  "links": {
+    "lan0": {
+      "kind": "lan",
+      "up": true
+    },
+    "wan0": {
+      "kind": "wan",
+      "up": true
+    },
+    "tun0": {
+      "kind": "tunnel",
+      "up": false
+    },
+    "tun1": {
+      "kind": "tunnel",
+      "up": false
+    }
+  },
+  "routes": [
+    {
+      "prefix": "0.0.0.0/0",
+      "metric": 1,
+      "via": [
+        "wan0"
+      ]
+    },
+    {
+      "prefix": "203.0.113.0/24",
+      "metric": 20,
+      "via": [
+        "tun1"
+      ]
+    },
+    {
+      "prefix": "203.0.113.0/24",
+      "metric": 10,
+      "via": [
+        "tun0"
+      ]
+    },
+    {
+      "prefix": "192.0.2.1/32",
+      "metric": 0,
+      "via": "local"
+    }
+  ]
+}

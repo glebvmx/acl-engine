@@ -1,0 +1,12 @@
+{
+  "route_sha256": "c699a1f0debb7f449bf6fef326e6acfc13743d298a5cf7bd17652bb117a680e3",
+  "generation": 3,
+  "packet": {
+    "iif": "name:lan0",
+    "src": "192.0.2.2",
+    "dst": "203.0.113.20",
+    "protocol": "udp",
+    "sport": 43000,
+    "dport": 42000
+  }
+}

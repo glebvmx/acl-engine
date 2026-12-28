@@ -1,0 +1,77 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- All active destinations of the first usable route are possible.
+from Prim.Native.Nat use ℕ
+from native.Bool use eqb, ltb
+from std.Bool use Bool, cond, true, false, true≢false, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Path use refl, sym, ◌≡◌, ◌∙◌
+from Rattle.check_acl.crate.proofs.Network use Header, prefix, header_ok
+from Rattle.check_acl.crate.proofs.Profile use Policy, audit
+from Rattle.check_acl.crate.proofs.Interfaces use pair
+from Rattle.check_acl.crate.proofs.Coverage use clean
+
+pub record Route : Type 0 where
+  pub family : ℕ
+  pub network : ℕ
+  pub length : ℕ
+  pub metric : ℕ
+  pub outputs : List ℕ
+
+pub record Ingress : Type 0 where
+  pub input : ℕ
+  pub header : Header
+
+abbrev available : List ℕ → Bool
+available [] = false
+available (_ ∷ _) = true
+
+abbrev eligible : Ingress → Route → Bool
+eligible q r = eqb q.header.family r.family &&
+    prefix r.family q.header.packet.dst r.network r.length && available r.outputs
+
+abbrev pub lookup : Ingress → List Route → List ℕ
+lookup q [] = []
+lookup q (r ∷ rs) = cond (eligible q r) r.outputs (lookup q rs)
+
+-- For each query reject a tied or higher-ranked matching route later on.
+abbrev better : Route → Route → Bool
+better r s = ltb s.length r.length || (eqb r.length s.length && ltb r.metric s.metric)
+
+abbrev ahead : Ingress → Route → List Route → Bool
+ahead q r [] = true
+ahead q r (s ∷ ss) = cond (eligible q s) (better r s && ahead q r ss) (ahead q r ss)
+
+abbrev pub ranked : Ingress → List Route → Bool
+ranked q [] = false
+ranked q (r ∷ rs) = cond (eligible q r) (ahead q r rs) (ranked q rs)
+
+abbrev pub safe : Policy → Ingress → ℕ → Bool
+safe p q o = clean (audit p (pair q.input o) q.header.family q.header.packet)
+
+abbrev every : Policy → Ingress → List ℕ → Bool
+every p q [] = true
+every p q (o ∷ os) = safe p q o && every p q os
+
+abbrev pub All : Policy → Ingress → List ℕ → Type 0
+All p q [] = true ≡ true
+All p q (o ∷ os) = (safe p q o ≡ true) × All p q os
+
+cover : (p : Policy) (q : Ingress) (os : List ℕ) → every p q os ≡ true → All p q os
+cover p q [] h = refl
+cover p q (o ∷ os) h = (grind_qf, cover p q os grind_qf)
+
+complete : (p : Policy) (q : Ingress) (os : List ℕ) → All p q os → every p q os ≡ true
+complete p q [] h = refl
+complete p q (o ∷ os) h = grind_qf (h.0, complete p q os h.1)
+
+abbrev pub Preserves : Policy → Ingress → List Route → Type 0
+Preserves p q rs = All p q (lookup q rs)
+
+pub certify_path : (p : Policy) (q : Ingress) (rs : List Route) →
+    header_ok q.header ≡ true → ranked q rs ≡ true →
+    every p q (lookup q rs) ≡ true → Preserves p q rs
+certify_path p q rs v order ok = cover p q (lookup q rs) ok
+
+pub reject_path : (p : Policy) (q : Ingress) (rs : List Route) →
+    every p q (lookup q rs) ≡ false → Preserves p q rs → ⊥
+reject_path p q rs bad proof = true≢false (sym (complete p q (lookup q rs) proof) ∙ bad)

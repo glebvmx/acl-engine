@@ -20,7 +20,7 @@ Versions are development targets. The first 16 checks cover the [stateless IPv4 
 | v0.9.0 | nftables execution model | Checked within limits | [Hook semantics, checked traces and router tests](docs/execution.md) cover finite filter programs. |
 | v0.10.0 | Stateful verification | Checked within limits | [Observation coverage and session continuity](docs/tracking.md) include changes with live UDP entries in isolation. |
 | v0.11.0 | NAT verification | Checked within limits | [Fixed IPv4 bindings, reverse proofs and namespace tests](docs/translation.md) cover explicit allocation sets. |
-| v0.12.0 | Routing-aware verification | Planned | Route selection, egress constraints and route changes. |
+| v0.12.0 | Routing-aware verification | Checked within limits | [Route coverage, IPIP withdrawal and fallback](docs/routing.md) use independently pinned route generations. |
 | v1.0.0 | Verified nftables backend | Planned | Certified lowering and independent readback for a declared profile. |
 
 ## Checked milestone · 128 current rules, 131 proposed rules
@@ -97,9 +97,9 @@ For each extension, publish the model, AnTT claims and limits, a working verifie
 
 ### v0.12.0 · Routing-aware verification
 
-- [ ] Define the route snapshot, lookup order, local delivery, forwarding, tunnel and WAN egress, including missing routes and unresolved ties.
-- [ ] Prove path coverage and isolation across supported route choices and reject stale or incomplete routing evidence.
-- [ ] Test tunnel failure, forbidden WAN fallback and permitted alternate routes. Return the route and interface decisions in a violating trace.
+- [x] Define the route snapshot, lookup order, local delivery, forwarding, tunnel and WAN egress, including missing routes and unresolved ties.
+- [x] Prove path coverage and isolation across supported route choices and reject stale or incomplete routing evidence.
+- [x] Test tunnel failure, forbidden WAN fallback and permitted alternate routes. Return the route and interface decisions in a violating trace.
 
 ### v1.0.0 · Verified nftables backend
 
