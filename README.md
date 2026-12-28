@@ -10,7 +10,9 @@ An operator authorizes HTTPS from `198.51.100.0/24` to **one server**. A propose
 
 ## Use the library
 
-The current source version is [`0.0.1`](MODULE.bazel). Add the [Bazel dependency](docs/library.md) and import the API from Rattle.
+Download [`rattle_net_acl 0.0.1`](dist/rattle_net_acl-0.0.1.tar.gz) · [SHA-256](dist/rattle_net_acl-0.0.1.tar.gz.sha256) · [Bazel installation](docs/library.md#install-version-001)
+
+Import the API from Rattle.
 
 ```rust
 use rattle_net_acl::{classify, prepare, Decision, Packet, Rule, UDP};
