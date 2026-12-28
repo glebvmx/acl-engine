@@ -263,8 +263,13 @@ func runWriter(t *testing.T, twins bool) {
 	}
 	observe := func(reading liveReading, want string) {
 		t.Helper()
+		raw := encodeTest(t, fence)
+		ambiguous := bytes.Replace(raw, []byte("{"), []byte(`{"generation":0,`), 1)
 		var restoredFence ReadbackFence
-		if err := json.Unmarshal(encodeTest(t, fence), &restoredFence); err != nil {
+		if err := json.Unmarshal(ambiguous, &restoredFence); err == nil {
+			t.Fatal("accepted conflicting journal generations")
+		}
+		if err := json.Unmarshal(raw, &restoredFence); err != nil {
 			t.Fatal(err)
 		}
 		got, err := restoredFence.Observe(reading.Namespace, fresh.Generation, after.Listing, a.tx, reading.Listing)

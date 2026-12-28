@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 )
 
 // Recheck independently repeats a saved decision on the supplied inputs.
@@ -20,12 +21,26 @@ func Recheck(ctx context.Context, root, mode string, paths []string, report stri
 	if err != nil {
 		return "", err
 	}
-	want, err := reportObject(data)
+	want, err := reportObject(mode, data)
 	if err != nil {
 		return "", err
 	}
+	paths = slices.Clone(paths)
 	var fresh []byte
 	switch mode {
+	case "measure":
+		if len(paths) != 3 {
+			return "", errors.New("expected current, candidate and operator")
+		}
+		engine, e := NewEngine(ctx, Files{paths[0], paths[1], paths[2]}, budget)
+		if e != nil {
+			return "", e
+		}
+		result, e := engine.Measure(ctx, root)
+		if e != nil {
+			return "", e
+		}
+		fresh, err = json.Marshal(result)
 	case "verify":
 		if len(paths) != 3 {
 			return "", errors.New("expected current, candidate and operator")
@@ -52,17 +67,51 @@ func Recheck(ctx context.Context, root, mode string, paths []string, report stri
 	if err != nil {
 		return "", err
 	}
-	got, err := reportObject(fresh)
+	got, err := reportObject(mode, fresh)
 	if err != nil || !sameJSON(want, got) {
 		return "", errors.New("report differs from fresh verification")
 	}
-	if err := ctx.Err(); err != nil {
+	if err := confirmRecheck(ctx, mode, paths, got["input_sha256"], report, data); err != nil {
 		return "", err
+	}
+	if mode == "measure" {
+		return "MATCH", nil
 	}
 	return got["status"].(string), nil
 }
 
-func reportObject(data []byte) (object, error) {
+// A proof can take seconds. Detect persistent drift before returning its
+// result. The caller still owns the lock across all reads and subsequent use.
+func confirmRecheck(ctx context.Context, mode string, paths []string, pins any, report string, saved []byte) error {
+	keys := modelFiles[mode]
+	if mode == "verify" || mode == "measure" {
+		keys = []string{"current", "candidate", "operator"}
+	}
+	if len(keys) == 0 || len(keys) != len(paths) {
+		return errors.New("invalid recheck inputs")
+	}
+	actual := make(map[string]string, len(keys))
+	for i, key := range keys {
+		raw, err := readRegular(ctx, paths[i], 1<<20)
+		if err != nil {
+			return err
+		}
+		actual[key] = digest(raw)
+	}
+	if !sameJSON(pins, actual) {
+		return errors.New("inputs changed during recheck")
+	}
+	now, err := readRegular(ctx, report, 4<<20)
+	if err != nil {
+		return err
+	}
+	if !bytes.Equal(saved, now) {
+		return errors.New("report changed during recheck")
+	}
+	return ctx.Err()
+}
+
+func reportObject(mode string, data []byte) (object, error) {
 	if err := sizedDocument(data, 32, 4<<20); err != nil {
 		return nil, err
 	}
@@ -71,6 +120,12 @@ func reportObject(data []byte) (object, error) {
 	d.UseNumber()
 	if err := d.Decode(&m); err != nil {
 		return nil, err
+	}
+	if mode == "measure" {
+		if _, status := m["status"]; status || m["schema"] != "ipv4-volumes/v1" {
+			return nil, errors.New("expected an IPv4 measurement without a verdict")
+		}
+		return m, nil
 	}
 	switch m["status"] {
 	case "PASS", "FAIL", "MATCH":

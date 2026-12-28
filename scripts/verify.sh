@@ -151,7 +151,8 @@ else
         TestRemovalInputs TestRemovalBinding TestChainedReplay TestReplayCLI TestRemovalCLI \
         TestPartitionStorage TestPartitionMatrix TestSharedClassifier \
         TestRecommendationSnapshot TestCompilerProvenance TestExecutionReportOwnership TestGatewayBoundary \
-        TestEngineSnapshot TestEngineBoundary TestEngineCLI TestRecheckCLI TestReadbackFence TestMeasuredChanges; do
+        TestEngineSnapshot TestEngineBoundary TestEngineCLI TestRecheckCLI TestReadbackFence TestMeasuredChanges \
+        TestReadbackJournal TestMeasuredRecheck TestRecheckDrift; do
         grep -q "^--- PASS: $test (" .work/control-go.log || { echo "Missing PASS for $test" >&2; exit 1; }
     done
     for test in profile execution tracking dnat42000 dnat42001 routing wire; do

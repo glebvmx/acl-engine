@@ -5,9 +5,13 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
+	"syscall"
 	"testing"
 )
 
@@ -105,4 +109,110 @@ func TestRecheckCLI(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Recheck reads the files before acquiring the proof lock. Change one file
+// while that lock is held, without a timer or a concurrent test writer.
+type editDuringProof struct {
+	context.Context
+	lock *os.File
+	once sync.Once
+	edit func()
+}
+
+func (c *editDuringProof) Err() error {
+	fd := int(c.lock.Fd())
+	switch syscall.Flock(fd, syscall.LOCK_SH|syscall.LOCK_NB) {
+	case nil:
+		if err := syscall.Flock(fd, syscall.LOCK_UN); err != nil {
+			return err
+		}
+	case syscall.EWOULDBLOCK:
+		c.once.Do(c.edit)
+	}
+	return c.Context.Err()
+}
+
+func TestMeasuredRecheck(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	report := filepath.Join(dir, "counts.json")
+	inputs := []string{"../../../examples/current.json", "../../../examples/candidate.json", "../../../examples/operator.json"}
+	check := func(data []byte, code int, message string) {
+		t.Helper()
+		if err := os.WriteFile(report, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		var out bytes.Buffer
+		args := append(append([]string{"recheck", "-root", "../../..", "measure"}, inputs...), report)
+		if got := run(ctx, args, &out); got != code || !bytes.Contains(out.Bytes(), []byte(message)) {
+			t.Fatalf("recheck returned %d: %s", got, out.String())
+		}
+		if code == 2 {
+			var result map[string]string
+			if json.Unmarshal(out.Bytes(), &result) != nil || result["status"] != "UNKNOWN" {
+				t.Fatal("expected UNKNOWN", out.String())
+			}
+		}
+	}
+	check([]byte(`{"schema":"ipv4-volumes/v1","status":"PASS"}`), 2, "measurement")
+	if testing.Short() {
+		return
+	}
+	var out bytes.Buffer
+	if run(ctx, append([]string{"measure", "-root", "../../.."}, inputs...), &out) != 0 {
+		t.Fatal(out.String())
+	}
+	raw := out.Bytes()
+	var pins struct {
+		Files map[string]string `json:"input_sha256"`
+		Model string            `json:"input_model_sha256"`
+	}
+	if err := json.Unmarshal(raw, &pins); err != nil || len(pins.Files) != 3 {
+		t.Fatal("missing measurement inputs", err)
+	}
+	hash := func(path string) string {
+		t.Helper()
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return fmt.Sprintf("%x", sha256.Sum256(b))
+	}
+	for i, key := range []string{"current", "candidate", "operator"} {
+		if pins.Files[key] != hash(inputs[i]) {
+			t.Fatal("incorrect document digest", key)
+		}
+	}
+	if pins.Model != hash("../../../checks/proofs/Input.antt") {
+		t.Fatal("incorrect input model digest")
+	}
+	check(raw, 0, `"status":"MATCH"`)
+	bad := bytes.Replace(raw, []byte(`"4278190080"`), []byte(`"0"`), 1)
+	if bytes.Equal(bad, raw) {
+		t.Fatal("missing unauthorized volume")
+	}
+	check(bad, 2, "report differs")
+	check(bytes.Replace(raw, []byte(`"counts":`), []byte(`"counts":{},"counts":`), 1), 2, "duplicate")
+
+	lock, err := os.Open("../../../.work/verify.lock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	candidate, err := os.ReadFile(inputs[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	copyPath := filepath.Join(dir, "candidate.json")
+	if err := os.WriteFile(copyPath, candidate, 0600); err != nil {
+		t.Fatal(err)
+	}
+	inputs[1] = copyPath
+	ctx = &editDuringProof{Context: ctx, lock: lock, edit: func() {
+		if err := os.WriteFile(copyPath, append(candidate, ' '), 0600); err != nil {
+			t.Error(err)
+		}
+	}}
+	check(raw, 2, "inputs changed during recheck")
 }

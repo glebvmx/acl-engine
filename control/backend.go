@@ -478,6 +478,29 @@ type ReadbackFence struct {
 	TransactionSHA256 string `json:"transaction_sha256"`
 }
 
+// UnmarshalJSON requires one complete checkpoint. Decoding into a reused
+// struct must never fill missing fields from a previous transaction.
+func (f *ReadbackFence) UnmarshalJSON(data []byte) (err error) {
+	*f = ReadbackFence{}
+	defer parseError(&err)
+	require(len(data) <= 4096, "readback fence too large")
+	m := fields(document(data), "namespace generation previous_sha256 transaction_sha256")
+	next := ReadbackFence{
+		Namespace:         unsigned(m["namespace"]),
+		Generation:        unsigned(m["generation"]),
+		PreviousSHA256:    str(m["previous_sha256"]),
+		TransactionSHA256: str(m["transaction_sha256"]),
+	}
+	require(next.Namespace != 0 && next.Generation != 0, "missing writer identity")
+	for _, pin := range []string{next.PreviousSHA256, next.TransactionSHA256} {
+		b, e := hex.DecodeString(pin)
+		require(e == nil && len(b) == sha256.Size && hex.EncodeToString(b) == pin, "invalid readback digest")
+	}
+	require(next.PreviousSHA256 != next.TransactionSHA256, "identical checkpoint digests")
+	*f = next
+	return nil
+}
+
 // NewReadbackFence takes the refreshed numeric listing and the exact batch
 // returned by Consume, under the same writer lock. No approval is created.
 func NewReadbackFence(namespace, generation uint64, previous, tx []byte) (ReadbackFence, error) {

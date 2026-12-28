@@ -155,7 +155,12 @@ func checkModelAt(ctx context.Context, root, compilerRoot string, term, binding 
 		}
 	}
 	for _, name := range mods {
-		ids.components[strings.ToLower(name)+"_sha256"] = digest(files["proofs/"+name+".antt"])
+		key := strings.ToLower(name) + "_sha256"
+		if name == "Input" {
+			// input_sha256 is reserved for the submitted document hashes.
+			key = "input_model_sha256"
+		}
+		ids.components[key] = digest(files["proofs/"+name+".antt"])
 	}
 	ids.coverage = digest(files["proofs/Coverage.antt"])
 	ids.model = digest(files["proofs/Input.antt"])

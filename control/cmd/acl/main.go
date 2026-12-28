@@ -21,7 +21,7 @@ import (
 const help = `Rattle ACL Engine
 Usage: acl COMMAND [options] FILES...
 
-  recheck      MODEL INPUTS... REPORT        Repeat a decision and compare the full report
+  recheck      MODEL INPUTS... REPORT        Repeat a check and compare the full report
   measure      CURRENT CANDIDATE OPERATOR    Check exact IPv4 volumes with AnTT
   diff         CURRENT CANDIDATE OPERATOR    Diagnostic changes and witnesses
   verify       CURRENT CANDIDATE OPERATOR    Check a policy change with AnTT

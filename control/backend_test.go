@@ -5,6 +5,7 @@ package control
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"regexp"
@@ -356,5 +357,36 @@ func TestReadbackFence(t *testing.T) {
 				t.Fatal(side, err)
 			}
 		})
+	}
+}
+
+func TestReadbackJournal(t *testing.T) {
+	f := ReadbackFence{42, ^uint64(0), digest([]byte("old")), digest([]byte("new"))}
+	raw := encodeTest(t, f)
+	var restored ReadbackFence
+	if err := json.Unmarshal(raw, &restored); err != nil || restored != f {
+		t.Fatal("journal round trip", err)
+	}
+	for _, change := range []struct{ from, to string }{
+		{`"namespace":42`, `"namespace":12,"namespace":42`},
+		{`"namespace":42`, `"namespac\u0065":12,"namespace":42`},
+		{`"namespace":42`, `"Namespace":42`},
+		{`"namespace":42`, `"namespace":42,"extra":true`},
+		{`"namespace":42,`, ""},
+		{`"namespace":42`, `"namespace":0`},
+		{`"namespace":42`, `"namespace":null`},
+		{"18446744073709551615", "18446744073709551616"},
+		{f.PreviousSHA256, strings.ToUpper(f.PreviousSHA256)},
+		{f.TransactionSHA256, f.PreviousSHA256},
+		{f.TransactionSHA256, "short"},
+	} {
+		bad := bytes.Replace(raw, []byte(change.from), []byte(change.to), 1)
+		if bytes.Equal(bad, raw) {
+			t.Fatal("fixture unchanged", change)
+		}
+		restored = f
+		if err := json.Unmarshal(bad, &restored); err == nil || restored != (ReadbackFence{}) {
+			t.Errorf("ambiguous or incomplete checkpoint accepted or retained: %s", change.to)
+		}
 	}
 }

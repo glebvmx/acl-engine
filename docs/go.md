@@ -152,6 +152,8 @@ The candidate opens 256 × 256 × 65,536 TCP headers. The operator allowed only 
 
 [Engine.Measure](../control/measure.go) partitions all three protocols even when a violation is already known. [Measure.antt](../checks/proofs/Measure.antt) requires every cut to be internal and every leaf to have uniform first-match decisions. The checker evaluates the product of the four inclusive widths for each matching leaf. It checks five sums against the independently decoded input documents. The tree and arithmetic are checked for this instance. The interpretation of rectangular volume as packet cardinality uses the product rule. The scan's bulk shadow labels remain diagnostic.
 
+In `ipv4-volumes/v1`, `input_sha256` records the current, candidate and operator file hashes. The separate `input_model_sha256` field identifies `Input.antt`. Regenerate older development reports that contain a single string in `input_sha256`. They lack the original file hashes.
+
 At most 2,048 leaves share the work budget. The proof size and time limits of the verifier apply. A failed check returns no counts. Exit zero means the measurement succeeded, even when violations are nonzero. For a decision use `verify`.
 
 ## Recheck a report
@@ -161,8 +163,12 @@ Supply the original model, its input files in their original order and the saved
 ```sh
 .work/acl routing examples/current.json examples/route-candidate.json examples/route-operator.json examples/route-primary.json examples/query-primary.json >.work/primary.json
 .work/acl recheck routing examples/current.json examples/route-candidate.json examples/route-operator.json examples/route-primary.json examples/query-primary.json .work/primary.json
+.work/acl measure examples/current.json examples/candidate.json examples/operator.json >.work/volumes.json
+.work/acl recheck measure examples/current.json examples/candidate.json examples/operator.json .work/volumes.json
 ```
 
-[`control.Recheck`](../control/recheck.go) repeats `verify`, `profile`, `execution`, `tracking`, `translation` or `routing` and compares the complete report, including the input hashes, proof identifiers, results and any witness or trace. It never opens proof paths supplied in the report. The limit is 4 MiB. JSON object key order and whitespace may differ. Duplicate keys, changed fields and incomplete reports fail. Use the original input **bytes**, including whitespace. A different generation or model requires a fresh decision.
+[`control.Recheck`](../control/recheck.go) repeats `measure`, `verify`, `profile`, `execution`, `tracking`, `translation` or `routing` and compares the complete report, including the input hashes, proof identifiers, results and any witness or trace. It never opens proof paths supplied in the report. The limit is 4 MiB. JSON object key order and whitespace may differ. Duplicate keys, changed fields and incomplete reports fail. Use the original input **bytes**, including whitespace. A different generation or model requires a fresh decision.
 
-A reproduced FAIL remains a rejection. MATCH only describes the requested execution query. The output contains the model and status without any transaction. This operation checks reproducibility, without authenticating the original sender. The earlier `replay` command continues to check dual-stack FAIL witnesses and permits obsolete proof paths.
+A reproduced FAIL remains a rejection. For execution, MATCH describes the requested query. For measurements, MATCH confirms all five counts and the complete evidence. The example above returns MATCH despite 4,278,190,080 unauthorized headers. Use `verify` for a policy decision. The output contains the model and status without any transaction. This operation checks reproducibility, without authenticating the original sender. The earlier `replay` command continues to check dual-stack FAIL witnesses and permits obsolete proof paths.
+
+Keep all inputs and the saved report stable for the whole call. After verification, the checker reads every input path again and compares the bytes by SHA-256 with the freshly proved snapshot. It also rereads the report and requires the original bytes from the start of the call. A missing file or a detected change returns UNKNOWN. Sequential reads cannot rule out a change that was undone between reads or a later write. The caller must provide a consistent snapshot and protect it through use.

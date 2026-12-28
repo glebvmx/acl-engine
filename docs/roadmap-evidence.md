@@ -18,6 +18,12 @@ The version labels below identify development milestones. The new commands are a
 | v0.12.0 | [TestRouteSelection](../control/paths_test.go) checks local delivery and egress alternatives. Recheck rejects a changed path list after tunnel withdrawal. | A proof covers one input packet at one pinned generation. |
 | v1.0.0 | [TestReadbackFence](../control/backend_test.go) rejects changed checkpoint bytes, different generation or namespace and ambiguous revisions. [TestCounterApproval](../control/live_test.go) compares actual kernel state across replacement and rollback. | The [backend](backend.md) accepts one IPv4 input profile. This is separate from the five offline models. |
 
+## Detecting changed evidence
+
+[The drift tests](../control/recheck_test.go) change each input in turn, including the interface policy, execution query, tracking constraints, translation bindings and route snapshot. The final comparison rejects an altered or missing report. [The measurement test](../control/cmd/acl/recheck_test.go) reproduces an IPv4 report, then substitutes zero for the unauthorized count and expects rejection. It also changes a temporary candidate while the proof lock is held and requires the CLI to return UNKNOWN.
+
+[The journal tests](../control/backend_test.go) reject ambiguous checkpoint records. [The live counter test](../control/live_test.go) checks a conflicting generation and a valid record before replacement, after replacement and after rollback.
+
 ## Reproduce
 
 Use the pinned compiler with the [local setup](verification.md#verify-locally). Run the following from the repository root.
@@ -25,7 +31,7 @@ Use the pinned compiler with the [local setup](verification.md#verify-locally). 
 ```sh
 ./scripts/verify.sh --netns
 sha256sum -c .work/full-e2e.sha256 .work/e2e.sha256 .work/proofs.sha256
-grep -E 'PASS: Test(MeasuredChanges|RecheckCLI|ReadbackFence|SingleWriter|CounterApproval|NetworkModels)' .work/control-go.log
+grep -E 'PASS: Test(MeasuredChanges|MeasuredRecheck|RecheckCLI|RecheckDrift|ReadbackJournal|ReadbackFence|SingleWriter|CounterApproval|NetworkModels)' .work/control-go.log
 ```
 
 The [portable CI job](../.github/workflows/ci.yml) exercises the short Go cases and original archives. The full suite additionally checks the proofs, rejects false claims and runs the isolated kernel tests. An old receipt, missing case, failure or skip leaves verification incomplete.
