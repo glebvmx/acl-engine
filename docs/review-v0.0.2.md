@@ -13,7 +13,7 @@ All ten [release criteria](roadmap-v0.0.2.md) have evidence. Three rely on check
 | [Diagnostic output](../control/cmd/acl/main.go) carries `kind: diagnostic` and omits approval status. With empty policies and budget 27, analysis can finish while certification exhausts its budget. | Use the Go approval type. Treat every error, malformed result or UNKNOWN as a refusal. |
 | [VerifyLive](backend.md) binds a generation and consumes a grant once, even if consumption fails. [Verify](go.md) has a reusable three-file contract. | Use the live path when a running snapshot matters. A change in packet counters alone can invalidate it. |
 | The [profile](profile.md) can replay an original FAIL. Replaying the output of that replay returns UNKNOWN with `stale report` even on identical inputs. | Retain the first report. The replay path adds a fourth digest to a three-input identity. No profile report authorizes an installation. |
-| [Index measurements](verification.md#comparison-with-the-linear-classifier) count visits. The [scaling matrix](scaling.md) measures policy verification. | Per-packet latency and memory comparisons remain open. |
+| [Lookup tests](verification.md#lookup-measurements) measure repeated packets on a fixed 16-rule policy. | A matching bucket speeds up the late permit. An early deny outside that bucket costs more than the prepared scan. |
 
 **VERIFIED** means an AnTT contract or theorem was checked for the stated model. **TESTED** identifies a concrete observation. **PARTIAL** and **MISSING** identify work outside those claims. A file link describes the evidence and its limits.
 
@@ -81,7 +81,7 @@ Read these rows in [roadmap order](../ROADMAP.md#checked-milestone--128-current-
 | 39 | TESTED | [Strict readback](../control/backend_test.go) rejects ambiguity, incomplete listings and unsupported expressions under the [IPv4 input profile](backend.md#exact-profile). |
 | 40 | VERIFIED | [Backend.compose](../checks/proofs/Backend.antt) transfers preservation to the modeled old and new programs. JSON decoding and kernel behavior have separate tests. |
 | 41 | TESTED | [LiveApproval](../control/backend.go) binds snapshot, generation, components, proofs and transaction. A serialized report cannot spend a grant. |
-| 42 | TESTED | [Backend tests](../control/backend_test.go) cover drift, races, budgets and mutations. Kernel tests cover failed installation, readback and rollback. Continuous writer ownership across verification and commit remains a separate integration check. |
+| 42 | TESTED | [Backend tests](../control/backend_test.go) cover drift, races, budgets and mutations. Kernel tests cover failed installation, readback and rollback. [TestSingleWriter](../control/live_test.go) checks the full sequence under one writer, including a rejected witness and four UDP boundary packets. |
 
 ## Lookup evidence
 
@@ -115,7 +115,7 @@ do
 done
 ```
 
-The Go migration suite has 42 top-level tests across two packages. The seven required network cases are `profile`, `execution`, `tracking`, `dnat42000`, `dnat42001`, `routing` and `wire`. These test counts are independent of the roadmap rows. [TestTraffic](../control/traffic_test.go) additionally checks three permitted and three denied flows. The [child process](../control/kernel_test.go) checks the namespace identity, initial interfaces, routes and empty firewall before installing rules.
+The suite now has 44 top-level tests across two packages, including [TestLookupCosts](verification.md#lookup-measurements) and [TestSingleWriter](backend.md#contract-for-an-external-writer). The seven required network cases are `profile`, `execution`, `tracking`, `dnat42000`, `dnat42001`, `routing` and `wire`. These test counts are independent of the roadmap rows. [TestTraffic](../control/traffic_test.go) additionally checks three permitted and three denied flows. The [child process](../control/kernel_test.go) checks the namespace identity, initial interfaces, routes and empty firewall before installing rules.
 
 [TestProofExamples and TestCertificateBinding](../control/certificate_test.go) compare generated terms with fixtures and challenge the checker with mismatched claims, substitutions and witness changes. [TestIndependentBinding](../control/analysis_test.go) changes the candidate from a host to a subnet while retaining the original certificate and requires a binding failure. The raw input parser, projection to proof terms, checker, compiler and kernel remain trusted at their respective boundaries.
 
@@ -125,8 +125,6 @@ The full manifest covers the input manifest, seven proof outputs through their m
 
 | Priority | Status | Remaining evidence |
 | --- | --- | --- |
-| P1 | MISSING | Publish pinned per-packet latency and memory measurements for linear, prepared and indexed paths. Include hits, misses, early deny, late permit and separate construction costs. |
-| P1 | PARTIAL | Verify snapshot, single consumption, replacement, fresh readback and rollback in one continuously owned network namespace. The current roundtrip captures and installs in different namespaces. |
 | P1 | PARTIAL | Test a versioned counter comparison under live traffic. Keep strict checks for handles, predicates, order, generations and structural drift. |
 | P2 | PARTIAL | Make a replayed profile FAIL usable as another replay input. Preserve the original three digests and test a changed input. |
 | P2 | PARTIAL | The [Go diff](../control/diff.go) checks selected witnesses against the original lists. Work, cells and retained leaves are counted. Peak simultaneous live storage still needs a separate measurement. |

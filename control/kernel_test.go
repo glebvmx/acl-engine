@@ -98,7 +98,11 @@ func TestKernelChild(t *testing.T) {
 	if err != nil || ns == parent || os.Geteuid() != 0 {
 		t.Fatal("expected a separate network namespace")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
+	limit := 40 * time.Second
+	if os.Getenv("ACL_TEST_ENDPOINT") == "live-acl" {
+		limit = 3 * time.Minute
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	t.Cleanup(cancel)
 	run := func(input []byte, args ...string) []byte {
 		cmd := exec.CommandContext(ctx, args[0], args[1:]...)
@@ -134,6 +138,10 @@ func TestKernelChild(t *testing.T) {
 		t.Fatal("nonempty firewall")
 	}
 	if endpoint := os.Getenv("ACL_TEST_ENDPOINT"); endpoint != "" {
+		if endpoint == "live-acl" {
+			serveLiveACL(t, run, ns)
+			return
+		}
 		serveEndpoint(t, run, ns, endpoint)
 		return
 	}

@@ -95,7 +95,7 @@ func TestLiveApproval(t *testing.T) {
 		x = y
 	}
 	checkKernel(t, ctx, x, f.Files)
-	for _, kind := range []string{"generation", "report", "counter", "proof", "candidate"} {
+	for _, kind := range []string{"generation", "report", "counter", "proof", "candidate", "operator"} {
 		g := approve()
 		current := f
 		receipt := g.Report()
@@ -124,6 +124,12 @@ func TestLiveApproval(t *testing.T) {
 			g.g.ids = ids
 		case "candidate":
 			current.Candidate = current.Current
+		case "operator":
+			data, err := os.ReadFile(f.Operator)
+			current.Operator = t.TempDir() + "/operator"
+			if err != nil || os.WriteFile(current.Operator, append(data, 32), 0600) != nil {
+				t.Fatal("operator fixture")
+			}
 		}
 		if _, e := g.Consume(ctx, current, receipt); e == nil {
 			t.Fatal(kind)

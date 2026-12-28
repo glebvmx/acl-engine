@@ -14,7 +14,7 @@ The first 16 checks cover the [stateless IPv4 model](docs/verification.md#assura
 
 ## Go migration
 
-The [post-migration review](docs/review-v0.0.2.md#findings) records the checked behavior of the repository tools and [open work](docs/review-v0.0.2.md#next-backlog). Historical milestones include both theorem checks and experiments. In particular, lookup speed, continuous writer ownership and safe handling of counter drift require additional evidence.
+The [post-migration review](docs/review-v0.0.2.md#findings) records the checked behavior of the repository tools and [open work](docs/review-v0.0.2.md#next-backlog). Historical milestones include both theorem checks and experiments. The [lookup measurements](docs/verification.md#lookup-measurements) and [single-writer test](docs/backend.md#contract-for-an-external-writer) cover fixed inputs in isolation. Counter drift still invalidates an approval.
 
 The [Go control plane](docs/go.md) handles policy comparison, proof generation, input binding and local AnTT checks. The [extended models](docs/go.md#extended-models), single-rule shadow proofs, generation-bound approvals, fixtures, archive checks and isolated network tests all run in Go. The [full suite](scripts/verify.sh) checks both original archives and requires every network scenario to pass. Release tags and the eight-file library are unchanged.
 

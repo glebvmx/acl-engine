@@ -73,7 +73,7 @@ scripts/verify.sh --netns
 
 The first command builds the Rattle consumers and runs vet and offline checks. The second runs all Go tests, including [kernel transactions](../control/kernel_test.go), reusing the built wire probe. It requires user and network namespaces, `unshare`, `ip`, `ping` and `nft`. The [traffic test](../control/traffic_test.go) checks permitted and denied TCP, UDP and ICMP and confirms a counter increment at the expected rule. The tests exercise a rejected batch, kernel readback, successful replacement and rollback for 0 → 1 → 0, 0 → 9 → 0, 2 → 3 → 2 and 128 → 131 → 128 rules. The 1,024-rule example first exhausts the default budget, then succeeds with an explicit 5,000,000-unit budget.
 
-The benchmark measures the Go semantic comparison of normalized inputs. The generator and policy sizes are fixed in the test. These timings say nothing about per-packet Rattle classification. See [scaling](scaling.md) for the separate proof benchmark.
+The benchmark measures the Go semantic comparison of normalized inputs. The generator and policy sizes are fixed in the test. The [lookup comparison](verification.md#lookup-measurements) measures per-packet Rattle classification. See [scaling](scaling.md) for the separate proof benchmark.
 
 The full suite checks all 42 required top-level results and the seven named network scenarios. An omitted required PASS, a skip or a failure prevents a new receipt. The [audit procedure](review-v0.0.2.md#reproduce-the-review) explains how to validate an existing receipt.
 

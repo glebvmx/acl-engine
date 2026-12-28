@@ -82,25 +82,7 @@ func sendTraffic(t *testing.T, ctx context.Context, list func() []byte) {
 		t.Fatal(err)
 	}
 	defer udp.Close()
-	count := func(idx int) uint64 {
-		var table struct {
-			Ops []struct {
-				Rule struct {
-					Expr []struct{ Counter *struct{ Packets uint64 } }
-				}
-			} `json:"nftables"`
-		}
-		if err := json.Unmarshal(list(), &table); err != nil {
-			t.Fatal(err)
-		}
-		for _, expr := range table.Ops[4+idx].Rule.Expr {
-			if expr.Counter != nil {
-				return expr.Counter.Packets
-			}
-		}
-		t.Fatal("missing counter")
-		return 0
-	}
+	count := func(idx int) uint64 { return packetCount(t, list, idx) }
 	for i, source := range []string{"127.0.0.2", "127.0.0.3"} {
 		want := i == 0
 		for j, proto := range protocols {
@@ -154,4 +136,28 @@ func sendTraffic(t *testing.T, ctx context.Context, list func() []byte) {
 			t.Logf("%s from %s allowed=%t rule=%d", proto, source, ok, idx)
 		}
 	}
+}
+
+func packetCount(t *testing.T, list func() []byte, idx int) uint64 {
+	t.Helper()
+	var table struct {
+		Ops []struct {
+			Rule struct {
+				Expr []struct{ Counter *struct{ Packets uint64 } }
+			}
+		} `json:"nftables"`
+	}
+	if err := json.Unmarshal(list(), &table); err != nil {
+		t.Fatal(err)
+	}
+	if idx < 0 || idx >= len(table.Ops)-4 {
+		t.Fatal("invalid counter index", idx)
+	}
+	for _, expr := range table.Ops[4+idx].Rule.Expr {
+		if expr.Counter != nil {
+			return expr.Counter.Packets
+		}
+	}
+	t.Fatal("missing counter")
+	return 0
 }

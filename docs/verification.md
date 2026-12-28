@@ -181,6 +181,40 @@ The [EDGE-IN consumer](../control/fixtures_test.go) checks the approved 131-rule
 
 Visits count match attempts through the winner, computed as `winner + 1 - offset` from the checked offsets. These counts exclude preparation, index construction and the per-packet key test. They measure work in the scan, without making a latency claim. A leading broad rule can reduce the benefit to zero. The [small fixtures](../checks/src/main.rt) also cover a narrower earlier deny, a wider fallback rule, a completely skipped list, misses, invalid packets and malformed policies.
 
+### Lookup measurements
+
+[TestLookupCosts](../control/lookup_test.go) runs the actual Rattle library. On this fixture, indexing helps a late hit or a miss inside the bucket. A packet outside the bucket pays for a key check and then scans from rule zero. The prepared path was faster for both such packets.
+
+| TCP destination | Result | Linear ns/op | Prepared ns/op | Indexed ns/op |
+| --- | --- | ---: | ---: | ---: |
+| 192.0.2.1 port 443 | Deny at 0 | 44.24 | 3.65 | 4.91 |
+| 192.0.2.8 port 443 | Permit at 7 | 52.78 | 12.58 | 13.99 |
+| 192.0.2.16 port 443 | Permit at 15 | 62.04 | 23.35 | 5.23 |
+| 192.0.2.16 port 444 | Implicit deny | 63.79 | 23.19 | 4.85 |
+
+The 16 ordered rules match TCP destination port 443 at consecutive /32 hosts from 192.0.2.1 through 192.0.2.16. Only the first rule denies. All sources and source ports match. The packet source is 203.0.113.1 port 4321. The index covers TCP to 192.0.2.16/32 and skips 15 rules. The generated rule text has SHA-256 `4a01b07b98f50fd9f1a0cbbfeaabbfddbc1e4de00bd10c9ebb54ad8dbb5c8491`.
+
+| Input to one lookup | View size | One-time work measured separately |
+| --- | ---: | --- |
+| Borrowed slice | 16 bytes | Validation occurs during each linear lookup |
+| Prepared view | 24 bytes | 34.13 ns to validate and prepare |
+| Indexed view | 32 bytes | 15.63 ns to build one bucket from a prepared view |
+
+All three borrow the same 320 bytes of rules. Each packet occupies 16 bytes and each decision 24 bytes. The clients check the target layouts with `size_of_val`. These are type sizes. Compiler register allocation, stack high-water marks and process RSS are outside this comparison. See the [inspection of allocation paths](review-v0.0.2.md#lookup-evidence).
+
+Run from the repository root with the [verification environment](#verify-locally).
+
+```sh
+sha256sum src/lib.rt control/lookup_test.go
+(cd control && go test -count=1 -v -run '^TestLookupCosts$' .)
+```
+
+The source digests for this sample are `1677e6c5592074faf3244b882cbf6a97645906f814f965b48fb6f64fc35d5ee1` and `83b91901121790dde58621d65870ea89e1b433734d4cddc04a350055f46b853b`, respectively. The run used Linux x86-64, an AMD Ryzen 9 5900X, Go 1.24.4 and the pinned Rattle compiler.
+
+Inspection of the emitted x86-64 loops found a call to the classifier, the prepared scan or the indexed classifier on every iteration. The construction loops invoked policy validation and bucket selection respectively. The [allocation check](review-v0.0.2.md#lookup-evidence) also covered the library functions linked into all 14 clients.
+
+Each of the 14 clients must match its checked verdict. The driver discards one warm-up round, rotates the starting case and measures seven batches of 1,048,576 operations per client. The tables give median elapsed batch time divided by the operation count. Build time is excluded. Each batch includes one process launch and setup. Each lookup checks validity, action and the absolute winning index or its absence. The driver logs all sample durations. These warm, repeated-key measurements have no pass threshold and do not predict tail latency under production traffic.
+
 ## Offline semantic comparison
 
 The independent [Go analyzer](../control/diff.go) takes the current ACL, the candidate and a **separate operator-controlled** file. It writes a JSON report to stdout. It cannot apply changes. Run from the project root.

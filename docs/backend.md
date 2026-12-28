@@ -36,8 +36,21 @@ The generation is an external monotonic fence. The caller supplies authenticated
 
 The [test matrix](../control/backend_test.go) covers reordering, lossy imports, mutations, budget exhaustion, stale generations, changed kernel state, missing proofs, concurrent consumption, rejected batches, replacement, independent readback and rollback. Run `scripts/verify.sh --netns` to include it and the [larger regression fixtures](scaling.md).
 
-The [roundtrip fixture](../control/backend_test.go) captures a listing in one namespace and installs the old table in a fresh namespace for replacement and rollback. This tests the transaction bytes against the expected rules. A consumer still needs an integration check covering the entire sequence under one writer in a single live namespace.
+The [roundtrip fixture](../control/backend_test.go) separately checks a failed batch and recovery using a listing captured in another namespace. The [single-writer test](../control/live_test.go) keeps both reads and all transactions in one namespace.
 
 ## Limits
 
 Each policy or operator file is limited to 1 MiB. The table decoder accepts at most 4 MiB, 1,024 ACL rules and the fixed envelope. The combined rule limit is 2,112, the leaf limit is 2,048 and the proof timeout is 90 seconds. The default budget is 1,000,000 units, configurable up to 10,000,000. A limit can be reached before the maximum rule count.
+
+## Contract for an external writer
+
+For `nft-input-ipv4/v1` the consumer owns the entire namespace and the revision counter. Keep its exclusive writer lock from the first listing until recovery or successful readback. Record the generation, current policy, candidate, protected inputs, exact listing, approval report, batch digest and a trusted rollback plan together.
+
+1. Read the complete ruleset, verify it with `VerifyLive` and stop on any rejection. Keep protected inputs under operator control.
+2. Refresh the full listing from the same namespace. Confirm the generation under the same lock. Call `Consume` once with the current inputs and the original report. Discard the grant on any failure.
+3. Submit exactly the returned bytes in one nftables transaction. Read the whole ruleset again and require `CheckReadback` to succeed before publishing the new revision. Advance the generation on state changes, including rollback.
+4. If submission has an unknown outcome, keep the lock and compare live state to both expected policies. Never spend a grant twice. On a confirmed mismatch use the authorized recovery procedure, verify the restored rules and report any unresolved drift. Rollback restores policy semantics. Handles and counters can change.
+
+[TestSingleWriter](../control/live_test.go) keeps one isolated child alive through snapshot, recheck, replacement and rollback. The child alone writes to nftables. Its parent checks the original unauthorized UDP witness and then verifies the same candidate with an explicit exception. At every stage the child compares the Go reference decision with delivery and the expected counter increment on ports 42000 through 42003. This covers both ends of the permitted interval, both adjacent misses and the reported witness. The rollback plan is the original empty ACL under implicit deny.
+
+The fixture tests the contract under exclusive ownership. A deployment must supply its own authenticated generation store, crash recovery and writer fencing. Automatic acceptance of counter-only drift remains outside this profile.
