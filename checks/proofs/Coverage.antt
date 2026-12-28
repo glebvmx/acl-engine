@@ -17,15 +17,15 @@ pub record Span : Type 0 where
 abbrev pub span : ℕ → ℕ → Span
 span a b = record { lo = a; hi = b }
 
-abbrev In : ℕ → Span → Type 0
+abbrev pub In : ℕ → Span → Type 0
 In x s = (s.lo ≤ x) × (x ≤ s.hi)
 
 -- For a fixed positive divisor integer division preserves order.
-monotone : (x y d : ℕ) → 0 < d → x ≤ y → x / d ≤ y / d
+pub monotone : (x y d : ℕ) → 0 < d → x ≤ y → x / d ≤ y / d
 monotone x y d pos le =
   (le-div_iff_mul-le {k = d} {x = x / d} {y = y} pos).1 (le_trans (div-mul-le_self x d) le)
 
-positive : (e : ℕ) → 0 < 2 ^ e
+pub positive : (e : ℕ) → 0 < 2 ^ e
 positive e = pow-le-pow_right {n = 2} omega {i = 0} {j = e} omega
 
 abbrev block : Span → ℕ → Span
@@ -41,34 +41,34 @@ pub record Test : Type 0 where
   pub always : Bool
   pub never : Bool
 
-abbrev Exact : Test → Bool → Type 0
+abbrev pub Exact : Test → Bool → Type 0
 Exact t b = ((t.always ≡ true) → b ≡ true) × ((t.never ≡ true) → b ≡ false)
 
-abbrev both : Test → Test → Test
+abbrev pub both : Test → Test → Test
 both u v = record { always = u.always && v.always; never = u.never || v.never }
 
-both_ok : (u v : Test) (a b : Bool) → Exact u a → Exact v b → Exact (both u v) (a && b)
+pub both_ok : (u v : Test) (a b : Bool) → Exact u a → Exact v b → Exact (both u v) (a && b)
 both_ok u v a b x y = (λ h. grind_qf, λ h. grind_qf)
 
-abbrev fixed : Bool → Test
+abbrev pub fixed : Bool → Test
 fixed b = record { always = b; never = not b }
 
-fixed_ok : (b : Bool) → Exact (fixed b) b
+pub fixed_ok : (b : Bool) → Exact (fixed b) b
 fixed_ok b = (λ h. h, λ h. grind_qf)
 
-abbrev port : Span → ℕ → ℕ → Test
+abbrev pub port : Span → ℕ → ℕ → Test
 port s a b = record {
   always = leb a s.lo && leb s.hi b;
   never = ltb s.hi a || ltb b s.lo;
 }
 
-port_ok : (s : Span) (x a b : ℕ) → In x s → Exact (port s a b) (in_interval x a b)
+pub port_ok : (s : Span) (x a b : ℕ) → In x s → Exact (port s a b) (in_interval x a b)
 port_ok s x a b inside = (λ h. grind_qf, λ h. grind_qf)
 
-abbrev singleton : Span → ℕ → Test
+abbrev pub singleton : Span → ℕ → Test
 singleton s a = port s a a
 
-singleton_ok : (s : Span) (x a : ℕ) → In x s → Exact (singleton s a) (eqb x a)
+pub singleton_ok : (s : Span) (x a : ℕ) → In x s → Exact (singleton s a) (eqb x a)
 singleton_ok s x a inside = (λ h. grind_qf, λ h. grind_qf)
 
 abbrev addr : Span → ℕ → ℕ → Test
@@ -87,20 +87,20 @@ pub record Box : Type 0 where
   pub sport : Span
   pub dport : Span
 
-abbrev box : ℕ → Span → Span → Span → Span → Box
+abbrev pub box : ℕ → Span → Span → Span → Span → Box
 box t s d a b = record { protocol = t; src = s; dst = d; sport = a; dport = b }
 
 abbrev pub Inside : Packet → Box → Type 0
 Inside p b = (p.protocol ≡ b.protocol) × In p.src b.src × In p.dst b.dst
               × In p.sport b.sport × In p.dport b.dport
 
-abbrev corner : Box → Packet
+abbrev pub corner : Box → Packet
 corner b = record {
   src = b.src.lo; dst = b.dst.lo; protocol = b.protocol;
   sport = b.sport.lo; dport = b.dport.lo;
 }
 
-corner_in : (p : Packet) (b : Box) → Inside p b → Inside (corner b) b
+pub corner_in : (p : Packet) (b : Box) → Inside p b → Inside (corner b) b
 corner_in p b h = (refl, (omega, omega), (omega, omega), (omega, omega), (omega, omega))
 
 abbrev ports : Box → Rule → Test
@@ -128,7 +128,7 @@ test_ok p b r h =
   both_ok _ _ _ _ (both_ok _ _ _ _ (both_ok _ _ _ _ prot src) dst) (ports_ok p b r h)
 
 
-choose : {P : Type 0} → (b : Bool) → (b ≡ true → P) → (b ≡ false → P) → P
+pub choose : {P : Type 0} → (b : Bool) → (b ≡ true → P) → (b ≡ false → P) → P
 choose true t f = t refl
 choose false t f = f refl
 
@@ -212,10 +212,10 @@ narrow source_port f b = box b.protocol b.src b.dst (f b.sport) b.dport
 narrow destination_port f b = box b.protocol b.src b.dst b.sport (f b.dport)
 
 -- The cut stores the last integer on the left. Natural addition cannot wrap.
-abbrev left : Axis → ℕ → Box → Box
+abbrev pub left : Axis → ℕ → Box → Box
 left a n = narrow a (λ s. span s.lo n)
 
-abbrev right : Axis → ℕ → Box → Box
+abbrev pub right : Axis → ℕ → Box → Box
 right a n = narrow a (λ s. span (n + 1) s.hi)
 
 join : (c : Policies) (a : Axis) (n : ℕ) (b : Box) →

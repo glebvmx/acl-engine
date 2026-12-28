@@ -190,7 +190,7 @@ The Python traversal, volume counts, equivalence and shadowing reports have no m
 
 ## Dual-stack reference domain
 
-[Network.antt](../checks/proofs/Network.antt) defines the first part of v0.8.0. It is a specification for future verification. The current JSON policy, Rattle classifier, Go adapter and generated Linux table remain IPv4-only. They cannot authorize IPv6 changes.
+[Network.antt](../checks/proofs/Network.antt) defines the domain for [offline dual-stack verification](profile.md). The Rattle classifier, Go adapter and generated Linux table remain IPv4-only. They cannot authorize IPv6 changes.
 
 Headers and rule predicates carry the IP version explicitly. The domain uses mathematical naturals in network byte order. IPv4 addresses must fit 32 bits and IPv6 addresses must fit 128 bits. A prefix of length `k` selects equal integer block numbers after division by `2^(width-k)`. The prefix length must be in the inclusive interval from zero to the address width. Matching assumes valid headers and a fully validated rule list.
 

@@ -106,16 +106,20 @@ def service_cases():
             print(f"ICMP {source} -> {dest[0]}  reply={allowed}")
 
 
+def check_fresh(parent):
+    if os.readlink("/proc/self/ns/net") == parent:
+        raise RuntimeError("Run via verify.sh in a fresh network namespace")
+    interfaces = [x["ifname"] for x in json.loads(run("ip", "-j", "link", "show"))]
+    if interfaces != ["lo"]:
+        raise RuntimeError(f"Unexpected interfaces {interfaces}")
+
+
 def check():
     edge = sys.argv[2:] == ["--approved-edge"]
     only_transaction = edge or sys.argv[2:] == ["--approved-transaction"]
     if len(sys.argv) < 2 or (len(sys.argv) != 2 and not only_transaction):
         raise RuntimeError("Expected the parent network namespace")
-    if os.readlink("/proc/self/ns/net") == sys.argv[1]:
-        raise RuntimeError("Run via verify.sh in a fresh network namespace")
-    interfaces = [x["ifname"] for x in json.loads(run("ip", "-j", "link", "show"))]
-    if interfaces != ["lo"]:
-        raise RuntimeError(f"Unexpected interfaces {interfaces}")
+    check_fresh(sys.argv[1])
     run("ip", "link", "set", "lo", "up")
     if only_transaction:
         replacement_cases(sys.stdin.buffer.read(), edge=edge)

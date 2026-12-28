@@ -1,0 +1,123 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Names are interned once against the operator snapshot. Zero denotes
+-- absence and one is reserved for the residual class, including future links.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+from native.Bool use eqb, leb, ltb
+from std.Bool use Bool, true, false, cond, not, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Path use refl, ◌≡◌
+
+pub record Context : Type 0 where
+  pub incoming : ℕ
+  pub outgoing : ℕ
+
+abbrev pub pair : ℕ → ℕ → Context
+pair i o = record { incoming = i; outgoing = o }
+
+-- The list contains the zone of each named interface, starting at ID 2.
+abbrev count : List ℕ → ℕ
+count [] = 0
+count (_ ∷ rest) = count rest + 1
+
+abbrev pub last : List ℕ → ℕ
+last zs = count zs + 1
+
+abbrev pub valid_zones : List ℕ → Bool
+valid_zones [] = true
+valid_zones (z ∷ zs) = ltb 1 z && valid_zones zs
+
+abbrev pub slot : List ℕ → ℕ → ℕ
+slot zs i = cond (leb i (last zs)) i 1
+
+pub bounded : (zs : List ℕ) (i : ℕ) → slot zs i ≤ last zs
+bounded zs i = grind_qf
+
+pub fixed : (zs : List ℕ) (i : ℕ) → i ≤ last zs → slot zs i ≡ i
+fixed zs i h = grind_qf
+
+pub residual : (zs : List ℕ) (i : ℕ) → last zs + 1 ≤ i → slot zs i ≡ 1
+residual zs i h = grind_qf
+
+pub absent : (zs : List ℕ) (i : ℕ) → eqb (slot zs i) 0 ≡ eqb i 0
+absent zs i = grind_qf
+
+abbrev pub project : List ℕ → Context → Context
+project zs c = pair (slot zs c.incoming) (slot zs c.outgoing)
+
+pub idempotent : (zs : List ℕ) (c : Context) →
+    project zs (project zs c) ≡ project zs c
+idempotent zs c = λ t. pair
+  (fixed zs _ (bounded zs c.incoming) t) (fixed zs _ (bounded zs c.outgoing) t)
+
+-- Direction follows from presence. No valid input has two absent sides.
+abbrev pub direction : Context → ℕ
+direction c = cond (eqb c.incoming 0) (cond (eqb c.outgoing 0) 0 3)
+  (cond (eqb c.outgoing 0) 1 2)
+
+pub direction_preserved : (zs : List ℕ) (c : Context) →
+    direction (project zs c) ≡ direction c
+direction_preserved zs c = grind_qf (absent zs c.incoming, absent zs c.outgoing)
+
+abbrev lookup : List ℕ → ℕ → ℕ → ℕ
+lookup [] i n = 1
+lookup (z ∷ zs) i n = cond (eqb i n) z (lookup zs i (n + 1))
+
+abbrev pub zone : List ℕ → ℕ → ℕ
+zone zs i = cond (eqb i 0) 0 (lookup zs i 2)
+
+pub data Selector : Type 0 where
+  any_side : Selector
+  no_side : Selector
+  other : Selector
+  named : ℕ → Bool → Selector
+  in_zone : ℕ → Bool → Selector
+
+abbrev known : List ℕ → ℕ → Bool
+known [] z = false
+known (v ∷ vs) z = eqb z v || known vs z
+
+abbrev valid_selector : List ℕ → Selector → Bool
+valid_selector zs any_side = true
+valid_selector zs no_side = true
+valid_selector zs other = true
+valid_selector zs (named i _) = ltb 1 i && leb i (last zs)
+valid_selector zs (in_zone z _) = known zs z
+
+abbrev compare : ℕ → ℕ → Bool → Bool
+compare actual expected negative = cond negative (not (eqb actual expected)) (eqb actual expected)
+
+-- A negated interface match requires a present interface just like a
+-- positive match. Missing and unmatched interfaces are distinct classes.
+abbrev pub selects : List ℕ → Selector → ℕ → Bool
+selects zs any_side i = true
+selects zs no_side i = eqb i 0
+selects zs other i = eqb i 1
+selects zs (named k neg) i = ltb 0 i && compare i k neg
+selects zs (in_zone k neg) i = ltb 0 i && compare (zone zs i) k neg
+
+pub record Guard : Type 0 where
+  pub path : ℕ
+  pub ingress : Selector
+  pub egress : Selector
+
+abbrev pub valid_guard : List ℕ → Guard → Bool
+valid_guard zs g = leb g.path 3 && valid_selector zs g.ingress && valid_selector zs g.egress
+
+abbrev pub matches_guard : List ℕ → Guard → Context → Bool
+matches_guard zs g c =
+  (eqb g.path 0 || eqb g.path (direction c)) &&
+  selects zs g.ingress c.incoming && selects zs g.egress c.outgoing
+
+pub same_class : (zs : List ℕ) (g : Guard) (a b : Context) →
+    project zs a ≡ project zs b →
+    matches_guard zs g (project zs a) ≡ matches_guard zs g (project zs b)
+same_class zs g a b eq = λ t. matches_guard zs g (eq t)
+
+pub residual_negative : selects (2 ∷ 3 ∷ []) (in_zone 2 true) 1 ≡ true
+residual_negative = refl
+
+pub absent_negative : selects (2 ∷ 3 ∷ []) (in_zone 2 true) 0 ≡ false
+absent_negative = refl
+
+pub unmapped_zone : valid_selector (2 ∷ 3 ∷ []) (in_zone 4 true) ≡ false
+unmapped_zone = refl

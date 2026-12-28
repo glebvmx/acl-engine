@@ -16,7 +16,7 @@ Versions are development targets. The first 16 checks cover the [stateless IPv4 
 | v0.6.0 | Optimized classifier | Checked | [Shared validation and indexed lookups](docs/verification.md#indexed-lookups) preserve the full decision. [AnTT proof](proofs/Indexed.antt) and [EDGE-IN comparison](scripts/index_fixture.py). |
 | v0.7.0 | Control-plane integration | Checked within limits | [Go adapter and isolated rollback](docs/linux.md#go-control-plane) cover the supported IPv4 table. Production integration remains outside this library. |
 | v0.7.1 | Verification hardening | Checked | [Snapshot and rollback tests](control/verify_test.go), [full-size equivalence](scripts/test_certificates.py) and [measurements](docs/scaling.md). |
-| v0.8.0 | Extended packet model | In progress | [Dual-stack domain and prefix checks](docs/verification.md#dual-stack-reference-domain). Interface contexts and whole-policy coverage remain open. |
+| v0.8.0 | Extended packet model | Checked within limits | [Dual-stack proofs, replay and interface tests](docs/profile.md) cover stateless decisions. Live integration remains outside this profile. |
 | v0.9.0 | nftables execution model | Planned | Families, chain evaluation, hooks, priorities and policies. |
 | v0.10.0 | Stateful verification | Planned | Connection state, transitions and reply traffic. |
 | v0.11.0 | NAT verification | Planned | Address and port transformations, including reverse traffic. |
@@ -72,9 +72,9 @@ For each extension, publish the model, AnTT claims and limits, a working verifie
 ### v0.8.0 · Extended packet model
 
 - [x] Specify dual-stack packet and rule domains, including IPv6 prefixes /0 through /128, transport bounds, ICMP families and explicit fragment handling.
-- [ ] Bind interface identifiers, zones and direction to a complete operator snapshot. Define absent interfaces, unmatched interfaces and negated predicates.
-- [ ] Prove ordered classification and coverage over disjoint address and interface classes, including the residual class. Check projection against the IPv4 reference.
-- [ ] Check LAN and WAN packets with identical addresses and ports, IPv6 boundaries, unknown zones and invalid combinations. Return a replayable witness with the relevant context.
+- [x] Bind interface identifiers, zones and direction to a complete operator snapshot. Define absent interfaces, unmatched interfaces and negated predicates.
+- [x] Prove ordered classification and coverage over disjoint address and interface classes, including the residual class. Check projection against the IPv4 reference.
+- [x] Check LAN and WAN packets with identical addresses and ports, IPv6 boundaries, unknown zones and invalid combinations. Return a replayable witness with the relevant context.
 
 ### v0.9.0 · nftables execution model
 

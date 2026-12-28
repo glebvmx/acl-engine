@@ -1,0 +1,15 @@
+{
+  "interfaces": {"lan0": "LAN", "wan0": "WAN"},
+  "exceptions": [
+    {"action":"permit","direction":"input","iif":"zone:LAN","src":"127.0.0.1/32","dst":"127.0.0.1/32","protocol":"udp","sport":[43000,43000],"dport":[42000,42000]},
+    {"action":"permit","direction":"input","iif":"zone:LAN","src":"::1/128","dst":"::1/128","protocol":"udp","sport":[43000,43000],"dport":[42000,42000]},
+    {"action":"permit","direction":"input","iif":"zone:WAN","src":"::1/128","dst":"::1/128","protocol":"udp","sport":[43000,43000],"dport":[42000,42000]}
+  ],
+  "management": [
+    {"action":"permit","direction":"input","iif":"zone:LAN","src":"127.0.0.1/32","dst":"127.0.0.1/32","protocol":"udp","sport":[43000,43000],"dport":[42000,42000]},
+    {"action":"permit","direction":"input","iif":"zone:LAN","src":"::1/128","dst":"::1/128","protocol":"udp","sport":[43000,43000],"dport":[42000,42000]}
+  ],
+  "forbidden": [
+    {"action":"permit","direction":"input","iif":"zone:WAN","src":"::1/128","dst":"::1/128","protocol":"udp","sport":[43000,43000],"dport":[42000,42000]}
+  ]
+}

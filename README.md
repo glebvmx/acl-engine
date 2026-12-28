@@ -74,6 +74,8 @@ Add `--nft` to an operator verification to produce a checked transaction on PASS
 
 ## Scope and limits
 
+The [dual-stack verifier](docs/profile.md) checks IPv4 and IPv6 policies offline with interface names, zones and direction. It has its own input format and limits. The following limits apply to the IPv4 adapter.
+
 - **Model** — stateless IPv4, TCP, UDP and ICMP. Includes CIDRs from `/0` to `/32` and inclusive TCP/UDP port ranges. ICMP type and code, IPv6, fragments, NAT, routing, connection tracking and interface identity are outside the model.
 - **Proof budget** — up to 1,024 rules per ACL and 2,112 rules across all five, with at most 2,048 leaves in a positive certificate and a 90-second proof-check timeout. The work budget may run out first. See the [128/131-rule example and scaling measurements](docs/scaling.md).
 - **Trust boundary** — raw JSON parsing and field projection remain trusted. The bulk Python diff, volume counts and list of shadowed rules remain diagnostic. The [nftables subset](docs/linux.md) has independent translation checks and isolated UDP, TCP and ICMP tests. The kernel and translation layer remain outside the formal proof.

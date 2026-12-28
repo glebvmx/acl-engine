@@ -19,10 +19,10 @@ pub record Predicate : Type 0 where
 abbrev supported : ℕ → Bool
 supported f = eqb f 4 || eqb f 6
 
-abbrev width : ℕ → ℕ
+abbrev pub width : ℕ → ℕ
 width f = cond (eqb f 4) 32 128
 
-abbrev control : ℕ → ℕ → Bool
+abbrev pub control : ℕ → ℕ → Bool
 control f proto = eqb proto (cond (eqb f 4) 1 58)
 
 abbrev addresses : ℕ → ℕ → ℕ → Bool

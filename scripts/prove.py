@@ -49,7 +49,7 @@ def run_check(command, timeout):
         return subprocess.CompletedProcess(command, child.returncode, stdout, stderr)
 
 
-def check_term(term, link, *, shadow=False):
+def check_term(term, link, *, shadow=False, profile=False):
     """Type-check the claim and the independent input binding in the same target."""
     with TemporaryDirectory(dir=WORK, prefix="proof_") as tmp:
         package = Path(tmp).absolute().relative_to(Path.cwd())
@@ -70,6 +70,13 @@ def check_term(term, link, *, shadow=False):
         if shadow:
             files[proofs / "Lib.antt"] += b"pub mod Shadow\n"
             files[proofs / "Shadow.antt"] = Path("checks/proofs/Shadow.antt").read_bytes()
+        if profile:
+            for module in ("Network", "Interfaces", "Profile"):
+                files[proofs / f"{module}.antt"] = Path(f"checks/proofs/{module}.antt").read_bytes()
+            files[proofs / "Lib.antt"] = (b"pub mod Coverage\npub mod Network\npub mod Interfaces\n"
+                                          b"pub mod Profile\npub mod Certificate\npub mod Binding\n")
+            for module in ("Input", "PacketSets"):
+                del files[proofs / f"{module}.antt"]
         for path, data in files.items():
             path.write_bytes(data)
         # No paths or values from JSON are passed as commands, names or options.
@@ -84,9 +91,13 @@ def check_term(term, link, *, shadow=False):
             raise ValueError("proof inputs changed while checking")
         if not all((base / f"check_acl.{suffix}").stat().st_size for suffix in ("theorem", "typing")):
             raise ValueError("missing theorem or typing evidence")
-        hashes = {"coverage_sha256": digest(files[proofs / "Coverage.antt"]),
-                  "packet_sets_sha256": digest(files[proofs / "PacketSets.antt"]),
-                  "input_model_sha256": digest(files[proofs / "Input.antt"])}
+        hashes = {"coverage_sha256": digest(files[proofs / "Coverage.antt"])}
+        if profile:
+            for module in ("Network", "Interfaces", "Profile"):
+                hashes[module.lower() + "_sha256"] = digest(files[proofs / f"{module}.antt"])
+        else:
+            hashes.update(packet_sets_sha256=digest(files[proofs / "PacketSets.antt"]),
+                          input_model_sha256=digest(files[proofs / "Input.antt"]))
         if shadow:
             hashes["shadow_sha256"] = digest(files[proofs / "Shadow.antt"])
         return hashes, b""
@@ -104,11 +115,11 @@ def save_term(term):
     return str(path)
 
 
-def checked_evidence(term, link, snapshots, *, shadow=False):
+def checked_evidence(term, link, snapshots, *, shadow=False, profile=False):
     WORK.mkdir(exist_ok=True)
     with (WORK / "verify.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        hashes, log = check_term(term, link, shadow=shadow)
+        hashes, log = check_term(term, link, shadow=shadow, profile=profile)
         if hashes is None:
             (WORK / "proof-error.log").write_bytes(log)
             raise ValueError("AnTT check incomplete or rejected, see .work/proof-error.log")

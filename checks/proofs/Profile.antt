@@ -1,0 +1,271 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Ordered dual-stack policies. A guard miss still consumes a rule index.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌/◌, ◌^◌, ◌≤◌
+from native.Bool use eqb, leb, ltb
+from std.Bool use Bool, cond, false, true, not, true≢false, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Option use none, some
+from std.Path use refl, ap, subst, sym, ◌∙◌, ◌≡◌
+from Rattle.rattle_net_acl.specs use Packet, Rule, Decision, Audit, evidence, first, in_interval
+from Rattle.check_acl.crate.proofs.Network use
+  Header, Predicate, predicate_ok, header_ok, hit, v4_rule, prefix, width, control
+from Rattle.check_acl.crate.proofs.Interfaces use
+  Guard, Context, pair, direction, project, bounded, last, any_side, valid_guard, valid_zones, matches_guard
+from Rattle.check_acl.crate.proofs.Coverage use
+  Span, span, In, monotone, positive, Test, Exact, both, fixed, both_ok, fixed_ok,
+  singleton, singleton_ok, port, port_ok, Box, box, Inside, corner, corner_in,
+  clean, choose, Tree, leaf, cut, Axis, source, destination, source_port, destination_port, left, right
+
+pub record Entry : Type 0 where
+  pub guard : Guard
+  pub predicate : Predicate
+
+pub record Policy : Type 0 where
+  pub zones : List ℕ
+  pub current : List Entry
+  pub candidate : List Entry
+  pub exceptions : List Entry
+  pub management : List Entry
+  pub forbidden : List Entry
+
+abbrev entries_ok : List ℕ → List Entry → Bool
+entries_ok zs [] = true
+entries_ok zs (r ∷ rs) =
+  valid_guard zs r.guard && predicate_ok r.predicate && entries_ok zs rs
+
+abbrev pub valid : Policy → Bool
+valid s = valid_zones s.zones && entries_ok s.zones s.current && entries_ok s.zones s.candidate &&
+  entries_ok s.zones s.exceptions && entries_ok s.zones s.management && entries_ok s.zones s.forbidden
+
+pub record Key : Type 0 where
+  pub zones : List ℕ
+  pub path : Context
+  pub family : ℕ
+
+abbrev key : Policy → Context → ℕ → Key
+key s c f = record { zones = s.zones; path = c; family = f }
+
+abbrev header : ℕ → Packet → Header
+header f p = record { family = f; fragment = false; packet = p }
+
+abbrev accepts : Key → Packet → Entry → Bool
+accepts k p r = matches_guard k.zones r.guard k.path && hit (header k.family p) r.predicate
+
+abbrev pub winner : Key → Packet → ℕ → List Entry → Decision
+winner k p i [] = record { valid = true; permit = false; index = none }
+winner k p i (r ∷ rs) = cond (accepts k p r)
+  (record { valid = true; permit = r.predicate.rule.permit; index = some i })
+  (winner k p (i + 1) rs)
+
+abbrev lift : List Rule → List Entry
+lift [] = []
+lift (r ∷ rs) = record {
+  guard = record { path = 0; ingress = any_side; egress = any_side };
+  predicate = v4_rule r
+} ∷ lift rs
+
+pub ipv4_order : (s : Policy) (c : Context) (p : Packet) (i : ℕ) (rs : List Rule) →
+    winner (key s c 4) p i (lift rs) ≡ first p i rs
+ipv4_order s c p i [] = refl
+ipv4_order s c p i (r ∷ rs) = grind_qf (ipv4_order s c p (i + 1) rs)
+
+abbrev pub audit : Policy → Context → ℕ → Packet → Audit
+audit s c f p =
+  let d = winner (key s c f) p 0 in
+  evidence (d s.current) (d s.candidate) (d s.exceptions) (d s.management) (d s.forbidden)
+
+abbrev quotient : Span → ℕ → Span
+quotient b n = span (b.lo / 2 ^ n) (b.hi / 2 ^ n)
+
+abbrev address : ℕ → Span → ℕ → ℕ → Test
+address f b a n = both (fixed (leb n (width f)))
+  (singleton (quotient b (width f - n)) (a / 2 ^ (width f - n)))
+
+address_ok : (f : ℕ) (b : Span) (x a n : ℕ) → In x b →
+    Exact (address f b a n) (prefix f x a n)
+address_ok f b x a n h =
+  let e = width f - n in
+  let inside : In (x / 2 ^ e) (quotient b e) =
+      (monotone b.lo x _ (positive e) h.0, monotone x b.hi _ (positive e) h.1) in
+  let test = singleton_ok _ _ (a / 2 ^ e) inside in
+  (λ v. grind_qf, λ v. grind_qf)
+
+abbrev ports : ℕ → Box → Rule → Test
+ports f b r = cond (control f b.protocol) (fixed true)
+  (both (port b.sport r.sport_lo r.sport_hi) (port b.dport r.dport_lo r.dport_hi))
+
+ports_ok : (f : ℕ) (b : Box) (p : Packet) (r : Rule) → Inside p b →
+    Exact (ports f b r) (control f p.protocol ||
+      (in_interval p.sport r.sport_lo r.sport_hi && in_interval p.dport r.dport_lo r.dport_hi))
+ports_ok f b p r h =
+  let x = port_ok b.sport p.sport r.sport_lo r.sport_hi h.3 in
+  let y = port_ok b.dport p.dport r.dport_lo r.dport_hi h.4 in
+  (λ v. grind_qf, λ v. grind_qf)
+
+abbrev test : Key → Box → Entry → Test
+test k b e =
+  let r = e.predicate.rule in
+  both (fixed (matches_guard k.zones e.guard k.path))
+    (both (fixed (eqb k.family e.predicate.family))
+      (both (both (both (fixed (eqb b.protocol r.protocol))
+        (address k.family b.src r.src r.src_prefix))
+        (address k.family b.dst r.dst r.dst_prefix)) (ports k.family b r)))
+
+test_ok : (k : Key) (b : Box) (p : Packet) (e : Entry) → Inside p b →
+    Exact (test k b e) (accepts k p e)
+test_ok k b p e h =
+  let r = e.predicate.rule in
+  let prot : Exact (fixed (eqb b.protocol r.protocol)) (eqb p.protocol r.protocol)
+      = (λ v. grind_qf, λ v. grind_qf) in
+  let src = address_ok k.family b.src p.src r.src r.src_prefix h.1 in
+  let dst = address_ok k.family b.dst p.dst r.dst r.dst_prefix h.2 in
+  both_ok _ _ _ _ (fixed_ok _) (both_ok _ _ _ _ (fixed_ok _)
+    (both_ok _ _ _ _ (both_ok _ _ _ _ (both_ok _ _ _ _ prot src) dst) (ports_ok k.family b p r h)))
+
+abbrev uniform : Key → Box → List Entry → Bool
+uniform k b [] = true
+uniform k b (r ∷ rs) = (test k b r).always || ((test k b r).never && uniform k b rs)
+
+pub ordered : (k : Key) (b : Box) (p : Packet) (i : ℕ) (rs : List Entry) →
+    Inside p b → uniform k b rs ≡ true → winner k p i rs ≡ winner k (corner b) i rs
+ordered k b p i [] h ok = refl
+ordered k b p i (r ∷ rs) h ok =
+  let a = test_ok k b p r h in
+  let d = test_ok k b (corner b) r (corner_in p b h) in
+  choose (test k b r).always
+    (λ yes. grind_qf (a.0 yes, d.0 yes))
+    (λ no.
+      let miss : (test k b r).never ≡ true = grind_qf in
+      grind_qf (a.1 miss, d.1 miss, ordered k b p (i + 1) rs h grind_qf))
+
+abbrev settled : Policy → Context → ℕ → Box → Bool
+settled s c f b =
+  let ok = uniform (key s c f) b in
+  ok s.current && ok s.candidate && ok s.exceptions && ok s.management && ok s.forbidden
+
+audit_same : (s : Policy) (c : Context) (f : ℕ) (b : Box) (p : Packet) →
+    Inside p b → settled s c f b ≡ true → audit s c f p ≡ audit s c f (corner b)
+audit_same s c f b p h ok =
+  let k = key s c f in
+  let a = ordered k b p 0 s.current h grind_qf in
+  let d = ordered k b p 0 s.candidate h grind_qf in
+  let e = ordered k b p 0 s.exceptions h grind_qf in
+  let m = ordered k b p 0 s.management h grind_qf in
+  let g = ordered k b p 0 s.forbidden h grind_qf in
+  λ i. evidence (a i) (d i) (e i) (m i) (g i)
+
+abbrev Safe : Policy → Context → ℕ → Box → Type 0
+Safe s c f b = (p : Packet) → Inside p b → ltb 0 (direction c) ≡ true →
+    clean (audit s c f p) ≡ true
+
+abbrev pub check : Policy → Context → ℕ → Box → Tree → Bool
+check s c f b leaf = eqb (direction c) 0 ||
+  (settled s c f b && clean (audit s c f (corner b)))
+check s c f b (cut a n l r) =
+  check s c f (left a n b) l && check s c f (right a n b) r
+
+-- Each cut joins disjoint children. Membership at the shared endpoint
+-- belongs to the left child only.
+pub disjoint : (x n : ℕ) → x ≤ n → (n + 1 ≤ x) → ⊥
+disjoint x n le gt = omega
+
+join : (s : Policy) (c : Context) (f : ℕ) (a : Axis) (n : ℕ) (b : Box) →
+    Safe s c f (left a n b) → Safe s c f (right a n b) → Safe s c f b
+join s c f source n b l r p h v =
+  choose (leb p.src n)
+    (λ le. l p (h.0, (h.1.0, grind_qf), h.2, h.3, h.4) v)
+    (λ gt. r p (h.0, (grind_qf, h.1.1), h.2, h.3, h.4) v)
+join s c f destination n b l r p h v =
+  choose (leb p.dst n)
+    (λ le. l p (h.0, h.1, (h.2.0, grind_qf), h.3, h.4) v)
+    (λ gt. r p (h.0, h.1, (grind_qf, h.2.1), h.3, h.4) v)
+join s c f source_port n b l r p h v =
+  choose (leb p.sport n)
+    (λ le. l p (h.0, h.1, h.2, (h.3.0, grind_qf), h.4) v)
+    (λ gt. r p (h.0, h.1, h.2, (grind_qf, h.3.1), h.4) v)
+join s c f destination_port n b l r p h v =
+  choose (leb p.dport n)
+    (λ le. l p (h.0, h.1, h.2, h.3, (h.4.0, grind_qf)) v)
+    (λ gt. r p (h.0, h.1, h.2, h.3, (grind_qf, h.4.1)) v)
+
+sound : (s : Policy) (c : Context) (f : ℕ) (b : Box) (t : Tree) →
+    check s c f b t ≡ true → Safe s c f b
+sound s c f b leaf ok = λ p h v. ap clean (audit_same s c f b p h grind_qf) ∙ grind_qf
+sound s c f b (cut a n l r) ok = join s c f a n b
+  (sound s c f (left a n b) l grind_qf) (sound s c f (right a n b) r grind_qf)
+
+abbrev root : ℕ → ℕ → ℕ → Box
+root f t hi =
+  let ip = span 0 (2 ^ width f - 1) in
+  box t ip ip (span 0 hi) (span 0 hi)
+
+pub record Family : Type 0 where
+  pub tcp : Tree
+  pub udp : Tree
+  pub icmp : Tree
+
+abbrev pub verify : Policy → Context → ℕ → Family → Bool
+verify s c f a =
+  check s c f (root f 6 65535) a.tcp && check s c f (root f 17 65535) a.udp &&
+  check s c f (root f (cond (eqb f 4) 1 58) 0) a.icmp
+
+abbrev At : Policy → Context → ℕ → Type 0
+At s c f = (p : Packet) → header_ok (header f p) ≡ true →
+   ltb 0 (direction c) ≡ true → clean (audit s c f p) ≡ true
+
+family_ok : (s : Policy) (c : Context) (f : ℕ) (a : Family) →
+    verify s c f a ≡ true → At s c f
+family_ok s c f a ok p v d =
+  let src : p.src ≤ 2 ^ width f - 1 = grind_qf in
+  let dst : p.dst ≤ 2 ^ width f - 1 = grind_qf in
+  choose (eqb p.protocol 6)
+    (λ yes. sound s c f (root f 6 65535) a.tcp grind_qf p
+       (grind_qf, (omega, src), (omega, dst), (omega, grind_qf), (omega, grind_qf)) d)
+    (λ nt. choose (eqb p.protocol 17)
+      (λ yes. sound s c f (root f 17 65535) a.udp grind_qf p
+        (grind_qf, (omega, src), (omega, dst), (omega, grind_qf), (omega, grind_qf)) d)
+      (λ nu. sound s c f (root f (cond (eqb f 4) 1 58) 0) a.icmp grind_qf p
+        (grind_qf, (omega, src), (omega, dst), (omega, grind_qf), (omega, grind_qf)) d))
+
+abbrev pub Cell : Policy → ℕ → ℕ → Type 0
+Cell s i o = At s (pair i o) 4 × At s (pair i o) 6
+
+pub cell : (s : Policy) (i o : ℕ) (v4 v6 : Family) →
+    verify s (pair i o) 4 v4 ≡ true → verify s (pair i o) 6 v6 ≡ true → Cell s i o
+cell s i o v4 v6 ok4 ok6 =
+  (family_ok s (pair i o) 4 v4 ok4, family_ok s (pair i o) 6 v6 ok6)
+
+-- A dependent proof table, with no wildcard branch for missing cells.
+abbrev pub Through : (ℕ → Type 0) → ℕ → Type 0
+Through P n = (i : ℕ) → i ≤ n → P i
+
+pub begin : (P : ℕ → Type 0) → P 0 → Through P 0
+begin P base i h = let eq : 0 ≡ i = omega in subst P eq base
+
+pub extend : (P : ℕ → Type 0) (n : ℕ) → Through P n → P (n + 1) → Through P (n + 1)
+extend P n prev next i h = choose (leb i n)
+    (λ le. prev i grind_qf)
+    (λ gt. let eq : n + 1 ≡ i = grind_qf in subst P eq next)
+
+abbrev pub Row : Policy → ℕ → Type 0
+Row s i = Through (Cell s i) (last s.zones)
+
+abbrev pub Preserved : Policy → Type 0
+Preserved s = (h : Header) (c : Context) → header_ok h ≡ true →
+  ltb 0 (direction (project s.zones c)) ≡ true →
+  clean (audit s (project s.zones c) h.family h.packet) ≡ true
+
+pub certify : (s : Policy) → valid s ≡ true →
+    Through (Row s) (last s.zones) → (valid s ≡ true) × Preserved s
+certify s ok grid = (ok, λ h c v d.
+  let q = grid _ (bounded s.zones c.incoming) _ (bounded s.zones c.outgoing) in
+  let at : At s (project s.zones c) h.family =
+      choose (eqb h.family 4)
+        (λ yes. let eq : 4 ≡ h.family = grind_qf in subst (At s (project s.zones c)) eq q.0)
+        (λ no. let eq : 6 ≡ h.family = grind_qf in subst (At s (project s.zones c)) eq q.1) in
+  at h.packet grind_qf d)
+
+pub refute : (s : Policy) (h : Header) (c : Context) → header_ok h ≡ true →
+    ltb 0 (direction (project s.zones c)) ≡ true →
+    clean (audit s (project s.zones c) h.family h.packet) ≡ false → Preserved s → ⊥
+refute s h c vh vc bad ok = true≢false (sym (ok h c vh vc) ∙ bad)

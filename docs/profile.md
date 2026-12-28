@@ -1,0 +1,40 @@
+# Dual-stack policy verification
+
+The offline `dual-stack/v1` profile checks the [packet domain](verification.md#dual-stack-reference-domain) for every input, forward and output interface pair. A PASS covers the supplied policy at that boundary. It cannot authorize a Linux transaction. The Go adapter and the Rattle packet classifier continue to use the IPv4 format.
+
+## Try the two candidates
+
+Run from the repository root with the [pinned toolchain](verification.md#verify-locally). The rejected candidate opens the same UDP service on WAN as on LAN. Although the exception set covers WAN, the isolation invariant still blocks it.
+
+```sh
+check_profile() {
+    python3 -BEs scripts/profile.py examples/current.json "$1" --operator examples/profile-operator.json "${@:2}"
+}
+check_profile examples/profile-approved.json
+check_profile examples/profile-rejected.json > .work/wan.json || test "$?" = 1
+check_profile examples/profile-rejected.json --replay .work/wan.json || test "$?" = 1
+```
+
+The exit codes are 0 for PASS, 1 for FAIL and 2 for UNKNOWN. Only the first is a positive result. A FAIL contains one checked packet and all violations on that packet, including both decisions and zero-based rule indices. An implicit deny has a null index. Replay requires the same bytes in all three inputs, recomputes both decisions and operator predicates and builds fresh evidence. It ignores previously reported proof paths.
+
+## Inputs and meaning
+
+Current and candidate are ordered rule arrays. The [operator document](../examples/profile-operator.json) supplies an interface-to-zone dictionary and three ordered arrays. The first matching action wins in each array, with implicit deny. A new permit must be covered by `exceptions`. Every permit in `management` must survive and every permit in `forbidden` must be denied. Conflicting constraints cannot pass.
+
+Each rule specifies `src` and `dst` CIDRs of one family, `action` (permit or deny) and `protocol` (tcp, udp, icmp for IPv4 or icmpv6 for IPv6). Host bits are masked. TCP and UDP require inclusive `sport` and `dport` intervals. ICMP cannot specify ports. Unsupported fields, unresolved names and impossible contexts fail validation, including in shadowed rules.
+
+| Optional field | Values |
+| --- | --- |
+| `direction` | `any` by default. Input has only ingress, output only egress, forward has both. Use lowercase `input`, `output` or `forward`. |
+| `iif`, `oif` | `*` by default, including absence. `absent` means no interface on that side. `other` means present and outside the dictionary. |
+| Named selector on either side | `name:lan0` or `zone:LAN`. Prefixing either with `!` requires a present interface and includes the residual class. |
+
+Names and zones are case-sensitive ASCII strings of 1–15 letters, digits, underscores, hyphens or dots, with no leading dot. The operator supplies the complete dictionary for named matches. Unknown packet interfaces have no named zone. On a change of membership or name, verify again. This profile considers all possible interface pairs without assuming route reachability, NAT, connection state or other chains. Fragmented or incomplete packets are excluded.
+
+## Evidence and limits
+
+[Interfaces.antt](../checks/proofs/Interfaces.antt) projects arbitrary interface identifiers into absent, residual and one slot for each sorted name. Projection is bounded and idempotent and preserves direction. [Profile.antt](../checks/proofs/Profile.antt) checks a dependent table with every pair of slots, both families and all three protocols per family. Each cut partitions a closed box. A leaf has to establish uniform first-match decisions on the original lists for all five predicates. The theorem `ipv4_order` relates unconstrained IPv4 rules to the original specification. A counterexample proves the negation of preservation.
+
+The second AnTT module checks the normalized policy, name and zone dictionaries and the reported witness against the submitted inputs. JSON parsing, normalization, name interning, the toolchain and the supplied inventory remain trusted. The [namespace fixture](../scripts/profile_netns.py) compares UDP delivery and per-rule counters on a renamed loopback link to the model for both families and both candidates. This tests the examples only.
+
+The checker accepts at most 12 named interfaces, 256 total rules and 1 MiB per document. It bounds positive proofs at 2,048 leaves and AnTT at 90 seconds. The default work budget is 1,000,000, configurable with `--budget` from 1 to 10,000,000. Exhaustion, incomplete checks and invalid inputs yield UNKNOWN.
