@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 set -euo pipefail
 cd "$(dirname "$0")/.."
-if (( $# > 1 )) || [[ $# == 1 && $1 != --netns && $1 != --go ]]; then
-    echo "Usage: scripts/verify.sh [--netns|--go]" >&2
+if (( $# > 1 )) || [[ $# == 1 && $1 != --netns && $1 != --go && $1 != --local ]]; then
+    echo "Usage: scripts/verify.sh [--netns|--go|--local]" >&2
     exit 2
 fi
 mkdir -p .work
@@ -29,6 +29,10 @@ if [[ ${1:-} == --netns ]]; then
     rm -f -- .work/full-e2e.sha256 .work/e2e.sha256
 fi
 source scripts/toolchain.sh
+if [[ ${1:-} == --local ]]; then
+    bash scripts/check_library.sh --local
+    exit 0
+fi
 inputs() {
     LC_ALL=C find . -mindepth 1 \( -path './.git' -o -path './.work' -o -path './bazel-*' -o -path './MODULE.bazel.lock' \) -prune -o -type f -print0 |
         LC_ALL=C sort -z | xargs -0 sha256sum

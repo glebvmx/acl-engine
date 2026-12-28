@@ -6,14 +6,14 @@ The public target is `@rattle_net_acl//:rattle_net_acl`. It contains the [Rattle
 
 ## Install version 0.0.2
 
-Pin the [standalone source archive](../dist/rattle_net_acl-0.0.2.tar.gz) in the root module's `MODULE.bazel`. Supply the [pinned Rattle toolchain](verification.md#verify-locally) separately.
+Pin the [standalone release asset](https://github.com/glebvmx/rattle-acl-engine/releases/download/v0.0.2/rattle_net_acl-0.0.2.tar.gz) in the root module's `MODULE.bazel`. Supply the [pinned Rattle toolchain](verification.md#verify-locally) separately. The asset matches the [archive in Git](../dist/rattle_net_acl-0.0.2.tar.gz). Rattle ACL Engine 0.0.3 uses this same core.
 
 ```starlark
 bazel_dep(name = "rattle")
 bazel_dep(name = "rattle_net_acl", version = "0.0.2")
 archive_override(
     module_name = "rattle_net_acl",
-    urls = ["https://raw.githubusercontent.com/glebvmx/rattle-acl-engine/v0.0.2/dist/rattle_net_acl-0.0.2.tar.gz"],
+    urls = ["https://github.com/glebvmx/rattle-acl-engine/releases/download/v0.0.2/rattle_net_acl-0.0.2.tar.gz"],
     integrity = "sha256-hzilhLIrkHfVnMvguMBPZ0gf5noUf6zX2PyIJ0xH+AU=",
     strip_prefix = "rattle_net_acl-0.0.2",
 )
@@ -42,13 +42,18 @@ To check a manual download, place the archive and its [SHA-256 file](../dist/rat
 
 ## Use a local checkout
 
-For local development, put the source set in a sibling directory named `library` and use this alternative `MODULE.bazel` configuration.
+Set `RATTLE_ROOT` as in [Verify locally](verification.md#verify-locally) and run `./scripts/verify.sh --local` from the engine root. It builds a temporary client with both dependencies on disk, downloads disabled and the toolchain pin checked. It leaves the full-suite receipt untouched.
 
-```starlark
-bazel_dep(name = "rattle")
-bazel_dep(name = "rattle_net_acl", version = "0.0.2")
-local_path_override(module_name = "rattle_net_acl", path = "../library")
+To use the same [module template](../examples/local.MODULE.bazel) in a new project, start in the directory containing the two checkouts `rattle-acl-engine/` and `rattle/`. The Rattle module lives in `rattle/rattle/`. Use a fresh client directory.
+
+```sh
+mkdir acl_client
+cp rattle-acl-engine/examples/local.MODULE.bazel acl_client/MODULE.bazel
+cp -R rattle-acl-engine/wire/src rattle-acl-engine/wire/proofs acl_client/
+cd acl_client
 ```
+
+For an existing client, copy the two `bazel_dep` and two `local_path_override` declarations into its root module. Adjust the paths relative to that file. Remove any other override for the same dependency. Local overrides use the checkout contents, including uncommitted edits. Use the archive above for a digest-pinned dependency.
 
 ## Build the consumer
 
@@ -62,7 +67,16 @@ rattle_binary(
 )
 ```
 
-Use the [example program](../wire/src/main.rt) as `src/main.rt` and its [proof module](../wire/proofs/Lib.antt) as `proofs/Lib.antt`. With the [pinned compiler and Bazel version](verification.md#verify-locally), build the consumer.
+Use the [example program](../wire/src/main.rt) as `src/main.rt` and its [proof module](../wire/proofs/Lib.antt) as `proofs/Lib.antt`. The local setup above already copied them. With the [pinned compiler and Bazel version](verification.md#verify-locally), run the following from the client directory for the local setup.
+
+```sh
+bazel build --repository_disable_download //:consumer
+status=0
+bazel-bin/consumer || status=$?
+test "$status" = 70
+```
+
+For the archive examples, supply the Rattle checkout on the command line.
 
 ```sh
 bazel build --override_module="rattle=$RATTLE_ROOT" //:consumer

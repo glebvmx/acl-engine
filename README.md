@@ -108,7 +108,9 @@ See the [verification guide](docs/verification.md) for the packet model, API, in
 
 The standalone **`rattle_net_acl` 0.0.2** core exports a public Bazel target with AnTT specifications and proofs. It depends only on [Rattle](https://github.com/anthropics/rattle). Keep the existing library pin when upgrading the engine. The eight-file library archive excludes the Go verifier and CLI.
 
-[Download the core](dist/rattle_net_acl-0.0.2.tar.gz) · [SHA-256](dist/rattle_net_acl-0.0.2.tar.gz.sha256) · [Bazel installation](docs/library.md#install-version-002) · [Core release notes](docs/release-v0.0.2.md)
+[Download the core](https://github.com/glebvmx/rattle-acl-engine/releases/download/v0.0.2/rattle_net_acl-0.0.2.tar.gz) · [SHA-256](dist/rattle_net_acl-0.0.2.tar.gz.sha256) · [Bazel installation](docs/library.md#install-version-002) · [Core release notes](docs/release-v0.0.2.md)
+
+For local development, set up the [pinned toolchain](docs/verification.md#verify-locally) and run `./scripts/verify.sh --local`. This checks a separate client using [local overrides](docs/library.md#use-a-local-checkout) for Rattle and the ACL checkout. It needs no registry entry or release download.
 
 The smallest lookup uses an empty policy. This normalized UDP packet receives a valid implicit deny with no winning rule.
 
