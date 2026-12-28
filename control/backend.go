@@ -204,7 +204,7 @@ func components(ctx context.Context, root string) (object, error) {
 	for _, name := range append([]string{"Coverage"}, backendModules...) {
 		files = append(files, "checks/proofs/"+name+".antt")
 	}
-	for _, name := range []string{"backend", "batch", "render", "checker", "terms", "partition", "policy", "verify", "diff", "network", "profile", "models", "shadow"} {
+	for _, name := range []string{"backend", "counters", "batch", "render", "checker", "terms", "partition", "policy", "verify", "diff", "network", "profile", "models", "shadow"} {
 		files = append(files, "control/"+name+".go")
 	}
 	hashes := map[string]string{}
@@ -260,6 +260,7 @@ type grant struct {
 	root          string
 	batch, report []byte
 	ids           proofIDs
+	counters      *counterSnapshot
 }
 
 // LiveApproval copies share one atomic consumption flag. Only the verifier
@@ -272,8 +273,14 @@ func (a LiveApproval) Report() []byte {
 	}
 	return bytes.Clone(a.g.report)
 }
-func backendReport(ids proofIDs, state, parts object, batch []byte) ([]byte, error) {
-	return canonical(object{"schema": "rattle-nft-approval/v1", "status": "PASS", "snapshot": state, "components": parts, "proof_sha256": object{"binding": ids.binding, "certificate": ids.certificate}, "transaction_sha256": digest(batch)})
+func backendReport(ids proofIDs, state, parts object, batch []byte, namespace uint64) ([]byte, error) {
+	r := object{"schema": "rattle-nft-approval/v1", "status": "PASS", "snapshot": state, "components": parts, "proof_sha256": object{"binding": ids.binding, "certificate": ids.certificate}, "transaction_sha256": digest(batch)}
+	if namespace != 0 {
+		r["schema"] = "rattle-nft-approval/v2"
+		r["comparison"] = "monotone-counters/v1"
+		state["namespace"] = namespace
+	}
+	return canonical(r)
 }
 func evidenceOK(ctx context.Context, root string, ids proofIDs) error {
 	for _, id := range []string{ids.binding, ids.certificate} {
@@ -292,22 +299,43 @@ func evidenceOK(ctx context.Context, root string, ids proofIDs) error {
 
 // Consume spends a grant on the first attempt, even on a stale input.
 func (a LiveApproval) Consume(ctx context.Context, live LiveFiles, report []byte) ([]byte, error) {
-	g := a.g
+	return a.g.consume(ctx, live, 0, report, nil)
+}
+
+func (g *grant) consume(ctx context.Context, live LiveFiles, namespace uint64, report []byte, audit *CounterAudit) ([]byte, error) {
 	if g == nil || !g.used.CompareAndSwap(false, true) {
 		return nil, errors.New("no unspent approval")
+	}
+	if (g.counters != nil) != (namespace != 0) || (g.counters != nil) != (audit != nil) {
+		return nil, errors.New("invalid approval mode or namespace")
 	}
 	if !bytes.Equal(g.report, report) {
 		return nil, errors.New("changed report")
 	}
-	_, _, state, e := live.capture(ctx)
+	_, listing, state, e := live.capture(ctx)
 	if e != nil {
 		return nil, e
+	}
+	if g.counters != nil {
+		hashes := state["input_sha256"].(object)
+		*audit = CounterAudit{g.counters.raw, hashes["running"].(string)}
+		current, e := decodeTable(listing, true)
+		if e != nil {
+			return nil, e
+		}
+		refreshed, e := maskCounters(listing, len(current))
+		if e != nil || !g.counters.accepts(refreshed) {
+			return nil, errors.New("running snapshot changed")
+		}
+		// The verified report contains the original raw digest. Keep the
+		// refreshed digest in the audit and recheck every other input below.
+		hashes["running"] = g.counters.raw
 	}
 	parts, e := components(ctx, g.root)
 	if e != nil {
 		return nil, e
 	}
-	expected, e := backendReport(g.ids, state, parts, g.batch)
+	expected, e := backendReport(g.ids, state, parts, g.batch, namespace)
 	if e != nil || !bytes.Equal(expected, report) {
 		return nil, errors.New("stale approval")
 	}
@@ -320,17 +348,21 @@ func (a LiveApproval) Consume(ctx context.Context, live LiveFiles, report []byte
 	return bytes.Clone(g.batch), nil
 }
 func VerifyLive(ctx context.Context, root string, live LiveFiles, budget int) (LiveApproval, error) {
-	g, err := checkLive(ctx, root, live, budget)
+	g, err := verifyLive(ctx, root, live, budget, 0)
+	return LiveApproval{g}, err
+}
+func verifyLive(ctx context.Context, root string, live LiveFiles, budget int, namespace uint64) (*grant, error) {
+	g, err := checkLive(ctx, root, live, budget, namespace)
 	if err != nil {
 		var r *Rejection
 		if errors.As(err, &r) {
-			return LiveApproval{}, err
+			return nil, err
 		}
-		return LiveApproval{}, inconclusive(ctx, err)
+		return nil, inconclusive(ctx, err)
 	}
-	return LiveApproval{g}, nil
+	return g, nil
 }
-func checkLive(ctx context.Context, root string, live LiveFiles, budget int) (*grant, error) {
+func checkLive(ctx context.Context, root string, live LiveFiles, budget int, namespace uint64) (*grant, error) {
 	if e := validBudget(budget); e != nil {
 		return nil, e
 	}
@@ -352,6 +384,13 @@ func checkLive(ctx context.Context, root string, live LiveFiles, budget int) (*g
 	}
 	if !slices.Equal(running, all[0]) {
 		return nil, errors.New("running policy mismatch")
+	}
+	var counters *counterSnapshot
+	if namespace != 0 {
+		counters, e = maskCounters(listing, len(running))
+		if e != nil {
+			return nil, e
+		}
 	}
 	hits, trees, e := propose(ctx, all, budget, false)
 	if e != nil {
@@ -397,9 +436,9 @@ func checkLive(ctx context.Context, root string, live LiveFiles, budget int) (*g
 	if e = evidenceOK(ctx, root, ids); e != nil {
 		return nil, e
 	}
-	report, e := backendReport(ids, state, parts, batch)
+	report, e := backendReport(ids, state, parts, batch, namespace)
 	if e != nil {
 		return nil, e
 	}
-	return &grant{root: root, batch: batch, report: report, ids: ids}, nil
+	return &grant{root: root, batch: batch, report: report, ids: ids, counters: counters}, nil
 }

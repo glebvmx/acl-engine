@@ -169,6 +169,28 @@ func Inspect(ctx context.Context, root, mode string, paths []string, budget int)
 	if err != nil {
 		return nil, err
 	}
+	// A replay report is evidence about the same three inputs. Its own
+	// bytes must not become a fourth policy digest on the next replay.
+	if mode == "replay" {
+		prior := d["report"]
+		delete(d, "report")
+		out, err := p.check(ctx, root, d)
+		if err != nil {
+			return nil, err
+		}
+		// Replay already validated the JSON. Compare any supplied component
+		// pins against the fresh check, without reading the old proof paths.
+		var report object
+		if err := json.Unmarshal(prior, &report); err != nil {
+			return nil, err
+		}
+		for _, key := range []string{"coverage_sha256", "network_sha256", "interfaces_sha256", "profile_sha256"} {
+			if v, ok := report[key]; ok && v != out[key] {
+				return nil, errors.New("stale model digest")
+			}
+		}
+		return out, nil
+	}
 	return p.check(ctx, root, d)
 }
 func generate(ctx context.Context, mode string, d documents, budget int) (p proposal, err error) {

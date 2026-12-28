@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"reflect"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -24,6 +25,20 @@ func livePolicy(t *testing.T) []byte {
 	return encodeTest(t, []object{permit})
 }
 
+func oldPolicy(t *testing.T, twins bool) []byte {
+	if !twins {
+		return []byte("[]")
+	}
+	deny := array(document(livePolicy(t)))[0].(object)
+	deny["action"] = "deny"
+	return encodeTest(t, []object{deny, deny})
+}
+
+type liveReading struct {
+	Namespace uint64
+	Listing   []byte
+}
+
 // TestKernelChild alone owns this fresh namespace, including both live
 // snapshots. The parent can request a new listing and supply one batch.
 func serveLiveACL(t *testing.T, run command, ns string) {
@@ -35,9 +50,19 @@ func serveLiveACL(t *testing.T, run command, ns string) {
 		}
 		return run(nil, "nft", "-nj", "list", "ruleset")
 	}
+	send := func(data []byte) {
+		var st syscall.Stat_t
+		if syscall.Stat("/proc/self/ns/net", &st) != nil || st.Ino == 0 || enc.Encode(liveReading{st.Ino, data}) != nil {
+			t.Fatal("namespace snapshot")
+		}
+	}
+	var twins bool
+	if dec.Decode(&twins) != nil {
+		t.Fatal("initial policy")
+	}
 	candidate := livePolicy(t)
-	empty := []byte("[]")
-	policies, err := parsePolicies(snapshot{current: empty, candidate: candidate}, true)
+	previous := oldPolicy(t, twins)
+	policies, err := parsePolicies(snapshot{current: previous, candidate: candidate}, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,28 +92,40 @@ func serveLiveACL(t *testing.T, run command, ns string) {
 		}
 	}
 	run(nil, "ip", "link", "set", "lo", "up")
-	old := batch(empty)
+	old := batch(previous)
 	install(old, 0)
 	before := read()
-	if err := enc.Encode(before); err != nil {
-		t.Fatal(err)
-	}
+	send(before)
 	var request string
-	if dec.Decode(&request) != nil || request != "refresh" || enc.Encode(read()) != nil {
+	if dec.Decode(&request) != nil || request != "refresh" || !bytes.Equal(before, read()) {
 		t.Fatal("refresh")
 	}
+	if localUDP(t, probeSource, 44000, loopback, 42001) != "" {
+		t.Fatal("unexpected delivery under the old policy")
+	}
+	after := read()
+	if packetCount(t, func() []byte { return after }, 0) != packetCount(t, func() []byte { return before }, 0)+1 {
+		t.Fatal("missing UDP counter increment")
+	}
+	send(after)
 	var tx []byte
-	if dec.Decode(&tx) != nil || !bytes.Equal(tx, batch(candidate)) || !bytes.Equal(before, read()) {
+	if dec.Decode(&tx) != nil || !bytes.Equal(tx, batch(candidate)) || !bytes.Equal(after, read()) {
 		t.Fatal("unexpected transaction or drift")
 	}
 	install(tx, 1)
 	install(old, 0)
-	if err := enc.Encode(read()); err != nil {
-		t.Fatal(err)
-	}
+	send(read())
 }
 
 func TestSingleWriter(t *testing.T) {
+	runWriter(t, false)
+}
+
+func TestCounterApproval(t *testing.T) {
+	runWriter(t, true)
+}
+
+func runWriter(t *testing.T, twins bool) {
 	if testing.Short() {
 		t.Skip("requires Linux namespaces and Rattle")
 	}
@@ -124,22 +161,28 @@ func TestSingleWriter(t *testing.T) {
 		}
 	}()
 	enc, dec := json.NewEncoder(in), json.NewDecoder(out)
+	if err := enc.Encode(twins); err != nil {
+		t.Fatal(err)
+	}
 	live := LiveFiles{exampleFiles(t), t.TempDir() + "/listing", 8}
 	write := func(path string, b []byte) {
 		if e := os.WriteFile(path, b, 0600); e != nil {
 			t.Fatal(e)
 		}
 	}
-	listing := func() []byte {
-		var b []byte
+	listing := func() liveReading {
+		var b liveReading
 		if e := dec.Decode(&b); e != nil {
 			t.Fatal("listing", e)
 		}
 		return b
 	}
 	candidate := livePolicy(t)
+	previous := oldPolicy(t, twins)
+	write(live.Current, previous)
 	write(live.Candidate, candidate)
-	write(live.Running, listing())
+	before := listing()
+	write(live.Running, before.Listing)
 	operator := func(exceptions []byte) {
 		write(live.Operator, encodeTest(t, object{"exceptions": json.RawMessage(exceptions), "management": []object{}, "forbidden": []object{}}))
 	}
@@ -154,7 +197,7 @@ func TestSingleWriter(t *testing.T) {
 	if !ok || w.Dport < 42001 || w.Dport > 42002 {
 		t.Fatal("missing boundary witness", w)
 	}
-	all, e := parsePolicies(snapshot{current: []byte("[]"), candidate: candidate}, true)
+	all, e := parsePolicies(snapshot{current: previous, candidate: candidate}, true)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -164,30 +207,65 @@ func TestSingleWriter(t *testing.T) {
 	}
 	// The fixture operator now grants exactly the exception under test.
 	operator(candidate)
-	grant, err := VerifyLive(ctx, "..", live, DefaultBudget)
+	exact, err := VerifyLive(ctx, "..", live, DefaultBudget)
+	if err != nil {
+		t.Fatal(err)
+	}
+	grant, err := VerifyLiveCounters(ctx, "..", live, before.Namespace, DefaultBudget)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := enc.Encode("refresh"); err != nil {
 		t.Fatal(err)
 	}
-	write(live.Running, listing())
-	tx, err := grant.Consume(ctx, live, grant.Report())
-	if err != nil {
-		t.Fatal(err)
+	after := listing()
+	if after.Namespace != before.Namespace || bytes.Equal(before.Listing, after.Listing) {
+		t.Fatal("expected traffic in the same namespace")
 	}
-	if again, e := grant.Consume(ctx, live, grant.Report()); e == nil || again != nil {
+	fresh := live
+	fresh.Running = t.TempDir() + "/fresh"
+	write(fresh.Running, after.Listing)
+	if tx, e := exact.Consume(ctx, fresh, exact.Report()); e == nil || e.Error() != "stale approval" || tx != nil {
+		t.Fatal("v1 accepted drift", e)
+	}
+	if tx, e := exact.Consume(ctx, live, exact.Report()); e == nil || tx != nil {
+		t.Fatal("reused failed v1 grant")
+	}
+	if twins {
+		checkDrift(t, ctx, live, before, after, exact.Report(), grant.Report())
+	}
+	type outcome struct {
+		tx    []byte
+		audit CounterAudit
+		err   error
+	}
+	results := make(chan outcome, 2)
+	for i := 0; i < 2; i++ {
+		go func(a CounterApproval) {
+			tx, audit, e := a.Consume(ctx, fresh, after.Namespace, a.Report())
+			results <- outcome{tx, audit, e}
+		}(grant)
+	}
+	a, b := <-results, <-results
+	if a.err != nil {
+		a, b = b, a
+	}
+	if a.err != nil || a.tx == nil || a.audit != (CounterAudit{digest(before.Listing), digest(after.Listing)}) || b.err == nil || b.tx != nil {
+		t.Fatal("expected one transaction and both raw digests", a.audit, a.err, b.err)
+	}
+	if again, _, e := grant.Consume(ctx, fresh, after.Namespace, grant.Report()); e == nil || again != nil {
 		t.Fatal("grant reused")
 	}
-	if err := enc.Encode(tx); err != nil {
+	if err := enc.Encode(a.tx); err != nil {
 		t.Fatal(err)
 	}
-	old, err := expectedBatch([]byte("[]"))
+	old, err := expectedBatch(previous)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := CheckReadback(old, listing()); err != nil {
-		t.Fatal("rollback", err)
+	restored := listing()
+	if restored.Namespace != before.Namespace || CheckReadback(old, restored.Listing) != nil {
+		t.Fatal("rollback")
 	}
 	t.Logf("one writer, UDP witness %d and ports 42000..42003 checked on the old, candidate and restored policies", w.Dport)
 }

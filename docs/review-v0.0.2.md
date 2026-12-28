@@ -4,6 +4,8 @@
 
 ## Findings
 
+These findings describe the [pre-change checkout](https://github.com/glebvmx/rattle-acl-engine/commit/6c4968c7b8a4966c997aa2d66ba3adaa43d016a3). For current behavior see the [v0.0.3 checklist](roadmap-v0.0.3.md).
+
 The [published archive](../dist/rattle_net_acl-0.0.2.tar.gz) still contains eight files. It exports the standalone Rattle classifier, specifications and proofs. The Go verifier, network models, CLI and tests live in the repository. Consumers of the archive need only the [library toolchain](library.md).
 
 All ten [release criteria](roadmap-v0.0.2.md) have evidence. Three rely on checked contracts or theorems and seven on tests or recorded release observations. The [42 historical checks](../ROADMAP.md) include 14 proof claims and 28 experimental checks. These counts describe the scope of the evidence. They do not imply that the entire stack is proved.
@@ -19,7 +21,7 @@ All ten [release criteria](roadmap-v0.0.2.md) have evidence. Three rely on check
 
 ## Follow-up review
 
-The [reviewed checkout](https://github.com/glebvmx/rattle-acl-engine/commit/6c4968c7b8a4966c997aa2d66ba3adaa43d016a3) covers the original stateless IPv4 design and the isolated control-plane contract. Two cases deserve priority in the [v0.0.3 plan](roadmap-v0.0.3.md). Ordinary traffic can invalidate a live approval. Separately, combining individually safe edits can open a flow. The current verifier refused the changed snapshot and detected the added access in the final ACL.
+The [reviewed checkout](https://github.com/glebvmx/rattle-acl-engine/commit/6c4968c7b8a4966c997aa2d66ba3adaa43d016a3) covers the original stateless IPv4 design and the isolated control-plane contract. Two cases deserve priority in the [v0.0.3 plan](roadmap-v0.0.3.md). Ordinary traffic can invalidate a live approval. Separately, combining individually safe edits can open a flow. The verifier refused the changed snapshot and detected the added access in the final ACL.
 
 ### Original design
 
@@ -36,7 +38,7 @@ The [extended models](go.md#extended-models) cover additional research questions
 
 ### Reproduced cases
 
-**A · A packet can invalidate an approval.** A temporary Go test overlay of [TestSingleWriter](../control/live_test.go) sent one more UDP datagram from `127.0.0.2:44000` to `127.0.0.1:42001` after approval and before refresh. The old empty ACL dropped it. Only the terminal counter's packet and byte totals changed. `CheckReadback` still matched the old policy. `Consume` returned `stale approval` with no transaction, then `no unspent approval` on retry. This is a fail-closed availability issue. The [decoder](../control/backend.go) discards handles and metadata when projecting a listing to rules. Reusing that projection alone for pre-commit equality would lose structural checks. The overlay was an experiment. The permanent fixture still tests an unchanged snapshot.
+**A · A packet can invalidate an approval.** A temporary Go test overlay of [TestSingleWriter](../control/live_test.go) sent one more UDP datagram from `127.0.0.2:44000` to `127.0.0.1:42001` after approval and before refresh. The old empty ACL dropped it. Only the terminal counter's packet and byte totals changed. `CheckReadback` still matched the old policy. `Consume` returned `stale approval` with no transaction, then `no unspent approval` on retry. This is a fail-closed availability issue. The [decoder](../control/backend.go) discards handles and metadata when projecting a listing to rules. Reusing that projection alone for pre-commit equality would lose structural checks. The overlay was an experiment. At that revision the permanent fixture tested an unchanged snapshot. The [current test](../control/live_test.go) exercises the counter increment.
 
 **B · Individual deletion results do not compose.** Let P be the one rule in [approved.json](../examples/approved.json) and D the same rule with action `deny`. The following comparisons used the checked `equivalent` command on the original and final arrays. The diagnostic `shadow` result alone cannot establish batch safety.
 
@@ -161,7 +163,7 @@ The full manifest covers the input manifest, seven proof outputs through their m
 
 ## Next backlog
 
-The [v0.0.3 roadmap](roadmap-v0.0.3.md) defines acceptance checks for all four findings. Batch removal moves up to P1 because the combined edit can introduce a permit. The current tool does not issue batch recommendations.
+The [v0.0.3 roadmap](roadmap-v0.0.3.md) defines acceptance checks for all four findings. Batch removal moves up to P1 because the combined edit can introduce a permit. The table records the original gaps at the reviewed commit. Follow the checklist for subsequent results.
 
 | Priority | Status | Remaining evidence |
 | --- | --- | --- |

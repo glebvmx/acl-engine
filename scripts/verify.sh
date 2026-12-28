@@ -15,7 +15,8 @@ export CGO_ENABLED=0 GOTOOLCHAIN=local GOPROXY=off GOWORK=off GOFLAGS= GOENV=off
 run_control() (
     cd control
     go vet ./...
-    go test -count=1 -v "$@" ./...
+    # The CLI and library both exercise the same exclusive proof workspace.
+    go test -p 1 -count=1 -v "$@" ./...
 )
 # The Go-only entry point never produces a full-suite receipt.
 if [[ ${1:-} == --go ]]; then
@@ -125,7 +126,7 @@ trap - EXIT
 
 flock -u 9
 if [[ ${1:-} != --netns ]]; then
-    run_control -skip '^Test(LiveApproval|BackendRoundtrip|SingleWriter|NetworkModels|Traffic|LocalVerifier|EdgeRollbackAndBudget)$'
+    run_control -skip '^Test(LiveApproval|BackendRoundtrip|SingleWriter|CounterApproval|NetworkModels|Traffic|LocalVerifier|EdgeRollbackAndBudget)$'
 else
     ACL_REQUIRE_HISTORY=1 run_control 2>&1 | tee .work/control-go.log
     flock -n 9 || { echo "Verification workspace busy after Go checks" >&2; exit 73; }
@@ -142,12 +143,21 @@ else
         TestRejectBadInput TestCountsAndShadowing TestHookVisibility TestExecutionValidation \
         TestExportEdge TestKernelChild TestProfileBoundary TestRouteValidation TestNATValidation \
         TestRejectReports TestRejectRehashedBatches TestInputDeadline TestCancelBuild TestStale TestBatchProjection \
-        TestLookupCosts TestSingleWriter; do
+        TestLookupCosts TestSingleWriter TestCounterMask TestCounterApproval TestBatchRemoval \
+        TestRemovalInputs TestRemovalBinding TestChainedReplay TestReplayCLI TestRemovalCLI \
+        TestPartitionStorage TestPartitionMatrix TestSharedClassifier; do
         grep -q "^--- PASS: $test (" .work/control-go.log || { echo "Missing PASS for $test" >&2; exit 1; }
     done
     for test in profile execution tracking dnat42000 dnat42001 routing wire; do
         grep -q "^    --- PASS: TestNetworkModels/$test (" .work/control-go.log || {
             echo "Missing PASS for TestNetworkModels/$test" >&2
+            exit 1
+        }
+    done
+    for test in missing duplicate negative fractional overflow packets_reset bytes_decrease handle order \
+        predicate verdict table metadata format generation namespace namespace_missing current candidate operator proof v1; do
+        grep -q "^    --- PASS: TestCounterApproval/$test (" .work/control-go.log || {
+            echo "Missing PASS for TestCounterApproval/$test" >&2
             exit 1
         }
     done

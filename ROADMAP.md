@@ -6,9 +6,9 @@ The [library manifest](MODULE.bazel) sets the source version to **0.0.2**. The l
 
 **Released** · [v0.0.2](https://github.com/glebvmx/rattle-acl-engine/releases/tag/v0.0.2) · [Release checklist and evidence](docs/roadmap-v0.0.2.md) · [v0.0.1 review](docs/review-v0.0.1.md)
 
-**Proposed** · [v0.0.3 roadmap](docs/roadmap-v0.0.3.md) · [Follow-up review](docs/review-v0.0.2.md#follow-up-review)
+**Repository checks** · [v0.0.3 roadmap](docs/roadmap-v0.0.3.md) · [Follow-up review](docs/review-v0.0.2.md#follow-up-review)
 
-The next work covers live counters, batch removal, repeated replay and peak partition storage. The optional tools can change independently of the published library.
+The optional verifier now supports [live counter changes](docs/backend.md#optional-counter-comparison), [batch removal checks](docs/go.md#batch-removal), [repeated replay](docs/profile.md) and [peak storage measurements](docs/scaling.md#peak-partition-storage). The optional tools can change independently of the published library.
 
 Version 0.0.2 adds bounded IPv4 entry points for direct AnTT consumers and tests the installed library. The [earlier integration criteria](docs/roadmap-v0.0.2.md#separate-repository-work) cover the optional verifier and adapters.
 
@@ -18,7 +18,7 @@ The first 16 checks cover the [stateless IPv4 model](docs/verification.md#assura
 
 ## Go migration
 
-The [post-migration review](docs/review-v0.0.2.md#findings) records the checked behavior of the repository tools and [open work](docs/review-v0.0.2.md#next-backlog). Historical milestones include both theorem checks and experiments. The [lookup measurements](docs/verification.md#lookup-measurements) and [single-writer test](docs/backend.md#contract-for-an-external-writer) cover fixed inputs in isolation. Counter drift still invalidates an approval.
+The [post-migration review](docs/review-v0.0.2.md#findings) records the checked behavior of the repository tools and [open work](docs/review-v0.0.2.md#next-backlog). Historical milestones include both theorem checks and experiments. The [lookup measurements](docs/verification.md#lookup-measurements) and [single-writer test](docs/backend.md#contract-for-an-external-writer) cover fixed inputs in isolation. Counter drift invalidates the default v1 approval. The opt-in v2 path checks both complete listings and accepts only monotone counter changes.
 
 The [Go control plane](docs/go.md) handles policy comparison, proof generation, input binding and local AnTT checks. The [extended models](docs/go.md#extended-models), single-rule shadow proofs, generation-bound approvals, fixtures, archive checks and isolated network tests all run in Go. The [full suite](scripts/verify.sh) checks both original archives and requires every network scenario to pass. Release tags and the eight-file library are unchanged.
 

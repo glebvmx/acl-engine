@@ -28,6 +28,7 @@ The last command intentionally returns UNKNOWN. Place flags before the input pat
 | `diff` | Diagnostic completed with no invariant violation | Diagnostic found a violation | Inconclusive |
 | `verify` | PASS with a checked v1 receipt | FAIL with checked witness and binding | UNKNOWN |
 | `equivalent` | EQUIVALENT | DIFFERENT with a checked witness | UNKNOWN |
+| `remove` | EQUIVALENT with survivor map | DIFFERENT with a checked witness | UNKNOWN |
 
 Only a successful call to `control.Verify` or `control.VerifyWithBudget` produces the Go approval type. Never authorize from a diagnostic exit code, a missing report or JSON supplied by an agent. The CLI writes JSON to stdout and has no apply operation. The [handoff contract](linux.md#go-control-plane) requires an external writer lock and reconciliation with the live configuration.
 
@@ -40,6 +41,29 @@ Only a successful call to `control.Verify` or `control.VerifyWithBudget` produce
 5. On PASS the [numeric renderer](../control/render.go) and the [raw candidate projection](../control/batch.go) must produce identical nftables transaction bytes. Only then can the caller obtain an approval. The optional [generation-bound backend](backend.md) has a different contract. The Go approval can be reused while all three file digests match.
 
 AnTT checks the modeled claims and their input bindings. The host, parser, projection into proof syntax, compiler, checker, nftables translation and kernel remain trusted or tested components. The verifier still uses Bash, Bazel and Rattle. There is no embedded proof checker in the Go executable.
+
+## Batch removal
+
+The read-only `remove` command takes an original ACL and a nonempty list of distinct zero-based original positions. It never writes the input. This example removes one of two identical denies, then tries removing both.
+
+```sh
+cat > .work/repeated.json <<'JSON'
+[
+  {"action":"deny","protocol":"tcp","src":"198.51.100.0/24","dst":"192.0.2.10/32","sport":[0,65535],"dport":[443,443]},
+  {"action":"deny","protocol":"tcp","src":"198.51.100.0/24","dst":"192.0.2.10/32","sport":[0,65535],"dport":[443,443]},
+  {"action":"permit","protocol":"tcp","src":"198.51.100.0/24","dst":"192.0.2.10/32","sport":[0,65535],"dport":[443,443]}
+]
+JSON
+.work/acl remove .work/repeated.json 0
+.work/acl remove .work/repeated.json 1 0 || test "$?" = 1
+```
+
+The first result is EQUIVALENT with `old_to_new` equal to `[null,0,1]`. The second is DIFFERENT. The witness for TCP port 443 changes from deny at 0 to permit at 0. Reclassify the packet against the original ACL and the returned `final` array to reproduce that difference. Null denotes a removed position in the map and an implicit deny in a decision.
+
+[CheckRemoval](../control/removal.go) sorts a copy of the positions and constructs the surviving rules in original order. A checked [AnTT equality](../checks/proofs/Removal.antt) binds the requested positions, exact submitted rows and map to the same documents used for access comparison. The final digest covers the compact JSON array. A DIFFERENT report includes that array only to explain the difference.
+
+In Go, call `r, err := control.CheckRemoval(ctx, root, current, positions, budget)`. On EQUIVALENT, `r.Recommend(ctx, current, positions)` rechecks the original bytes, canonical set, report and both stored proof terms. A deserialized report cannot issue a recommendation. Stop on any error. The toolchain, model sources and checker must remain trusted. Check the proposed result separately against the operator policy and live state before any installation.
+
 
 ## Extended models
 
@@ -58,7 +82,7 @@ Use the same command and place any flags before the inputs. Each extended check 
 
 `execution`, `routing` and `translation` use structural limits and require the default budget. Pass `control.DefaultBudget` when calling them through Go.
 
-Use `control.Inspect` for the offline network models and `control.CheckShadow` for a single rule. A profile result cannot be used as an IPv4 transaction. A proposal to remove rules still needs an equivalence check on the final ACL.
+Use `control.Inspect` for the offline network models and `control.CheckShadow` for a single rule. A profile result cannot be used as an IPv4 transaction. Use [batch removal](#batch-removal) to check the final ACL for a set of deletions.
 
 ## Verification
 
@@ -71,7 +95,7 @@ ACL_REQUIRE_HISTORY=1 scripts/verify.sh --go
 scripts/verify.sh --netns
 ```
 
-The first command builds the Rattle consumers and runs vet and offline checks. The second runs all Go tests, including [kernel transactions](../control/kernel_test.go), reusing the built wire probe. It requires user and network namespaces, `unshare`, `ip`, `ping` and `nft`. The [traffic test](../control/traffic_test.go) checks permitted and denied TCP, UDP and ICMP and confirms a counter increment at the expected rule. The tests exercise a rejected batch, kernel readback, successful replacement and rollback for 0 → 1 → 0, 0 → 9 → 0, 2 → 3 → 2 and 128 → 131 → 128 rules. The 1,024-rule example first exhausts the default budget, then succeeds with an explicit 5,000,000-unit budget.
+The script runs Go packages serially because both the CLI and the library use the same exclusive proof workspace. Use `go test -p 1` for direct multi-package runs. The first command builds the Rattle consumers and runs vet and offline checks. The second runs all Go tests, including [kernel transactions](../control/kernel_test.go), reusing the built wire probe. It requires user and network namespaces, `unshare`, `ip`, `ping` and `nft`. The [traffic test](../control/traffic_test.go) checks permitted and denied TCP, UDP and ICMP and confirms a counter increment at the expected rule. The tests exercise a rejected batch, kernel readback, successful replacement and rollback for 0 → 1 → 0, 0 → 9 → 0, 2 → 3 → 2 and 128 → 131 → 128 rules. The 1,024-rule example first exhausts the default budget, then succeeds with an explicit 5,000,000-unit budget.
 
 The benchmark measures the Go semantic comparison of normalized inputs. The generator and policy sizes are fixed in the test. The [lookup comparison](verification.md#lookup-measurements) measures per-packet Rattle classification. See [scaling](scaling.md) for the separate proof benchmark.
 

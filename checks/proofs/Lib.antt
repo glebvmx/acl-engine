@@ -13,6 +13,7 @@ pub mod Backend
 pub mod PacketSets
 pub mod Shadow
 pub mod Input
+pub mod Removal
 pub mod Certificate
 pub mod Counterexample
 pub mod Binding

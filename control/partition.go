@@ -17,6 +17,7 @@ type partition struct {
 	all    policies
 	hits   map[string]Witness
 	leaves int
+	meter  *traversalMeter
 }
 
 func (p *partition) remember(proto string, at point, w winners) error {
@@ -56,6 +57,10 @@ func (p *partition) probe() error {
 				continue
 			}
 			seen[k] = true
+			if p.meter != nil {
+				// The map only grows during this phase and dies before traversal.
+				p.meter.probe = len(seen) * (slotBytes[key]() + slotBytes[bool]())
+			}
 			left -= cost
 			if err := p.spend(cost); err != nil {
 				return err
@@ -76,9 +81,21 @@ func covers(b, cell box) bool {
 	return true
 }
 
+// Every cut owns a formatted string. All leaves share the constant literal.
+func treeBytes(tree string) int {
+	if tree == "leaf" {
+		return 0
+	}
+	return len(tree)
+}
+
 // Every group is ordered and intersects this box. A covering rule makes
 // later rules irrelevant only inside this subtree.
 func (p *partition) visit(proto string, g policies, b box) (string, error) {
+	m := p.meter
+	if m != nil {
+		defer m.release(m.retainRules(g))
+	}
 	if err := p.spend(len(g) + g.size()); err != nil {
 		return "", err
 	}
@@ -94,6 +111,10 @@ func (p *partition) visit(proto string, g policies, b box) (string, error) {
 	var pivot uint64
 	for dim, span := range b {
 		list := cuts(g, span, dim)
+		if m != nil {
+			// Only the scalar pivot survives examination of this axis.
+			m.peak = max(m.peak, m.live+cap(list)*slotBytes[uint64]())
+		}
 		if len(list) == 0 {
 			continue
 		}
@@ -122,11 +143,20 @@ func (p *partition) visit(proto string, g policies, b box) (string, error) {
 		if err != nil || len(p.hits) > 0 {
 			return "", err
 		}
+		if m != nil {
+			m.retain(treeBytes(lower))
+			defer m.release(treeBytes(lower))
+		}
 		upper, err := child(pivot, b[axis].end)
 		if err != nil || len(p.hits) > 0 {
 			return "", err
 		}
-		return fmt.Sprintf("(cut %s %d %s %s)", axes[axis], pivot-1, lower, upper), nil
+		tree := fmt.Sprintf("(cut %s %d %s %s)", axes[axis], pivot-1, lower, upper)
+		if m != nil {
+			// Both children overlap the new string at the join.
+			m.peak = max(m.peak, m.live+treeBytes(upper)+len(tree))
+		}
+		return tree, nil
 	}
 	if err := p.remember(proto, b.corner(), g.first()); err != nil || len(p.hits) > 0 {
 		return "", err
@@ -141,6 +171,10 @@ func (p *partition) visit(proto string, g policies, b box) (string, error) {
 	return "leaf", nil
 }
 func propose(ctx context.Context, all policies, budget int, equiv bool) (map[string]Witness, [3]string, error) {
+	return proposeTracked(ctx, all, budget, equiv, nil)
+}
+
+func proposeTracked(ctx context.Context, all policies, budget int, equiv bool, m *traversalMeter) (map[string]Witness, [3]string, error) {
 	var trees [3]string
 	n := all.size()
 	if equiv {
@@ -149,7 +183,15 @@ func propose(ctx context.Context, all policies, budget int, equiv bool) (map[str
 	if n > 2*MaxRules+64 {
 		return nil, trees, errors.New("certificate rule limit")
 	}
-	p := partition{work: work{ctx, budget}, all: all, hits: map[string]Witness{}}
+	p := partition{work: work{ctx, budget}, all: all, hits: map[string]Witness{}, meter: m}
+	if m != nil {
+		defer func() {
+			m.spent = budget - p.left
+			for _, tree := range trees {
+				m.release(treeBytes(tree))
+			}
+		}()
+	}
 	if err := p.probe(); err != nil {
 		return nil, trees, err
 	}
@@ -163,6 +205,10 @@ func propose(ctx context.Context, all policies, budget int, equiv bool) (map[str
 			return nil, [3]string{}, err
 		}
 		trees[i] = tree
+		if m != nil {
+			// Keep earlier protocols while building the remaining trees.
+			m.retain(treeBytes(tree))
+		}
 	}
 	return p.hits, trees, nil
 }

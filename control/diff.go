@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"math/big"
+	"reflect"
 	"slices"
 )
 
@@ -57,6 +58,33 @@ type Diff struct {
 type work struct {
 	ctx  context.Context
 	left int
+}
+
+// A traversalMeter is optional, private to one run and never part of a
+// decision. Count live partition buffers, independently of allocator behavior.
+// Probe payload and retained results are reported separately in storage_test.go.
+type traversalMeter struct {
+	live, peak, probe, spent int
+}
+
+func slotBytes[T any]() int { return int(reflect.TypeFor[T]().Size()) }
+
+func (m *traversalMeter) retain(n int) {
+	m.live += n
+	m.peak = max(m.peak, m.live)
+}
+
+func (m *traversalMeter) release(n int) { m.live -= n }
+
+// selectRules creates independent backing arrays. A covering-rule prefix
+// still shares its array with the group that entered this frame.
+func (m *traversalMeter) retainRules(g policies) int {
+	n := 0
+	for _, list := range g {
+		n += cap(list) * slotBytes[rule]()
+	}
+	m.retain(n)
+	return n
 }
 
 func (w *work) spend(n int) error {
@@ -125,7 +153,14 @@ func Compare(ctx context.Context, files Files, budget int) (Diff, error) {
 	return compare(ctx, all, budget)
 }
 func compare(ctx context.Context, all policies, budget int) (Diff, error) {
+	return compareTracked(ctx, all, budget, nil)
+}
+
+func compareTracked(ctx context.Context, all policies, budget int, m *traversalMeter) (Diff, error) {
 	cost := work{ctx, budget}
+	if m != nil {
+		defer func() { m.spent = budget - cost.left }()
+	}
 	out := Diff{Changes: map[string]Witness{}, Violations: map[string]Witness{}, Shadowing: []Shadow{}}
 	var total, covered, added, removed big.Int
 	effective := make([]big.Int, len(all[1]))
@@ -138,12 +173,20 @@ func compare(ctx context.Context, all policies, budget int) (Diff, error) {
 		active := all.selectRules(func(r *rule) bool { return r.protocol == proto })
 		var visit func(policies, box, int) error
 		visit = func(g policies, b box, dim int) error {
+			if m != nil {
+				defer m.release(m.retainRules(g))
+			}
 			if dim < 4 {
 				fee := 1 + g.size()
 				if err := cost.spend(fee); err != nil {
 					return err
 				}
 				ends := append(cuts(g, b[dim], dim), b[dim].end)
+				if m != nil {
+					n := cap(ends) * slotBytes[uint64]()
+					m.retain(n)
+					defer m.release(n)
+				}
 				lo := b[dim].lo
 				for _, end := range ends {
 					if err := cost.spend(fee); err != nil {

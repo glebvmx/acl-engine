@@ -38,6 +38,33 @@ Repeat the two proof runs with `-budget 10000` after `verify`. The approved case
 
 The [fixture generator](../control/fixtures_test.go) accepts `ACL_EDGE_SIZE` from 46 to 1,024. Set `ACL_EDGE_OVERLAP=1` to generate nested intervals. The [Go proof benchmark](../control/matrix_test.go) checks both shapes, four sizes and both verdicts serially with a budget of 5,000,000 units. It verifies snapshot hashes, saved proof bytes and the rejected witness before accepting a measurement. Times include local checking. The reported Go allocations exclude the external compiler.
 
+## Peak partition storage
+
+The [raw measurements](partition-memory.csv) pair the [diagnostic traversal](../control/diff.go) with [certificate construction](../control/partition.go) for each proposal. Compare rows with identical input hashes. The hashes cover each complete JSON file with its final newline, as written by `TestExportEdge`. The rows include the Go toolchain and platform because slice capacities and element sizes can vary.
+
+Run these commands from the repository root with the recorded Go toolchain.
+
+```sh
+mkdir -p .work
+(cd control && go test -count=1 -v -run '^TestPartition(Storage|Matrix)$' .) >.work/partition.log &&
+  sed -n 's/^.*PARTITION_ROW //p' .work/partition.log >.work/partition-memory.csv &&
+  cmp docs/partition-memory.csv .work/partition-memory.csv
+```
+
+Each row gives one traversal's charged work under its own budget. The diagnostic path uses up to 10,000,000 units to enumerate all cells. A `no_violation` outcome allows changes within the operator's exceptions. The certificate path uses up to 5,000,000 units and reports retained leaves for a complete tree or a counterexample. These are search outcomes. Only the subsequent AnTT check and input binding can establish a verified result.
+
+| Column | Accounting in bytes |
+| --- | --- |
+| `peak_bytes` | High-water mark of simultaneously live partition buffers during this traversal |
+| `probe_bytes` | Separate maximum key and value payload in the deduplicated corner map before traversal |
+| `output_bytes` | Payload retained at return, including owned tree strings or diagnostic decimal strings, shadow slice capacity, witness map entries, address text and index values |
+
+Compute a slice's backing bytes as its capacity times the Go element size. Each selected rule array lives from entry to exit of its recursive call. A shortened prefix shares the same backing array. Diagnostic cut lists live across all children. Certificate cuts live only through pivot selection on one axis. The lower subtree stays live while the upper one is built. Both child strings overlap the new parent string at a join. Completed protocol trees stay live while later protocols run. The string literal `leaf` uses shared static storage. The final trees pass to the caller without another copy, so adding the three columns would double count storage.
+
+The scope excludes parsed input, shared constants, arithmetic scratch, stack frames, temporary copies inside slice growth and formatting, map and allocator overhead, garbage awaiting collection and the external checker. Process RSS and cumulative allocation totals describe different lifetimes and are excluded from the CSV.
+
+[Regression tests](../control/storage_test.go) compare results with measurement enabled and disabled, including first-match indices, witnesses and complete tree bytes. The maximum-address singleton keeps five rule buffers and four two-element cut lists live in the diagnostic path. The certificate path keeps five rule buffers at its peak. Four adjacent source quarters test retention of the lower result while visiting its sibling. Both paths must unwind on cancellation and one unit short of the singleton's exact budget. Crossing cuts independently exhaust the certificate leaf limit while diagnostic traversal still covers all 2,403 cells.
+
 ## Go measurements
 
 One Linux x86-64 run with Go 1.24.4 and a populated Bazel cache produced these elapsed times in seconds. Each pair gives disjoint and overlapping intervals in that order. The certificates for both shapes have the same leaf count.

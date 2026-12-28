@@ -32,7 +32,7 @@ func run(ctx context.Context, args []string, out io.Writer) int {
 		}
 		return emit(map[string]string{"status": "UNKNOWN", "reason": err.Error()}, 2)
 	}
-	usage := errors.New("usage: acl diff|verify|equivalent|shadow|backend|profile|replay|tracking|routing|translation|execution [-root DIR] [-budget N] FILES...")
+	usage := errors.New("usage: acl diff|verify|equivalent|remove|shadow|backend|profile|replay|tracking|routing|translation|execution [-root DIR] [-budget N] FILES...")
 	if len(args) == 0 {
 		return unknown(usage)
 	}
@@ -48,6 +48,29 @@ func run(ctx context.Context, args []string, out io.Writer) int {
 		return unknown(usage)
 	}
 	switch args[0] {
+	case "remove":
+		if fs.NArg() < 2 || fs.NArg()-1 > acl.MaxRules {
+			return unknown(usage)
+		}
+		var positions []int
+		for _, raw := range fs.Args()[1:] {
+			pos, err := strconv.Atoi(raw)
+			if err != nil {
+				return unknown(usage)
+			}
+			positions = append(positions, pos)
+		}
+		r, err := acl.CheckRemoval(ctx, *root, fs.Arg(0), positions, *budget)
+		if err != nil {
+			return unknown(err)
+		}
+		if r.Status == "DIFFERENT" {
+			return emit(r, 1)
+		}
+		if _, err := r.Recommend(ctx, fs.Arg(0), positions); err != nil {
+			return unknown(err)
+		}
+		return emit(r, 0)
 	case "shadow":
 		if fs.NArg() != 2 {
 			return unknown(usage)

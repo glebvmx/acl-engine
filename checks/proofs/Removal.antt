@@ -1,0 +1,42 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Recompute the subsequence on the submitted rows, before CIDR normalization.
+from Prim.Native.Nat use ℕ, ◌+◌
+from native.Bool use eqb
+from std.Bool use Bool, false, cond
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+from Rattle.check_acl.crate.proofs.Input use Documents, Row
+
+record Selection : Type 0 where
+  survivors : List Row
+  positions : List (Option ℕ)
+  pending : List ℕ
+
+abbrev selected : ℕ → List ℕ → Bool
+selected i [] = false
+selected i (j ∷ js) = eqb i j
+
+abbrev rest : List ℕ → List ℕ
+rest [] = []
+rest (j ∷ js) = js
+
+-- i counts original rows, k counts survivors. Consume a request only when
+-- its head matches i. Duplicates, disorder and out-of-range indices leave
+-- a nonempty pending list and cannot satisfy Exact.
+abbrev scan : List Row → List ℕ → ℕ → ℕ → Selection
+scan [] js i k = record { survivors = []; positions = []; pending = js }
+scan (r ∷ rs) js i k =
+  let drop = selected i js in
+  let later = scan rs (cond drop (rest js) js) (i + 1) (cond drop k (k + 1)) in
+  record {
+    survivors = cond drop later.survivors (r ∷ later.survivors);
+    positions = (cond drop none (some k)) ∷ later.positions;
+    pending = later.pending;
+  }
+
+-- An explicit head requires at least one original position.
+abbrev pub Exact : Documents → ℕ → List ℕ → List (Option ℕ) → Type 0
+Exact d j js mapping =
+  scan d.current (j ∷ js) 0 0 ≡
+    record { survivors = d.candidate; positions = mapping; pending = [] }

@@ -234,6 +234,10 @@ func CheckEquivalent(ctx context.Context, root, current, candidate string, budge
 	if err != nil {
 		return Equivalence{}, inconclusive(ctx, err)
 	}
+	return equivalenceResult(s, hits, ids)
+}
+
+func equivalenceResult(s snapshot, hits map[string]Witness, ids proofIDs) (Equivalence, error) {
 	result := Equivalence{"EQUIVALENT", map[string]Witness{}, ids.certificate, ids.binding, digest(s.current), digest(s.candidate)}
 	for name, w := range hits {
 		direction, ok := map[string]string{"unauthorized": "added", "missing_management": "removed"}[name]
