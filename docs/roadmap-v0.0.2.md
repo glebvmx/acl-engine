@@ -2,7 +2,7 @@
 
 [Review of v0.0.1](review-v0.0.1.md) · [Milestone history](../ROADMAP.md) · [Public API](library.md#api)
 
-**Planned patch.** The published version remains [v0.0.1](https://github.com/glebvmx/rattle-acl-engine/releases/tag/v0.0.1). The goal is a standalone IPv4 library whose proof domain and complete decision results can be checked by an external consumer. Keep the Rattle API, Bazel target and sole module dependency stable. No operating system, control service or agent is required to use the package.
+**Release candidate.** The published version remains [v0.0.1](https://github.com/glebvmx/rattle-acl-engine/releases/tag/v0.0.1). The goal is a standalone IPv4 library whose proof domain and complete decision results can be checked by an external consumer. Keep the Rattle API, Bazel target and sole module dependency stable. No operating system, control service or agent is required to use the package.
 
 ## Release checklist
 
@@ -12,24 +12,30 @@ Complete A and the source tests in B before packaging. Run the archive half of B
 
 Addresses [R1](review-v0.0.1.md#r1-the-standalone-model-accepts-values-wider-than-the-api).
 
-- [ ] **A1** Export a bounded packet and rule domain from [the package specification](../specs/Lib.antt). Cover both addresses, packet ports, all four rule endpoints, protocol, prefixes, interval ordering and ICMP normalization. Apply it to every rule in a policy. Document any helper that assumes already bounded inputs.
-- [ ] **A2** Provide a checked AnTT entry point for classification and audit. A value outside the domain must produce an invalid result or require an uninhabitable domain proof. Prove agreement with the existing semantics on representable inputs, including invalid policies. Connect the typed Rattle projections and the repository's [IPv4 coverage domain](../checks/proofs/Coverage.antt) to the packaged definitions without importing repository tools into the library.
-- [ ] **A3** Machine-check valid minima and maxima, then change one field at a time. Reject address `2^32`, port `65536`, prefix `33`, reversed ranges, unsupported protocol and noncanonical ICMP fields. Use the R1 example as a regression. A deliberately false acceptance claim must fail at its intended goal. Recheck linear, prepared and indexed equivalence.
+- [x] **A1** Export a bounded packet and rule domain from [the package specification](../specs/Lib.antt). Cover both addresses, packet ports, all four rule endpoints, protocol, prefixes, interval ordering and ICMP normalization. Apply it to every rule in a policy. Document any helper that assumes already bounded inputs.
+- [x] **A2** Provide a checked AnTT entry point for classification and audit. A value outside the domain must produce an invalid result or require an uninhabitable domain proof. Prove agreement with the existing semantics on representable inputs, including invalid policies. Connect the typed Rattle projections and the repository's [IPv4 coverage domain](../checks/proofs/Coverage.antt) to the packaged definitions without importing repository tools into the library.
+- [x] **A3** Machine-check valid minima and maxima, then change one field at a time. Reject address `2^32`, port `65536`, prefix `33`, reversed ranges, unsupported protocol and noncanonical ICMP fields. Use the R1 example as a regression. A deliberately false acceptance claim must fail at its intended goal. Recheck linear, prepared and indexed equivalence.
 
 ### B · P0 · Exercise the installed library
 
 Addresses [R2](review-v0.0.1.md#r2-the-external-consumer-loses-part-of-the-decision). Extend the [external client](../wire/src/main.rt) and [existing consumer check](../scripts/check_library.sh). Keep the v0.0.1 smoke test available for compatibility.
 
-- [ ] **B1** Compare `valid`, `permit` and the exact optional zero-based index from linear, prepared and indexed classifiers. Include explicit deny at index 0, permit after a skipped rule, two overlapping matches in both orders, empty policy, implicit deny, and a malformed rule after a winning permit. A deliberately suffix-relative index must fail.
-- [ ] **B2** Exercise TCP, UDP and ICMP, source and destination /0 and /32, ports 0 and 65535, invalid packets, and index hits and misses. Include the /33 hint with offset 1 and a UDP packet won by rule 0. The miss must retain the original winner.
-- [ ] **B3** Call `audit_packet` externally. Check both decisions and every flag for strict non-expansion, an authorized exception, missing management, forbidden access even with an exception and a clean change. Invalidate each of the five ACLs in turn. Require `valid = false` even when all three violation flags are clear.
-- [ ] **B4** Run the same checks in an independent Bazel module against a source checkout and the pinned candidate archive. Require checked verdicts and identical expected results. Demonstrate an import using only the public target and Rattle. Document how to distinguish invalid input, implicit deny, explicit deny and a packet witness.
+- [x] **B1** Compare `valid`, `permit` and the exact optional zero-based index from linear, prepared and indexed classifiers. Include explicit deny at index 0, permit after a skipped rule, two overlapping matches in both orders, empty policy, implicit deny, and a malformed rule after a winning permit. A deliberately suffix-relative index must fail.
+- [x] **B2** Exercise TCP, UDP and ICMP, source and destination /0 and /32, ports 0 and 65535, invalid packets, and index hits and misses. Include the /33 hint with offset 1 and a UDP packet won by rule 0. The miss must retain the original winner.
+- [x] **B3** Call `audit_packet` externally. Check both decisions and every flag for strict non-expansion, an authorized exception, missing management, forbidden access even with an exception and a clean change. Invalidate each of the five ACLs in turn. Require `valid = false` even when all three violation flags are clear.
+- [x] **B4** Run the same checks in an independent Bazel module against a source checkout and the pinned candidate archive. Require checked verdicts and identical expected results. Demonstrate an import using only the public target and Rattle. Document how to distinguish invalid input, implicit deny, explicit deny and a packet witness.
 
 ### C · P1 · Verify and publish one immutable package
 
-- [ ] **C1** Confirm the version is unused, set the manifest and record the candidate source commit and changed library inputs before packaging. Compare the archive member list and file contents to that commit. Include only module metadata, license, implementation, specifications and proofs. Reject missing, extra or changed files. Record the archive SHA-256 once and reuse those bytes.
-- [ ] **C2** Update the install snippet, checksums and release notes against the pin. Run [`scripts/verify.sh --netns`](../scripts/verify.sh) on the release tree with the pinned toolchain. Require the negative proofs, both consumers, tested proof and input digests, checked 128/131-rule PASS and FAIL, budget UNKNOWN, Go tests, isolated readback and rollback. Preserve the full run evidence against the tested tree. Reject a tampered archive before compilation.
+- [x] **C1** Confirm the version is unused, set the manifest and record the candidate source commit and changed library inputs before packaging. Compare the archive member list and file contents to that commit. Include only module metadata, license, implementation, specifications and proofs. Reject missing, extra or changed files. Record the archive SHA-256 once and reuse those bytes.
+- [x] **C2** Update the install snippet, checksums and release notes against the pin. Run [`scripts/verify.sh --netns`](../scripts/verify.sh) on the release tree with the pinned toolchain. Require the negative proofs, both consumers, tested proof and input digests, checked 128/131-rule PASS and FAIL, budget UNKNOWN, Go tests, isolated readback and rollback. Preserve the full run evidence against the tested tree. Reject a tampered archive before compilation.
 - [ ] **C3** Verify the published tag, downloaded bytes and clean external import against that pin. Preserve the installation path for v0.0.1.
+
+## Release evidence
+
+- A1–A3 · [Bounded model](../specs/Lib.antt), [typed contracts](../src/lib.rt), [input regressions](../checks/proofs/Domain.antt) and [negative proof](../scripts/verify.sh).
+- B1–B4 · [External client](../wire/src/main.rt) and [consumer builds](../scripts/check_library.sh) for the checkout and both pinned archives.
+- C1–C2 · [Source commit](https://github.com/glebvmx/rattle-acl-engine/commit/3e5ce44cfa3b76551d0a9ccc4a892a7411c74c9d), [package verification](../scripts/check_archive.py), [checksum and reproduction steps](release-v0.0.2.md).
 
 ## Separate repository work
 

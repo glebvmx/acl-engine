@@ -2,6 +2,23 @@
 
 The public target is `@rattle_net_acl//:rattle_net_acl`. It contains the [Rattle implementation](../src/lib.rt), [AnTT specification](../specs/Lib.antt) and [proofs](../proofs/Lib.antt). Its only Bazel module dependency is Rattle. The library takes packet fields and borrowed slices of rules. It does not open files, parse firewall commands, configure networking or call a service.
 
+## Install version 0.0.2
+
+Pin the [standalone source archive](../dist/rattle_net_acl-0.0.2.tar.gz) in the root module's `MODULE.bazel`. Supply the [pinned Rattle toolchain](verification.md#verify-locally) separately.
+
+```starlark
+bazel_dep(name = "rattle")
+bazel_dep(name = "rattle_net_acl", version = "0.0.2")
+archive_override(
+    module_name = "rattle_net_acl",
+    urls = ["https://raw.githubusercontent.com/glebvmx/rattle-acl-engine/v0.0.2/dist/rattle_net_acl-0.0.2.tar.gz"],
+    integrity = "sha256-hzilhLIrkHfVnMvguMBPZ0gf5noUf6zX2PyIJ0xH+AU=",
+    strip_prefix = "rattle_net_acl-0.0.2",
+)
+```
+
+The archive SHA-256 is `8738a584b22b9077d59ccbe0b8c04f67481fe67a147facd7d8fc88274c47f805`. See the [source commit](https://github.com/glebvmx/rattle-acl-engine/commit/3e5ce44cfa3b76551d0a9ccc4a892a7411c74c9d) and [release notes](release-v0.0.2.md). To verify a manual download, place the [checksum](../dist/rattle_net_acl-0.0.2.tar.gz.sha256) beside the archive and run `sha256sum -c rattle_net_acl-0.0.2.tar.gz.sha256` there.
+
 ## Install version 0.0.1
 
 Use this dependency in the root module's `MODULE.bazel`. The checksum pins the [standalone source archive](../dist/rattle_net_acl-0.0.1.tar.gz). Supply the [Rattle toolchain](verification.md#verify-locally) separately.
@@ -49,7 +66,7 @@ Use the [example program](../wire/src/main.rt) as `src/main.rt` and its [proof m
 bazel build --override_module="rattle=$RATTLE_ROOT" //:consumer
 ```
 
-The example packs four classification decisions into exit code 70. The [standalone check](../scripts/check_library.sh) rejects a changed archive, then builds this consumer against the pinned package and the current source tree separately. Each build must match its checked verdict and produce the expected exit code. Repository verification uses the local `dist/` directory with Bazel downloads disabled.
+The example packs four UDP decisions into exit code 70 after all other assertions pass. The [standalone check](../scripts/check_library.sh) rejects modified archives and builds the consumer separately against versions 0.0.1, 0.0.2 and the current checkout. Each build must match its checked verdict and produce the expected exit code. The latter two builds also check the [bounded model](../checks/proofs/Domain.antt) from the public dependency. Repository verification uses the local `dist/` directory with Bazel downloads disabled.
 
 ## API
 

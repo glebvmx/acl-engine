@@ -2,7 +2,7 @@
 //! Each two-bit field of the process exit status records one decision.
 //! 0 = implicit deny, 1 = explicit deny, 2 = permit, 3 = invalid.
 #![total]
-use rattle_net_acl::{audit_packet, classify, prepare, Decision, Packet, Rule, ICMP, TCP, UDP};
+use rattle_net_acl::{audit_packet, cidr_contains, classify, prepare, Decision, Packet, Rule, ICMP, TCP, UDP};
 
 fn code(d: Decision) -> u8
     ensures {
@@ -62,6 +62,10 @@ fn lookups() -> u8
     if miss.offset() != 1 { return 3; }
     if exact(classify(&udp, &rules), 0) != 1 || exact(acl.classify(&udp), 0) != 1
         || exact(hit.classify(&udp), 0) != 1 || exact(miss.classify(&udp), 0) != 1 { return 4; }
+    // Same protocol, so the prefix must be checked. The hinted suffix is empty.
+    let invalid_hint = acl.index(TCP, 0, 33);
+    if cidr_contains(0, 0, 33) || invalid_hint.offset() != 3
+        || exact(invalid_hint.classify(&tcp), 1) != 2 { return 23; }
     let ping = acl.index(ICMP, 0, 0);
     if exact(classify(&icmp, &rules), 2) != 2 || exact(acl.classify(&icmp), 2) != 2
         || exact(ping.classify(&icmp), 2) != 2 { return 5; }
@@ -134,6 +138,19 @@ fn audits() -> u8
         isolated.missing_management ||
         !isolated.isolation_violation
         || exact(isolated.previous, 0) != 0 || exact(isolated.candidate, 0) != 2 { return 15; }
+    let tightened = [
+        Rule {
+            src: 0, src_prefix: 0, dst: 1, dst_prefix: 32, protocol: TCP,
+            sport_lo: 0, sport_hi: 65535, dport_lo: 443, dport_hi: 443, permit: false,
+        },
+        Rule {
+            src: 0, src_prefix: 0, dst: 0, dst_prefix: 0, protocol: TCP,
+            sport_lo: 0, sport_hi: 65535, dport_lo: 443, dport_hi: 443, permit: true,
+        },
+    ];
+    let clean = audit_packet(&p, &yes, &tightened, &[], &yes, &[]);
+    if !clean.valid || clean.unauthorized || clean.missing_management || clean.isolation_violation
+        || exact(clean.previous, 0) != 2 || exact(clean.candidate, 1) != 2 { return 24; }
     let same = audit_packet(&p, &yes, &yes, &[], &yes, &[]);
     if !same.valid ||
         same.unauthorized ||
