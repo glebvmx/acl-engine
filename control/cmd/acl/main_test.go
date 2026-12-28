@@ -1,0 +1,41 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"testing"
+)
+
+func TestDiagnosticCLI(t *testing.T) {
+	dir := "../../../examples/"
+	cases := []struct {
+		args []string
+		code int
+	}{
+		{[]string{"diff", dir + "current.json", dir + "candidate.json", dir + "operator.json"}, 1},
+		{[]string{"diff", dir + "current.json", dir + "approved.json", dir + "operator.json"}, 0},
+		{[]string{"diff", "-budget", "40", dir + "current.json", dir + "candidate.json", dir + "operator.json"}, 2},
+		{[]string{"verify", "-budget", "1", dir + "current.json", dir + "approved.json", dir + "operator.json"}, 2},
+		{[]string{"verify", dir + "current.json", dir + "candidate.json"}, 2},
+		{[]string{"equivalent", "-budget", "1", dir + "current.json", dir + "candidate.json"}, 2},
+		{nil, 2},
+	}
+	for _, tc := range cases {
+		var out bytes.Buffer
+		code := run(context.Background(), tc.args, &out)
+		var result map[string]any
+		if code != tc.code || json.Unmarshal(out.Bytes(), &result) != nil || result["ruleset"] != nil {
+			t.Fatal(tc.args, code, out.String())
+		}
+		if code == 2 {
+			if len(result) != 2 || result["status"] != "UNKNOWN" || result["reason"] == "" {
+				t.Fatal(result)
+			}
+		} else if result["kind"] != "diagnostic" || result["status"] != nil {
+			t.Fatal(result)
+		}
+	}
+}

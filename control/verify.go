@@ -14,11 +14,8 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
-	"path/filepath"
-	"strconv"
+
 	"syscall"
-	"time"
 )
 
 // Files must identify the actual running policy, proposal and protected constraints.
@@ -132,57 +129,130 @@ func decode(data []byte, expected snapshot) (Approval, error) {
 
 // Verify uses the same default work budget as the verifier CLI.
 func Verify(ctx context.Context, root string, files Files) (Approval, error) {
-	return VerifyWithBudget(ctx, root, files, 1_000_000)
+	return VerifyWithBudget(ctx, root, files, DefaultBudget)
 }
 
-// VerifyWithBudget runs the trusted local verifier on the exact bytes hashed
-// here. The operator controls the work limit and the revision of the input set.
+// VerifyWithBudget snapshots all three documents exactly once, checks an
+// AnTT certificate and its binding, then compares two nftables projections.
 func VerifyWithBudget(ctx context.Context, root string, files Files, budget int) (Approval, error) {
-	if budget < 1 || budget > 10_000_000 {
-		return Approval{}, errors.New("verification budget must be in 1..10000000")
+	if err := validBudget(budget); err != nil {
+		return Approval{}, err
 	}
 	before, err := fingerprint(ctx, files)
 	if err != nil {
 		return Approval{}, err
 	}
-	body, err := json.Marshal(map[string][]byte{
-		"current": before.current, "candidate": before.candidate, "operator": before.operator,
-	})
+	all, hits, ids, err := certify(ctx, root, before, budget, false)
+	if err != nil {
+		return Approval{}, inconclusive(ctx, err)
+	}
+	if len(hits) > 0 {
+		body, err := json.Marshal(object{
+			"binding": ".work/" + ids.binding + ".antt", "certificate": ".work/" + ids.certificate + ".antt",
+			"coverage_sha256": ids.coverage, "input_model_sha256": ids.model, "input_sha256": before.hashes,
+			"packet_sets_sha256": ids.sets, "status": "FAIL", "violations": hits,
+		})
+		if err != nil {
+			return Approval{}, err
+		}
+		return Approval{}, rejection(1, append(body, '\n'), before.hashes)
+	}
+	tx, err := render(all[1])
 	if err != nil {
 		return Approval{}, err
 	}
-	cmd := exec.CommandContext(ctx, "python3", "-BEs", "scripts/prove.py",
-		"--snapshot", "--nft", "--budget", strconv.Itoa(budget))
-	cmd.Stdin = bytes.NewReader(body)
-	cmd.Dir = root
-	// Let the Python supervisor terminate its build group and release its lock.
-	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
-	cmd.WaitDelay = 5 * time.Second
-	data, err := cmd.Output()
-	if ctx.Err() != nil {
-		return Approval{}, ctx.Err()
-	}
-	if err != nil {
-		var exit *exec.ExitError
-		if errors.As(err, &exit) {
-			return Approval{}, rejection(exit.ExitCode(), data, before.hashes)
-		}
-		return Approval{}, err
-	}
-	a, err := decode(data, before)
+	wire, err := json.Marshal(receipt{Binding: ids.binding, Certificate: ids.certificate, Input: before.hashes,
+		Ruleset: tx, Digest: digest(tx), Schema: "rattle-acl-engine/v1", Status: "PASS"})
 	if err != nil {
 		return Approval{}, err
 	}
-	for _, id := range []string{a.result.Binding, a.result.Certificate} {
-		proof, err := readRegular(ctx, filepath.Join(root, ".work", id+".antt"), 4<<20)
-		if ctx.Err() != nil {
-			return Approval{}, ctx.Err()
-		}
-		if err != nil || digest(proof) != id {
-			return Approval{}, errors.New("proof files unavailable or changed")
-		}
+	a, err := decode(append(wire, '\n'), before)
+	if err != nil {
+		return Approval{}, err
+	}
+	if err = ctx.Err(); err != nil {
+		return Approval{}, err
 	}
 	return a, nil
+}
+
+func inconclusive(ctx context.Context, reason error) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	data, err := json.Marshal(object{"reason": reason.Error(), "status": "UNKNOWN"})
+	if err != nil {
+		return err
+	}
+	return rejection(2, data, inputs{})
+}
+func certify(ctx context.Context, root string, s snapshot, budget int, equiv bool) (policies, map[string]Witness, proofIDs, error) {
+	all, err := parsePolicies(s, equiv)
+	if err != nil {
+		return policies{}, nil, proofIDs{}, err
+	}
+	hits, trees, err := propose(ctx, all, budget, equiv)
+	if err != nil {
+		return policies{}, nil, proofIDs{}, err
+	}
+	binding, err := bindingTerm(s, hits, equiv)
+	if err != nil {
+		return policies{}, nil, proofIDs{}, err
+	}
+	ids, err := checkTerms(ctx, root, certificateTerm(all, hits, trees), binding)
+	if err != nil {
+		return policies{}, nil, proofIDs{}, err
+	}
+	return all, hits, ids, ctx.Err()
+}
+
+// Equivalence reports equality of permit sets. It never authorizes a batch.
+type Equivalence struct {
+	Status      string             `json:"status"`
+	Changes     map[string]Witness `json:"changes"`
+	Certificate string             `json:"certificate_sha256"`
+	Binding     string             `json:"binding_sha256"`
+	Current     string             `json:"current_sha256"`
+	Candidate   string             `json:"candidate_sha256"`
+}
+
+func CheckEquivalent(ctx context.Context, root, current, candidate string, budget int) (Equivalence, error) {
+	if err := validBudget(budget); err != nil {
+		return Equivalence{}, err
+	}
+	var s snapshot
+	var err error
+	s.current, err = readRegular(ctx, current, 1<<20)
+	if err != nil {
+		return Equivalence{}, err
+	}
+	s.candidate, err = readRegular(ctx, candidate, 1<<20)
+	if err != nil {
+		return Equivalence{}, err
+	}
+	_, hits, ids, err := certify(ctx, root, s, budget, true)
+	if err != nil {
+		return Equivalence{}, inconclusive(ctx, err)
+	}
+	result := Equivalence{"EQUIVALENT", map[string]Witness{}, ids.certificate, ids.binding, digest(s.current), digest(s.candidate)}
+	for name, w := range hits {
+		direction, ok := map[string]string{"unauthorized": "added", "missing_management": "removed"}[name]
+		if !ok {
+			return Equivalence{}, errors.New("unexpected equivalence witness")
+		}
+		result.Status = "DIFFERENT"
+		result.Changes[direction] = w
+	}
+	return result, nil
+}
+
+// Receipt returns a copy of the checked v1 envelope for offline inspection.
+// Consumers must still use Transaction with the current files under a lock.
+func (a Approval) Receipt() ([]byte, error) {
+	if a.result.Status != "PASS" || digest(a.result.Ruleset) != a.result.Digest {
+		return nil, errors.New("invalid approval")
+	}
+	return json.Marshal(a.result)
 }
 
 // A FAIL describes a specific checked input. UNKNOWN may precede input

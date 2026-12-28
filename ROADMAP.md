@@ -12,6 +12,10 @@ The [v0.0.2 evidence review](docs/review-v0.0.2.md) maps the 42 historical check
 
 The first 16 checks cover the [stateless IPv4 model](docs/verification.md#assurance-boundary). A check mark requires evidence in this repository. Linux tests run in disposable namespaces.
 
+## Go migration
+
+The [Go control plane](docs/go.md) implements the IPv4 comparison, certificate generation, input binding, local AnTT invocation, command-line interface and isolated replacement tests. The [remaining migration work](docs/go.md#remaining-work) covers the separate tools that still use Python. Release tags and the eight-file library are unchanged.
+
 ## Current milestones
 
 | Target | Scope | Status | Evidence or remaining work |

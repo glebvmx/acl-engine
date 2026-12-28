@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 set -euo pipefail
 cd "$(dirname "$0")/.."
-if (( $# > 1 )) || [[ $# == 1 && $1 != --netns ]]; then
-    echo "Usage: scripts/verify.sh [--netns]" >&2
+if (( $# > 1 )) || [[ $# == 1 && $1 != --netns && $1 != --go ]]; then
+    echo "Usage: scripts/verify.sh [--netns|--go]" >&2
     exit 2
 fi
 mkdir -p .work
@@ -11,6 +11,17 @@ mkdir -p .work
 # separately so another run cannot publish results during that handoff.
 exec 8>.work/e2e.lock
 flock -n 8 || { echo "Test suite is already running" >&2; exit 73; }
+run_control() (
+    cd control
+    export CGO_ENABLED=0 GOTOOLCHAIN=local GOPROXY=off GOWORK=off GOFLAGS= GOENV=off
+    go vet ./...
+    go test -count=1 -v ./...
+)
+# The Go-only entry point never produces a full-suite receipt.
+if [[ ${1:-} == --go ]]; then
+    run_control
+    exit 0
+fi
 exec 9>.work/verify.lock
 flock -n 9 || { echo "Verification is already running" >&2; exit 73; }
 if [[ ${1:-} == --netns ]]; then
@@ -131,15 +142,13 @@ if [[ ${1:-} == --netns ]]; then
     done
     timeout -k 5s 45s unshare --user --map-root-user --net -- python3 -BEs scripts/routing_netns.py "$(readlink /proc/self/ns/net)"
     flock -u 9
-    (
-        cd control
-        export CGO_ENABLED=0 GOTOOLCHAIN=local GOPROXY=off GOWORK=off GOFLAGS= GOENV=off
-        go vet ./...
-        go test -count=1 -v ./...
-    ) 2>&1 | tee .work/control-go.log
+    run_control 2>&1 | tee .work/control-go.log
     flock -n 9 || { echo "Verification workspace busy after Go checks" >&2; exit 73; }
     grep -q '^--- PASS: TestLocalVerifier (' .work/control-go.log
     grep -q '^--- PASS: TestEdgeRollbackAndBudget (' .work/control-go.log
+    for test in TestTraffic TestCheckedEquivalence TestIndependentBinding TestBudgetsAndReplay TestDiagnosticCLI; do
+        grep -q "^--- PASS: $test (" .work/control-go.log
+    done
     grep -qx PASS .work/control-go.log
     inputs >.work/inputs.after
     cmp .work/inputs.before .work/inputs.after

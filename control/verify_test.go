@@ -6,10 +6,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"strconv"
 	"syscall"
 	"testing"
 	"time"
@@ -143,40 +142,19 @@ func TestInputDeadline(t *testing.T) {
 }
 
 func TestCancelBuild(t *testing.T) {
-	if testing.Short() {
-		t.Skip("requires the Python build supervisor")
-	}
 	root := t.TempDir()
 	if err := os.Mkdir(filepath.Join(root, "scripts"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	scripts, err := filepath.Abs("../scripts")
-	if err != nil {
+	worker := "build() { touch ready; (sleep 0.4; touch late) & wait; }\n"
+	if err := os.WriteFile(filepath.Join(root, "scripts", "toolchain.sh"), []byte(worker), 0600); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("ACL_TEST_SCRIPTS", scripts)
-	// Use the real signal handler and supervisor with a slow local worker.
-	worker := `import os, signal, sys
-from pathlib import Path
-sys.path.insert(0, os.environ["ACL_TEST_SCRIPTS"])
-import prove
-signal.signal(signal.SIGTERM, prove.cancel_check)
-try:
-    prove.run_check(["bash", "-c", "touch ready; (sleep 2; touch late) & wait"], 5)
-except ValueError:
-    Path("cancelled").touch()
-    sys.exit(2)
-`
-	if err := os.WriteFile(filepath.Join(root, "scripts", "prove.py"), []byte(worker), 0600); err != nil {
-		t.Fatal(err)
-	}
-	files := exampleFiles(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	done := make(chan error, 1)
 	go func() {
-		_, err := Verify(ctx, root, files)
-		done <- err
+		done <- buildProof(ctx, root, "//ignored")
 	}()
 	for {
 		if _, err := os.Stat(filepath.Join(root, "ready")); err == nil {
@@ -192,9 +170,7 @@ except ValueError:
 	if err := <-done; !errors.Is(err, context.Canceled) {
 		t.Fatalf("unexpected cancellation result %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(root, "cancelled")); err != nil {
-		t.Fatal("supervisor did not acknowledge cancellation", err)
-	}
+	time.Sleep(550 * time.Millisecond)
 	if _, err := os.Stat(filepath.Join(root, "late")); !os.IsNotExist(err) {
 		t.Fatal("worker completed after cancellation")
 	}
@@ -241,42 +217,36 @@ func TestStale(t *testing.T) {
 }
 
 func TestBatchProjection(t *testing.T) {
-	if testing.Short() {
-		t.Skip("requires the local Python renderer")
+	rows := []object{}
+	for _, proto := range protocols {
+		for i := 0; i <= 32; i++ {
+			row := fixtureRule(proto, fmt.Sprintf("192.0.2.199/%d", i), fmt.Sprintf("198.51.100.44/%d", 32-i), i)
+			if i%2 == 0 {
+				row["action"] = "deny"
+			}
+			if proto == "icmp" {
+				delete(row, "sport")
+				delete(row, "dport")
+			}
+			rows = append(rows, row)
+		}
 	}
-	// Compare against the actual renderer, including host bits and both
-	// singleton and full-range ports. Cover the empty default-deny ACL too.
-	cmd := exec.Command("python3", "-BEs", "-c", `
-import json, sys
-sys.path.insert(0, "scripts")
-from nft_policy import encode
-rows = []
-for proto in ("tcp", "udp", "icmp"):
-    for n in range(33):
-        row = dict(action="permit" if n % 2 else "deny", protocol=proto,
-                   src=f"192.0.2.199/{n}", dst=f"198.51.100.44/{32-n}")
-        if proto != "icmp":
-            row.update(sport=[0, 65535], dport=[n, n])
-        rows.append(row)
-print(json.dumps([[acl, encode(acl).decode()] for acl in ([], rows)]))
-`)
-	cmd.Dir = ".."
-	data, err := cmd.Output()
-	if err != nil {
-		t.Fatal(err)
-	}
-	var fixtures [][2]json.RawMessage
-	if err := json.Unmarshal(data, &fixtures); err != nil || len(fixtures) != 2 {
-		t.Fatal("missing projection fixtures", err)
-	}
-	for _, fixture := range fixtures {
-		var want string
-		if err := json.Unmarshal(fixture[1], &want); err != nil {
+	for _, list := range [][]object{{}, rows} {
+		data, err := json.Marshal(list)
+		if err != nil {
 			t.Fatal(err)
 		}
-		got, err := expectedBatch(fixture[0])
-		if err != nil || string(got) != want {
-			t.Fatal("transaction differs from Python renderer", err)
+		p, err := parsePolicies(snapshot{current: []byte("[]"), candidate: data}, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, err := expectedBatch(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := render(p[1])
+		if err != nil || !bytes.Equal(got, want) {
+			t.Fatal("nft projection mismatch", err)
 		}
 	}
 }
@@ -316,7 +286,7 @@ func TestLocalVerifier(t *testing.T) {
 	if err != nil || !bytes.Contains(tx, []byte("rattle_acl")) {
 		t.Fatal("missing table", err)
 	}
-	checkKernel(t, ctx, tx, "--approved-transaction")
+	checkKernel(t, ctx, tx, files)
 	if err := os.WriteFile(files.Candidate, rejected, 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -346,23 +316,6 @@ func TestLocalVerifier(t *testing.T) {
 	}
 }
 
-func checkKernel(t *testing.T, ctx context.Context, tx []byte, mode string) {
-	t.Helper()
-	parent, err := os.Readlink("/proc/self/ns/net")
-	if err != nil {
-		t.Fatal(err)
-	}
-	cmd := exec.CommandContext(ctx, "unshare", "--user", "--map-root-user", "--net", "--",
-		"python3", "-BEs", "scripts/netns.py", parent, mode)
-	cmd.Dir = ".."
-	cmd.Stdin = bytes.NewReader(tx)
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("isolated transaction failed: %v %s", err, out)
-	}
-	t.Logf("%s", out)
-}
-
 func TestEdgeRollbackAndBudget(t *testing.T) {
 	if testing.Short() {
 		t.Skip("requires the local proof checker and isolated nftables")
@@ -375,13 +328,7 @@ func TestEdgeRollbackAndBudget(t *testing.T) {
 		}
 	}
 	for _, size := range []int{128, 1024} {
-		dir := filepath.Join(t.TempDir(), "edge")
-		cmd := exec.CommandContext(ctx, "python3", "-BEs", "scripts/scale.py", dir, "--size", strconv.Itoa(size))
-		cmd.Dir = ".."
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("generate fixture: %v %s", err, out)
-		}
-		f := Files{filepath.Join(dir, "current.json"), filepath.Join(dir, "approved.json"), filepath.Join(dir, "operator.json")}
+		f := edgeFiles(t, size)
 		a, err := Verify(ctx, "..", f)
 		if size == 1024 {
 			var r *Rejection
@@ -401,7 +348,7 @@ func TestEdgeRollbackAndBudget(t *testing.T) {
 			t.Fatal("no transaction", err)
 		}
 		if size == 128 {
-			checkKernel(t, ctx, tx, "--approved-edge")
+			checkKernel(t, ctx, tx, f)
 		}
 	}
 }

@@ -1,0 +1,222 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package control
+
+import (
+	"context"
+	"errors"
+	"math/big"
+	"slices"
+)
+
+type Decision struct {
+	Action string `json:"action"`
+	Index  *int   `json:"index"`
+}
+type Witness struct {
+	Candidate Decision `json:"candidate"`
+	Dport     uint16   `json:"dport"`
+	Dst       string   `json:"dst"`
+	Previous  Decision `json:"previous"`
+	Protocol  string   `json:"protocol"`
+	Sport     uint16   `json:"sport"`
+	Src       string   `json:"src"`
+}
+
+func decision(r *rule) Decision {
+	d := Decision{Action: "deny"}
+	if r != nil {
+		idx := r.index
+		d.Index = &idx
+		if r.permit {
+			d.Action = "permit"
+		}
+	}
+	return d
+}
+func witness(proto string, p point, w winners) Witness {
+	return Witness{Src: address(p[0]), Dst: address(p[1]), Protocol: proto, Sport: uint16(p[2]), Dport: uint16(p[3]), Previous: decision(w[0]), Candidate: decision(w[1])}
+}
+
+type Shadow struct {
+	Index int    `json:"index"`
+	Kind  string `json:"shadow"`
+}
+
+// Diff is diagnostic. It cannot be converted to an Approval.
+type Diff struct {
+	Cells      int                `json:"cells"`
+	Equivalent bool               `json:"equivalent"`
+	Added      string             `json:"added"`
+	Removed    string             `json:"removed"`
+	Changes    map[string]Witness `json:"changes"`
+	Violations map[string]Witness `json:"violations"`
+	Shadowing  []Shadow           `json:"candidate_shadowing"`
+}
+
+type work struct {
+	ctx  context.Context
+	left int
+}
+
+func (w *work) spend(n int) error {
+	if err := w.ctx.Err(); err != nil {
+		return err
+	}
+	if n > w.left {
+		return errors.New("budget exhausted")
+	}
+	w.left -= n
+	return nil
+}
+func cuts(g policies, b interval, dim int) []uint64 {
+	var list []uint64
+	for _, group := range g {
+		for _, r := range group {
+			v := r.bounds[dim]
+			if b.lo < v.lo && v.lo < b.end {
+				list = append(list, v.lo)
+			}
+			if b.lo < v.end && v.end < b.end {
+				list = append(list, v.end)
+			}
+		}
+	}
+	slices.Sort(list)
+	return slices.Compact(list)
+}
+func (b box) volume() *big.Int {
+	v := big.NewInt(1)
+	for _, axis := range b {
+		v.Mul(v, new(big.Int).SetUint64(axis.end-axis.lo))
+	}
+	return v
+}
+func validBudget(b int) error {
+	if b < 1 || b > MaxBudget {
+		return errors.New("verification budget must be in 1..10000000")
+	}
+	return nil
+}
+func (w winners) replay(all policies, proto string, at point) error {
+	actual := all.classify(proto, at)
+	for i, r := range w {
+		if (r == nil) != (actual[i] == nil) || r != nil && *r != *actual[i] {
+			return errors.New("witness replay mismatch")
+		}
+	}
+	return nil
+}
+
+// Compare enumerates exact disjoint IPv4 cells. On failure the zero Diff
+// carries no partial counts, decisions or witnesses.
+func Compare(ctx context.Context, files Files, budget int) (Diff, error) {
+	if err := validBudget(budget); err != nil {
+		return Diff{}, err
+	}
+	s, err := fingerprint(ctx, files)
+	if err != nil {
+		return Diff{}, err
+	}
+	all, err := parsePolicies(s, false)
+	if err != nil {
+		return Diff{}, err
+	}
+	return compare(ctx, all, budget)
+}
+func compare(ctx context.Context, all policies, budget int) (Diff, error) {
+	cost := work{ctx, budget}
+	out := Diff{Changes: map[string]Witness{}, Violations: map[string]Witness{}, Shadowing: []Shadow{}}
+	var total, covered, added, removed big.Int
+	effective := make([]big.Int, len(all[1]))
+	for _, proto := range protocols {
+		bounds := domain(proto)
+		total.Add(&total, bounds.volume())
+		if err := cost.spend(1 + all.size()); err != nil {
+			return Diff{}, err
+		}
+		active := all.selectRules(func(r *rule) bool { return r.protocol == proto })
+		var visit func(policies, box, int) error
+		visit = func(g policies, b box, dim int) error {
+			if dim < 4 {
+				fee := 1 + g.size()
+				if err := cost.spend(fee); err != nil {
+					return err
+				}
+				ends := append(cuts(g, b[dim], dim), b[dim].end)
+				lo := b[dim].lo
+				for _, end := range ends {
+					if err := cost.spend(fee); err != nil {
+						return err
+					}
+					sub := g.selectRules(func(r *rule) bool { x := r.bounds[dim]; return x.lo <= lo && lo < x.end })
+					b[dim] = interval{lo, end}
+					if err := visit(sub, b, dim+1); err != nil {
+						return err
+					}
+					lo = end
+				}
+				return nil
+			}
+			out.Cells++
+			vol := b.volume()
+			covered.Add(&covered, vol)
+			w := g.first()
+			if r := w[1]; r != nil {
+				effective[r.index].Add(&effective[r.index], vol)
+			}
+			record := func(m map[string]Witness, key string) error {
+				if _, exists := m[key]; exists {
+					return nil
+				}
+				if err := w.replay(all, proto, b.corner()); err != nil {
+					return err
+				}
+				m[key] = witness(proto, b.corner(), w)
+				return nil
+			}
+			if allows(w[0]) != allows(w[1]) {
+				dir := "removed"
+				amount := &removed
+				if allows(w[1]) {
+					dir = "added"
+					amount = &added
+				}
+				amount.Add(amount, vol)
+				if err := record(out.Changes, dir); err != nil {
+					return err
+				}
+			}
+			for i, bad := range w.violations() {
+				if bad {
+					if err := record(out.Violations, reasons[i]); err != nil {
+						return err
+					}
+				}
+			}
+			return nil
+		}
+		if err := visit(active, bounds, 0); err != nil {
+			return Diff{}, err
+		}
+	}
+	if total.Cmp(&covered) != 0 {
+		return Diff{}, errors.New("incomplete coverage")
+	}
+	for i, r := range all[1] {
+		if effective[i].Cmp(r.bounds.volume()) != 0 {
+			kind := "partial"
+			if effective[i].Sign() == 0 {
+				kind = "full"
+			}
+			out.Shadowing = append(out.Shadowing, Shadow{i, kind})
+		}
+	}
+	out.Equivalent = len(out.Changes) == 0
+	out.Added = added.String()
+	out.Removed = removed.String()
+	if err := ctx.Err(); err != nil {
+		return Diff{}, err
+	}
+	return out, nil
+}

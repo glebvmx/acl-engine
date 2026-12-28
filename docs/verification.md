@@ -2,7 +2,7 @@
 
 [Project](../README.md) · [Toolchain](#verify-locally) · [API](#api) · [Roadmap](../ROADMAP.md)
 
-Run the examples from the repository root. The offline analyzer needs Python only. Machine checking also needs the pinned Rattle toolchain.
+For the Go implementation see [Go verification](go.md). The commands on this page exercise the Python reference from the repository root. Its offline analyzer needs Python only. Machine checking also needs the pinned Rattle toolchain.
 
 ## Example
 

@@ -33,16 +33,18 @@ Use the [consumer build instructions](docs/library.md#build-the-consumer) with t
 | Question | Entry point | Scope |
 | --- | --- | --- |
 | What happens to one packet? | [`classify`, `prepare`, `audit_packet`](docs/library.md#api) | The library returns a decision or per-packet evidence. Discard invalid results. |
-| Which flows changed? | [`acl_diff.py`](docs/verification.md#offline-semantic-comparison) | Diagnostic counts and witnesses. **A diagnostic PASS cannot authorize a change.** |
-| Are all modeled packets covered? | [`prove.py`](docs/verification.md#check-a-change-with-antt) | A checked proof for specific inputs, a checked counterexample or UNKNOWN. |
+| Which flows changed? | [`acl diff`](docs/go.md#commands) | Diagnostic counts and witnesses. The diagnostic has no approval status. |
+| Are all modeled packets covered? | [`acl verify`](docs/go.md#commands) | A checked proof for specific inputs, a checked counterexample or UNKNOWN. |
 | Can a caller obtain a batch for a live table? | [IPv4 input backend](docs/backend.md) | A single-use approval requires a matching complete snapshot and generation. The caller owns application and recovery. |
 
 ## Try the example
 
-Use Python 3.10 or newer from the repository root. The diagnostic comparison needs only the standard library.
+Use Go 1.22 or newer on Linux from a repository checkout. The [Go command](docs/go.md) and adapter use the standard library. The diagnostic command runs without Python or the proof toolchain.
 
 ```sh
-python3 -IB scripts/acl_diff.py examples/current.json examples/candidate.json --operator examples/operator.json
+mkdir -p .work
+(cd control && go build -trimpath -o ../.work/acl ./cmd/acl)
+.work/acl diff examples/current.json examples/candidate.json examples/operator.json
 ```
 
 The example intentionally exits with code **1**. Here is the first violating packet from the JSON report.
@@ -51,16 +53,16 @@ The example intentionally exits with code **1**. Here is the first violating pac
 | --- | --- | --- | --- | --- |
 | `198.51.100.0:0` | `192.0.2.0:443` TCP | Implicit deny | Permit, rule 0 | Unauthorized expansion |
 
-Replace [candidate.json](examples/candidate.json) with [approved.json](examples/approved.json) to restrict the rule to `192.0.2.10/32`. Add `--budget 40` to the original command to see what happens when the comparison runs out of work units.
+Replace [candidate.json](examples/candidate.json) with [approved.json](examples/approved.json) to restrict the rule to `192.0.2.10/32`. Insert `-budget 40` immediately after `diff` to see what happens when the comparison runs out of work units.
 
 ## Check the proof
 
-The Python comparison is diagnostic. For machine-checked results, set up the [pinned toolchain](docs/verification.md#verify-locally) and run the following commands.
+A completed `diff` describes changes and cannot authorize a transaction. For machine-checked results, set up the [pinned toolchain](docs/verification.md#verify-locally) and run the following commands.
 
 ```sh
 export RATTLE_ROOT=/path/to/rattle/rattle
-python3 -BEs scripts/prove.py examples/current.json examples/approved.json --operator examples/operator.json
-python3 -BEs scripts/prove.py examples/current.json examples/candidate.json --operator examples/operator.json
+.work/acl verify examples/current.json examples/approved.json examples/operator.json
+.work/acl verify examples/current.json examples/candidate.json examples/operator.json
 ```
 
 | Result | Exit | Evidence for this example |
@@ -76,14 +78,14 @@ Treat a missing report or unexpected exit as inconclusive. A PASS applies only t
 Split the authorized source subnet into [two halves](examples/split.json) and check the result with the same toolchain.
 
 ```sh
-python3 -BEs scripts/prove.py examples/approved.json examples/split.json --equivalent
+.work/acl equivalent examples/approved.json examples/split.json
 ```
 
 Expect **EQUIVALENT**. Both lists permit exactly the same packets, even though some winning rule indices change. A different permit set yields **DIFFERENT** with a checked witness. See [access equivalence](docs/verification.md#check-access-equivalence) for the proof and limits.
 
 ## Which rules can ever win?
 
-Run `python3 -BEs scripts/shadow.py examples/shadow.json 2` to check one rule. Here rule 2 is fully shadowed. The checker proves that removing it preserves access and leaves the ACL unchanged on disk. [Inspect a partial shadow and the effect on rule numbers](docs/verification.md#check-one-rule-for-shadowing).
+The optional single-rule proof still uses Python. Run `python3 -BEs scripts/shadow.py examples/shadow.json 2` to check one rule. Here rule 2 is fully shadowed. The checker proves that removing it preserves access and leaves the ACL unchanged on disk. [Inspect a partial shadow and the effect on rule numbers](docs/verification.md#check-one-rule-for-shadowing).
 
 ## What is checked?
 
@@ -101,7 +103,7 @@ The [classifier](src/lib.rt) validates the full rule list and returns the decisi
 
 The [versioned nftables backend](docs/backend.md) verifies an entire running snapshot and issues a single-use local approval for the supported IPv4 input profile. The backend, Linux fixtures and Go adapter are separate from the library target.
 
-The separate [Go adapter](control/verify.go) uses `prove.py --nft`. It checks proof files at verification time and rechecks the three input files and batch digest at handoff. An unchanged input can return the same batch more than once. This path has no live ruleset or generation check. See the [Linux and rollback guide](docs/linux.md) for the caller's responsibilities.
+The [Go adapter](control/verify.go) generates its own certificate and binding, then invokes the pinned AnTT checker. Its [IPv4 tests](docs/go.md#verification) exercise the entire path without Python. It checks proof files at verification time and rechecks the three input files and batch digest at handoff. An unchanged input can return the same batch more than once. This path has no live ruleset or generation check. See the [Linux and rollback guide](docs/linux.md) for the caller's responsibilities.
 
 ## Scope and limits
 
@@ -117,6 +119,6 @@ These tools have separate formats and limits. The following limits apply to the 
 
 - **Model** — stateless IPv4, TCP, UDP and ICMP. Includes CIDRs from `/0` to `/32` and inclusive TCP/UDP port ranges. ICMP type and code, IPv6, fragments, NAT, routing, connection tracking and interface identity are outside the model.
 - **Proof budget** — up to 1,024 rules per ACL and 2,112 rules across all five, with at most 2,048 leaves in a positive certificate and a 90-second proof-check timeout. The work budget may run out first. See the [128/131-rule example and scaling measurements](docs/scaling.md).
-- **Trust boundary** — raw JSON parsing and field projection remain trusted. The bulk Python diff, volume counts and list of shadowed rules remain diagnostic. The [nftables subset](docs/linux.md) has independent translation checks and isolated UDP, TCP and ICMP tests. The kernel and translation layer remain outside the formal proof.
+- **Trust boundary** — raw JSON parsing and field projection remain trusted. The Go and Python bulk diffs, volume counts and list of shadowed rules remain diagnostic. The [nftables subset](docs/linux.md) has independent translation checks and isolated UDP, TCP and ICMP tests. The kernel and translation layer remain outside the formal proof.
 
 See the [verification guide](docs/verification.md) for the packet model, API, input format, proof construction and local tests.
