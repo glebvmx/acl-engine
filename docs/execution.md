@@ -2,8 +2,10 @@
 
 The `execution/v1` command checks a single packet against an explicit filter program. This is a diagnostic for the [dual-stack model](profile.md). A positive result does not establish universal policy safety or authorize installation.
 
+Build the [Go command](go.md#commands) once and set `RATTLE_ROOT` as described in the [verification guide](verification.md#verify-locally).
+
 ```sh
-python3 -BEs scripts/execution.py examples/hooks.json examples/hooks-query.json
+.work/acl execution examples/hooks.json examples/hooks-query.json
 ```
 
 In the [example](../examples/hooks.json), the operator [expects](../examples/hooks-query.json) a forwarded UDP packet to be accepted. The early inet base accepts it. A later IPv4 base jumps to `inspect`, which goes to `finish`. The return skips the rest of `inspect` and resumes in `late`. Rule 1 there drops the packet. The command returns FAIL (exit 1) with the query, selected path, final verdict, trace and proof references. Use the same snapshot and query to reproduce it. MATCH (0) means the observed verdict matched the expected verdict for this packet. UNKNOWN (2) includes invalid input, exhausted limits or missing proof.
@@ -28,6 +30,6 @@ Queries specify `iif` and `oif` as name selectors, absent or other. They include
 
 [Execution.antt](../checks/proofs/Execution.antt) models finite control flow with explicit continuations. Structural recursion ensures termination. The theorem `preserves` relates decision-tree compilation to interpretation under arbitrary return and accept continuations. The theorem `same_trace` proves the same result for the full schedule, including the ordered sequence of matched rules and base defaults. The generated proof checks strict priority order on the selected path, the full trace and agreement or disagreement with the query. A second module binds the normalized program, packet, event labels, inventory, input hashes and expectation. The JSON front end, acyclic graph expansion and attribution of event numbers to source rules remain trusted.
 
-The [kernel comparison](../scripts/execution_netns.py) creates a router and two endpoints in disposable Linux namespaces. It compares local input and output and forwarded UDP delivery and rule counters with an independent native ruleset. Counters establish which rules fired. Trace order is checked in AnTT. The [negative controls](../scripts/test_execution.py) cover lost events, substituted expectations and verdicts, ambiguous priority, invalid targets and cycles. Run all checks with `scripts/verify.sh --netns`.
+The [kernel comparison](../control/topology_test.go) creates a router and two endpoints in disposable Linux namespaces. It compares local input and output and forwarded UDP delivery and rule counters with an independent native ruleset. Counters establish which rules fired. Trace order is checked in AnTT. The [negative controls](../control/execution_test.go) cover lost events, substituted expectations and verdicts, ambiguous priority, invalid targets and cycles. Run all checks with `scripts/verify.sh --netns`.
 
 The input caps are 1 MiB per file, 12 named links, 32 chains, 128 rules total and 1,024 expanded rule and chain visits across the bases. The 90-second proof deadline also applies.

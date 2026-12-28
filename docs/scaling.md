@@ -11,16 +11,16 @@ The EDGE-IN example compares a 128-rule ACL with two 131-rule proposals. Both re
 
 ## Reproduce the example
 
-Use the [verification toolchain](verification.md#verify-locally). The fixture generator creates a new directory and refuses to overwrite one. Both commands below use the default budget. The second proof run intentionally exits 1.
+Build the [Go command](go.md#commands) and use the [verification toolchain](verification.md#verify-locally). The fixture generator creates a new directory and refuses to overwrite one. Both commands below use the default budget. The second proof run intentionally exits 1.
 
 ```sh
 export RATTLE_ROOT=/path/to/rattle/rattle
-python3 -BEs scripts/scale.py .work/edge-in
-python3 -BEs scripts/prove.py .work/edge-in/current.json .work/edge-in/approved.json --operator .work/edge-in/operator.json
-python3 -BEs scripts/prove.py .work/edge-in/current.json .work/edge-in/rejected.json --operator .work/edge-in/operator.json
+(cd control && ACL_EDGE_DIR=../.work/edge-in go test -count=1 -run '^TestExportEdge$' .)
+.work/acl verify .work/edge-in/current.json .work/edge-in/approved.json .work/edge-in/operator.json
+.work/acl verify .work/edge-in/current.json .work/edge-in/rejected.json .work/edge-in/operator.json
 ```
 
-Repeat the two proof runs with `--budget 10000`. The approved case becomes UNKNOWN. The rejected case still yields a checked witness. Reusing the accepted certificate with the rejected input fails the [input equality check](../checks/proofs/Input.antt).
+Repeat the two proof runs with `-budget 10000` after `verify`. The approved case becomes UNKNOWN. The rejected case still yields a checked witness. Reusing the accepted certificate with the rejected input fails the [input equality check](../checks/proofs/Input.antt).
 
 ## How the verifier spends its budget
 
@@ -33,12 +33,23 @@ Repeat the two proof runs with `--budget 10000`. The approved case becomes UNKNO
 
 ```sh
 ./scripts/verify.sh
-python3 -BEs scripts/benchmark.py --budget 5000000
+(cd control && go test -count=1 -run '^$' -bench '^BenchmarkProofMatrix$' -benchtime=1x .)
 ```
 
-[The generator](../scripts/scale.py) creates disjoint UDP service ports or nested port intervals in descending order. Every service has a reachable first match. At the 1,024-rule per-ACL cap, the candidate retires the last three services to make room for the three changes. The five operator rules are additional.
+The [fixture generator](../control/fixtures_test.go) accepts `ACL_EDGE_SIZE` from 46 to 1,024. Set `ACL_EDGE_OVERLAP=1` to generate nested intervals. The [Go proof benchmark](../control/matrix_test.go) checks both shapes, four sizes and both verdicts serially with a budget of 5,000,000 units. It verifies snapshot hashes, saved proof bytes and the rejected witness before accepting a measurement. Times include local checking. The reported Go allocations exclude the external compiler.
 
-[The benchmark](../scripts/benchmark.py) runs each case once, serially, using a populated Bazel cache. Times cover the entire CLI invocation. Memory values are the largest observed Linux `VmHWM` for the Python CLI and any one Rattle process in this workspace's Bazel output base, sampled every 25 ms. They exclude the Bazel server and are neither a sum nor a whole-machine peak. Certificate and binding sizes count the generated AnTT source bytes. FAIL needs no coverage leaves.
+## Go measurements
+
+One Linux x86-64 run with Go 1.24.4 and a populated Bazel cache produced these elapsed times in seconds. Each pair gives disjoint and overlapping intervals in that order. The certificates for both shapes have the same leaf count.
+
+| Current rules | Approved | Rejected | Positive leaves |
+| ---: | ---: | ---: | ---: |
+| 128 | 1.54 / 1.52 | 1.53 / 1.52 | 153 |
+| 256 | 1.67 / 1.66 | 1.55 / 1.57 | 281 |
+| 512 | 2.04 / 2.06 | 1.63 / 1.62 | 537 |
+| 1,024 | 3.50 / 3.42 | 1.74 / 1.75 | 1,049 |
+
+The historical results below include process memory samples. Those figures use a different measurement method from the Go allocations above.
 
 ## Observed results for v0.7.1
 

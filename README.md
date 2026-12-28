@@ -39,7 +39,7 @@ Use the [consumer build instructions](docs/library.md#build-the-consumer) with t
 
 ## Try the example
 
-Use Go 1.22 or newer on Linux from a repository checkout. The [Go command](docs/go.md) and adapter use the standard library. The diagnostic command runs without Python or the proof toolchain.
+Use Go 1.22 or newer on Linux from a repository checkout. The [Go command](docs/go.md) and adapter use the standard library. The diagnostic command needs only the compiled Go executable.
 
 ```sh
 mkdir -p .work
@@ -85,7 +85,7 @@ Expect **EQUIVALENT**. Both lists permit exactly the same packets, even though s
 
 ## Which rules can ever win?
 
-The optional single-rule proof still uses Python. Run `python3 -BEs scripts/shadow.py examples/shadow.json 2` to check one rule. Here rule 2 is fully shadowed. The checker proves that removing it preserves access and leaves the ACL unchanged on disk. [Inspect a partial shadow and the effect on rule numbers](docs/verification.md#check-one-rule-for-shadowing).
+Run `.work/acl shadow examples/shadow.json 2` to check one rule. Here rule 2 is fully shadowed. The checker proves that removing it preserves access and leaves the ACL unchanged on disk. [Inspect a partial shadow and the effect on rule numbers](docs/verification.md#check-one-rule-for-shadowing).
 
 ## What is checked?
 
@@ -103,7 +103,7 @@ The [classifier](src/lib.rt) validates the full rule list and returns the decisi
 
 The [versioned nftables backend](docs/backend.md) verifies an entire running snapshot and issues a single-use local approval for the supported IPv4 input profile. The backend, Linux fixtures and Go adapter are separate from the library target.
 
-The [Go adapter](control/verify.go) generates its own certificate and binding, then invokes the pinned AnTT checker. Its [IPv4 tests](docs/go.md#verification) exercise the entire path without Python. It checks proof files at verification time and rechecks the three input files and batch digest at handoff. An unchanged input can return the same batch more than once. This path has no live ruleset or generation check. See the [Linux and rollback guide](docs/linux.md) for the caller's responsibilities.
+The [Go adapter](control/verify.go) generates its own certificate and binding, then invokes the pinned AnTT checker. Its [tests](docs/go.md#verification) exercise the entire path through kernel readback and rollback. It checks proof files at verification time and rechecks the three input files and batch digest at handoff. An unchanged input can return the same batch more than once. This path has no live ruleset or generation check. See the [Linux and rollback guide](docs/linux.md) for the caller's responsibilities.
 
 ## Scope and limits
 
@@ -119,6 +119,6 @@ These tools have separate formats and limits. The following limits apply to the 
 
 - **Model** — stateless IPv4, TCP, UDP and ICMP. Includes CIDRs from `/0` to `/32` and inclusive TCP/UDP port ranges. ICMP type and code, IPv6, fragments, NAT, routing, connection tracking and interface identity are outside the model.
 - **Proof budget** — up to 1,024 rules per ACL and 2,112 rules across all five, with at most 2,048 leaves in a positive certificate and a 90-second proof-check timeout. The work budget may run out first. See the [128/131-rule example and scaling measurements](docs/scaling.md).
-- **Trust boundary** — raw JSON parsing and field projection remain trusted. The Go and Python bulk diffs, volume counts and list of shadowed rules remain diagnostic. The [nftables subset](docs/linux.md) has independent translation checks and isolated UDP, TCP and ICMP tests. The kernel and translation layer remain outside the formal proof.
+- **Trust boundary** — raw JSON parsing and field projection remain trusted. The Go bulk diff, volume counts and list of shadowed rules remain diagnostic. The [nftables subset](docs/linux.md) has independent translation checks and isolated UDP, TCP and ICMP tests. The kernel and translation layer remain outside the formal proof.
 
 See the [verification guide](docs/verification.md) for the packet model, API, input format, proof construction and local tests.

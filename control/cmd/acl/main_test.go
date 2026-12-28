@@ -21,6 +21,13 @@ func TestDiagnosticCLI(t *testing.T) {
 		{[]string{"verify", "-budget", "1", dir + "current.json", dir + "approved.json", dir + "operator.json"}, 2},
 		{[]string{"verify", dir + "current.json", dir + "candidate.json"}, 2},
 		{[]string{"equivalent", "-budget", "1", dir + "current.json", dir + "candidate.json"}, 2},
+		{[]string{"shadow", dir + "shadow.json", "-1"}, 2},
+		{[]string{"shadow", dir + "shadow.json", "wrong"}, 2},
+		{[]string{"backend", "-generation", "-1"}, 2},
+		{[]string{"backend", "-budget", "1", dir + "current.json", dir + "approved.json", dir + "operator.json", dir + "backend-running.json"}, 2},
+		{[]string{"equivalent", dir + "current.json", dir + "approved.json", dir + "operator.json"}, 2},
+		{[]string{"profile", dir + "current.json"}, 2},
+		{[]string{"replay", dir + "current.json", dir + "approved.json", dir + "operator.json"}, 2},
 		{nil, 2},
 	}
 	for _, tc := range cases {

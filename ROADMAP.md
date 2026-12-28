@@ -14,7 +14,7 @@ The first 16 checks cover the [stateless IPv4 model](docs/verification.md#assura
 
 ## Go migration
 
-The [Go control plane](docs/go.md) implements the IPv4 comparison, certificate generation, input binding, local AnTT invocation, command-line interface and isolated replacement tests. The [remaining migration work](docs/go.md#remaining-work) covers the separate tools that still use Python. Release tags and the eight-file library are unchanged.
+The [Go control plane](docs/go.md) handles policy comparison, proof generation, input binding and local AnTT checks. The [extended models](docs/go.md#extended-models), single-rule shadow proofs, generation-bound approvals, fixtures, archive checks and isolated network tests all run in Go. The [full suite](scripts/verify.sh) checks both original archives and requires every network scenario to pass. Release tags and the eight-file library are unchanged.
 
 ## Current milestones
 
@@ -25,9 +25,9 @@ The [Go control plane](docs/go.md) implements the IPv4 comparison, certificate g
 | v0.3.0 | Packet sets | Checked | [Set laws](checks/proofs/PacketSets.antt) cover permit sets and disjoint changes. [Coverage](checks/proofs/Coverage.antt) handles split trees. |
 | v0.4.0 | Semantic diff and equivalence | Checked within limits | [Access equivalence](docs/verification.md#check-access-equivalence) and [single-rule shadowing](docs/verification.md#check-one-rule-for-shadowing) have certificates. Bulk counts remain diagnostic. |
 | v0.5.0 | Change verification | Checked within limits | [Certificates](checks/proofs/Certificate.antt), [counterexamples](checks/proofs/Counterexample.antt) and [input equality](checks/proofs/Input.antt) cover the normalized model. |
-| v0.6.0 | Optimized classifier | Checked | [Shared validation and indexed lookups](docs/verification.md#indexed-lookups) preserve the full decision. [AnTT proof](proofs/Indexed.antt) and [EDGE-IN comparison](scripts/index_fixture.py). |
+| v0.6.0 | Optimized classifier | Checked | [Shared validation and indexed lookups](docs/verification.md#indexed-lookups) preserve the full decision. [AnTT proof](proofs/Indexed.antt) and [EDGE-IN comparison](control/fixtures_test.go). |
 | v0.7.0 | Control-plane integration | Checked within limits | [Go adapter and isolated rollback](docs/linux.md#go-control-plane) cover the supported IPv4 table. Production integration remains outside this library. |
-| v0.7.1 | Verification hardening | Checked | [Snapshot and rollback tests](control/verify_test.go), [full-size equivalence](scripts/test_certificates.py) and [measurements](docs/scaling.md). |
+| v0.7.1 | Verification hardening | Checked | [Snapshot and rollback tests](control/verify_test.go), [full-size equivalence](control/certificate_test.go) and [measurements](docs/scaling.md). |
 | v0.8.0 | Extended packet model | Checked within limits | [Dual-stack proofs, replay and interface tests](docs/profile.md) cover stateless decisions. Live integration remains outside this profile. |
 | v0.9.0 | nftables execution model | Checked within limits | [Hook semantics, checked traces and router tests](docs/execution.md) cover finite filter programs. |
 | v0.10.0 | Stateful verification | Checked within limits | [Observation coverage and session continuity](docs/tracking.md) include changes with live UDP entries in isolation. |
@@ -64,7 +64,7 @@ The [Go control plane](docs/go.md) implements the IPv4 comparison, certificate g
 
 - [x] Specify the supported stateless IPv4 subset. Reject unsupported semantics before normalization, including fragments and stateful conditions.
 - [x] Translate the checked policy into that nftables subset and independently compare the resulting semantics with the original ACL. Mutating a prefix, port endpoint, order or default verdict must invalidate the result.
-- [x] Extend the [isolated network tests](scripts/netns.py) to TCP, ICMP, overlapping prefixes, management preservation and isolation. Keep generated rules inside disposable namespaces.
+- [x] Extend the [isolated network tests](control/traffic_test.go) to TCP, ICMP, overlapping prefixes, management preservation and isolation. Keep generated rules inside disposable namespaces.
 - [x] Define a Go-facing verification result that identifies the current policy, candidate, operator inputs and exact ruleset. Reject stale results, malformed responses, FAIL and UNKNOWN. Test atomic application and rollback in isolation.
 
 A checked ACL alone cannot certify end-to-end network reachability. Routing, NAT, connection tracking, VLAN identity and other rulesets require separate models or explicit exclusions.

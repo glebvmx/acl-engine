@@ -176,6 +176,9 @@ func generate(ctx context.Context, mode string, d documents, budget int) (p prop
 	if err = validBudget(budget); err != nil {
 		return p, err
 	}
+	if (mode == "execution" || mode == "routing" || mode == "translation") && budget != DefaultBudget {
+		return p, errors.New("this model uses fixed structural limits")
+	}
 	switch mode {
 	case "execution":
 		return executionProposal(d), nil

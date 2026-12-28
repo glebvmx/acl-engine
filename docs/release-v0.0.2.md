@@ -16,11 +16,11 @@ A packet witness can refute a change. Authorizing an entire policy requires the 
 
 SHA-256 of the eight-file source archive is `8738a584b22b9077d59ccbe0b8c04f67481fe67a147facd7d8fc88274c47f805`. The changed inputs are `MODULE.bazel`, `src/lib.rt`, `specs/Lib.antt` and `proofs/Invariants.antt`. GitHub's generated full-repository downloads have different contents.
 
-From a checkout containing the source commit, verify the original bytes and compare the package with Git. Run the final command in a Linux environment with the [pinned toolchain](verification.md#verify-locally) and disposable namespaces.
+From the current main branch containing both archive source commits, verify the original bytes and compare the package with Git. Run the final command in a Linux environment with the [pinned toolchain](verification.md#verify-locally) and disposable namespaces.
 
 ```sh
 (cd dist && sha256sum -c rattle_net_acl-0.0.2.tar.gz.sha256)
-python3 -IB scripts/check_archive.py dist/rattle_net_acl-0.0.2.tar.gz 3e5ce44cfa3b76551d0a9ccc4a892a7411c74c9d
+(cd control && ACL_REQUIRE_HISTORY=1 go test -count=1 -v -run '^TestReleaseArchives$' .)
 scripts/verify.sh --netns
 ```
 

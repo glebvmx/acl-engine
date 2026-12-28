@@ -109,8 +109,11 @@ func address(v uint64) string {
 // would otherwise collapse duplicate keys and accept case-folded struct fields.
 func checkJSON(data []byte) error { return checkDocument(data, 5) }
 func checkDocument(data []byte, maxDepth int) error {
-	if len(data) > 1<<20 || !utf8.Valid(data) {
-		return errors.New("expected at most 1 MiB of UTF-8 JSON")
+	return sizedDocument(data, maxDepth, 1<<20)
+}
+func sizedDocument(data []byte, maxDepth, limit int) error {
+	if len(data) > limit || !utf8.Valid(data) {
+		return errors.New("expected bounded UTF-8 JSON")
 	}
 	d := json.NewDecoder(bytes.NewReader(data))
 	d.UseNumber()

@@ -179,3 +179,11 @@ func TestTrackingViews(t *testing.T) {
 		d[k] = old
 	}
 }
+
+func TestFixedModelLimits(t *testing.T) {
+	for _, mode := range []string{"execution", "routing", "translation"} {
+		if _, e := generate(context.Background(), mode, nil, 1); e == nil || !strings.Contains(e.Error(), "fixed structural limits") {
+			t.Fatal(mode, e)
+		}
+	}
+}

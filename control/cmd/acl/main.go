@@ -12,6 +12,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 
 	acl "github.com/glebvmx/rattle-acl-engine/control"
@@ -31,7 +32,7 @@ func run(ctx context.Context, args []string, out io.Writer) int {
 		}
 		return emit(map[string]string{"status": "UNKNOWN", "reason": err.Error()}, 2)
 	}
-	usage := errors.New("usage: acl diff|verify|equivalent|profile|replay|tracking|routing|translation|execution [-root DIR] [-budget N] FILES...")
+	usage := errors.New("usage: acl diff|verify|equivalent|shadow|backend|profile|replay|tracking|routing|translation|execution [-root DIR] [-budget N] FILES...")
 	if len(args) == 0 {
 		return unknown(usage)
 	}
@@ -39,10 +40,36 @@ func run(ctx context.Context, args []string, out io.Writer) int {
 	fs.SetOutput(io.Discard)
 	root := fs.String("root", ".", "repository root")
 	budget := fs.Int("budget", acl.DefaultBudget, "work units")
+	var generation uint64
+	if args[0] == "backend" {
+		fs.Uint64Var(&generation, "generation", 0, "running configuration generation")
+	}
 	if fs.Parse(args[1:]) != nil {
 		return unknown(usage)
 	}
 	switch args[0] {
+	case "shadow":
+		if fs.NArg() != 2 {
+			return unknown(usage)
+		}
+		idx, e := strconv.Atoi(fs.Arg(1))
+		if e != nil {
+			return unknown(e)
+		}
+		r, e := acl.CheckShadow(ctx, *root, fs.Arg(0), idx, *budget)
+		if e != nil {
+			return unknown(e)
+		}
+		return emit(r, 0)
+	case "backend":
+		if fs.NArg() != 4 {
+			return unknown(usage)
+		}
+		a, e := acl.VerifyLive(ctx, *root, acl.LiveFiles{Files: acl.Files{Current: fs.Arg(0), Candidate: fs.Arg(1), Operator: fs.Arg(2)}, Running: fs.Arg(3), Generation: generation}, *budget)
+		if e != nil {
+			return unknown(e)
+		}
+		return emit(json.RawMessage(a.Report()), 0)
 	case "profile", "replay", "tracking", "routing", "translation", "execution":
 		r, err := acl.Inspect(ctx, *root, args[0], fs.Args(), *budget)
 		if err != nil {

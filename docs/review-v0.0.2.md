@@ -29,7 +29,7 @@ The labels below are the exact IDs from the [patch checklist](roadmap-v0.0.2.md)
 | B2 | TESTED | The consumer covers protocol and port boundaries, /0 and /32, misses, invalid ICMP and /33 hints with both matching and different protocols. |
 | B3 | TESTED | [Audit cases](../wire/src/main.rt) include five individually malformed lists, combined violations, an exception that still violates isolation and a clean change from winner 0 to 1. |
 | B4 | TESTED | [Independent module](../scripts/check_library.sh) checked executable verdicts against both archives and the working tree. The 0.0.2 archive and checkout additionally checked the bounded AnTT goals. |
-| C1 | TESTED | [Archive comparison](../scripts/check_archive.py) matched eight files and Git provenance. Missing, extra, repeated and changed entries were rejected in isolated checks. |
+| C1 | TESTED | [Archive comparison](https://github.com/glebvmx/rattle-acl-engine/blob/adb5b9baf3ab8b562f5d2a76919bbd709c4f9dd5/scripts/check_archive.py) matched eight files and Git provenance. Missing, extra, repeated and changed entries were rejected in isolated checks. |
 | C2 | TESTED | [Release procedure](release-v0.0.2.md) and [suite](../scripts/verify.sh) covered changed bytes, checked outcomes, constrained budgets, kernel readback and rollback. |
 | C3 | TESTED | Downloaded tag bytes matched SHA-256 `8738a584b22b9077d59ccbe0b8c04f67481fe67a147facd7d8fc88274c47f805`. [Earlier installation](library.md#install-version-001) and its pin remain available. |
 
@@ -39,48 +39,48 @@ Numbers follow the 42 checked lines of the [reviewed roadmap](https://github.com
 
 | # | Status | Claim, check and qualification |
 | --- | --- | --- |
-| 1 | TESTED | [EDGE-IN generator](../scripts/scale.py) and `test_edge_in` compare 128 rules to two 131-rule candidates. Rule 46 distinguishes the isolation outcomes. |
-| 2 | TESTED | [Certificate search](../scripts/certificate.py) validates every list before probing. The reduced budget still permits a checked failure. |
+| 1 | TESTED | [EDGE-IN generator](https://github.com/glebvmx/rattle-acl-engine/blob/adb5b9baf3ab8b562f5d2a76919bbd709c4f9dd5/scripts/scale.py) and `test_edge_in` compare 128 rules to two 131-rule candidates. Rule 46 distinguishes the isolation outcomes. |
+| 2 | TESTED | [Certificate search](https://github.com/glebvmx/rattle-acl-engine/blob/adb5b9baf3ab8b562f5d2a76919bbd709c4f9dd5/scripts/certificate.py) validates every list before probing. The reduced budget still permits a checked failure. |
 | 3 | VERIFIED | [Coverage](../checks/proofs/Coverage.antt) checks ordered decisions over the original policies. A proposed pruned leaf needs proof even when an early rule covers it. See `test_shadowed_suffix_needs_no_cut`. |
 | 4 | TESTED | [Recorded matrix](scaling.md#measurement-protocol) covers both shapes and four sizes. The review inspected those historical verifier measurements. |
-| 5 | TESTED | [Certificate tests](../scripts/test_certificates.py) cover PASS, isolation FAIL, budget UNKNOWN and mismatched documents. |
+| 5 | TESTED | [Certificate tests](https://github.com/glebvmx/rattle-acl-engine/blob/adb5b9baf3ab8b562f5d2a76919bbd709c4f9dd5/scripts/test_certificates.py) cover PASS, isolation FAIL, budget UNKNOWN and mismatched documents. |
 | 6 | VERIFIED | [PacketSets](../checks/proofs/PacketSets.antt) defines predicates for set operations, inclusion and disjointness. |
-| 7 | VERIFIED | `meet`, `join`, `remainder`, `partition` and `complement_partition` give membership and decomposition laws. [Small-domain enumeration](../scripts/test_acl_diff.py) tests the separate Python traversal. |
+| 7 | VERIFIED | `meet`, `join`, `remainder`, `partition` and `complement_partition` give membership and decomposition laws. [Small-domain enumeration](https://github.com/glebvmx/rattle-acl-engine/blob/adb5b9baf3ab8b562f5d2a76919bbd709c4f9dd5/scripts/test_acl_diff.py) tests the separate Python traversal. |
 | 8 | VERIFIED | `same_access` and `both_ways` establish mutual permit inclusion. The example split preserves access and can change indices. |
 | 9 | VERIFIED | [Shadow](../checks/proofs/Shadow.antt) checks a selected rule. `removal` and `removal_index` justify deletion and suffix renumbering for FULL only. Bulk labels are diagnostic. |
 | 10 | VERIFIED | [Validation invariant](../proofs/Invariants.antt) relates the iterator and whole list. A [borrowed mutation](../scripts/reject_mutation.rt) failed at assignment. |
-| 11 | TESTED | [Index fixture](../scripts/index_fixture.py) checks the protocol and destination offsets against the same EDGE-IN winners. |
+| 11 | TESTED | [Index fixture](https://github.com/glebvmx/rattle-acl-engine/blob/adb5b9baf3ab8b562f5d2a76919bbd709c4f9dd5/scripts/index_fixture.py) checks the protocol and destination offsets against the same EDGE-IN winners. |
 | 12 | VERIFIED | [Indexed proof](../proofs/Indexed.antt) preserves the whole decision including implicit deny. Allocation evidence is separately scoped [below](#lookup-evidence). |
-| 13 | TESTED | [Input tests](../scripts/test_acl_diff.py) and [translation tests](../scripts/test_nft.py) reject unsupported fields. A caller with raw packets must exclude fragments before normalization. |
-| 14 | TESTED | [Independent decode and mutation tests](../scripts/test_nft.py) exercise order, predicates and defaults. The formal lowering in item 40 covers the restricted backend. |
-| 15 | TESTED | [Namespace tests](../scripts/netns.py) observe UDP counters, TCP connections and ICMP replies under ordered rules. |
+| 13 | TESTED | [Input tests](https://github.com/glebvmx/rattle-acl-engine/blob/adb5b9baf3ab8b562f5d2a76919bbd709c4f9dd5/scripts/test_acl_diff.py) and [translation tests](https://github.com/glebvmx/rattle-acl-engine/blob/adb5b9baf3ab8b562f5d2a76919bbd709c4f9dd5/scripts/test_nft.py) reject unsupported fields. A caller with raw packets must exclude fragments before normalization. |
+| 14 | TESTED | [Independent decode and mutation tests](https://github.com/glebvmx/rattle-acl-engine/blob/adb5b9baf3ab8b562f5d2a76919bbd709c4f9dd5/scripts/test_nft.py) exercise order, predicates and defaults. The formal lowering in item 40 covers the restricted backend. |
+| 15 | TESTED | [Namespace tests](https://github.com/glebvmx/rattle-acl-engine/blob/adb5b9baf3ab8b562f5d2a76919bbd709c4f9dd5/scripts/netns.py) observe UDP counters, TCP connections and ICMP replies under ordered rules. |
 | 16 | TESTED | [Go tests](../control/verify_test.go) reject malformed reports, stale files and altered batches and check rollback. The caller owns application. |
 | 17 | TESTED | `TestLocalVerifier`, `TestStale` and `TestRejectReports` cover input snapshots, paths and rejection diagnostics under the [Go contract](linux.md#go-control-plane). |
 | 18 | TESTED | `TestEdgeRollbackAndBudget` exercises a larger explicit budget and a default inconclusive result. |
 | 19 | TESTED | `test_full_size_equivalence` compares two 1,024-rule inputs under a bounded work budget. |
 | 20 | TESTED | The [Go integration tests](../control/verify_test.go) check failed replacement, 128 to 131 rules and restoration of the original table. |
 | 21 | TESTED | [Scaling protocol](scaling.md) and [test runner](../scripts/verify.sh) require both live Go tests and stable tree digests before producing the full receipt. |
-| 22 | VERIFIED | [Network](../checks/proofs/Network.antt) checks address families, port normalization and fragment exclusion. The [generated boundaries](../scripts/network_fixture.py) cover /0 through /128. |
-| 23 | TESTED | [Profile tests](../scripts/test_profile.py) reject incomplete inventories and check negation and absence. Correct operator inventory is an assumption. |
+| 22 | VERIFIED | [Network](../checks/proofs/Network.antt) checks address families, port normalization and fragment exclusion. The [generated boundaries](https://github.com/glebvmx/rattle-acl-engine/blob/adb5b9baf3ab8b562f5d2a76919bbd709c4f9dd5/scripts/network_fixture.py) cover /0 through /128. |
+| 23 | TESTED | [Profile tests](https://github.com/glebvmx/rattle-acl-engine/blob/adb5b9baf3ab8b562f5d2a76919bbd709c4f9dd5/scripts/test_profile.py) reject incomplete inventories and check negation and absence. Correct operator inventory is an assumption. |
 | 24 | VERIFIED | [Interfaces](../checks/proofs/Interfaces.antt) and [Profile](../checks/proofs/Profile.antt) cover the residual class and ordered decisions. `ipv4_match` connects the IPv4 predicate. |
-| 25 | TESTED | [Dual-stack fixtures](../scripts/profile_netns.py) compare LAN, WAN and an unlisted interface. The profile suite also checks malformed combinations and replay. |
-| 26 | TESTED | [Hook tests](../scripts/test_execution.py) exercise family, visibility, priorities and selected path. The caller supplies the path. |
+| 25 | TESTED | [Dual-stack fixtures](https://github.com/glebvmx/rattle-acl-engine/blob/adb5b9baf3ab8b562f5d2a76919bbd709c4f9dd5/scripts/profile_netns.py) compare LAN, WAN and an unlisted interface. The profile suite also checks malformed combinations and replay. |
+| 26 | TESTED | [Hook tests](https://github.com/glebvmx/rattle-acl-engine/blob/adb5b9baf3ab8b562f5d2a76919bbd709c4f9dd5/scripts/test_execution.py) exercise family, visibility, priorities and selected path. The caller supplies the path. |
 | 27 | TESTED | Jump, goto, return, fallthrough and default decisions use the [finite program](execution.md). Unreachable errors, cycles and ambiguous priorities must be rejected. |
 | 28 | VERIFIED | [Execution](../checks/proofs/Execution.antt) uses structural recursion. `preserves` and `same_trace` relate the ordered evaluations and traces. |
-| 29 | TESTED | [Router tests](../scripts/execution_netns.py) check local and forwarded traffic. `test_checked_late_drop_and_trace_integrity` checks later rejection and a changed trace. |
-| 30 | TESTED | [Tracking tests](../scripts/test_tracking.py) exercise the six declared observation classes and reject unsupported assumptions. |
+| 29 | TESTED | [Router tests](https://github.com/glebvmx/rattle-acl-engine/blob/adb5b9baf3ab8b562f5d2a76919bbd709c4f9dd5/scripts/execution_netns.py) check local and forwarded traffic. `test_checked_late_drop_and_trace_integrity` checks later rejection and a changed trace. |
+| 30 | TESTED | [Tracking tests](https://github.com/glebvmx/rattle-acl-engine/blob/adb5b9baf3ab8b562f5d2a76919bbd709c4f9dd5/scripts/test_tracking.py) exercise the six declared observation classes and reject unsupported assumptions. |
 | 31 | VERIFIED | [Tracking](../checks/proofs/Tracking.antt) proves `cover` and `across_change` over declared observations. State observation and the kernel transition mechanism remain trusted. |
-| 32 | TESTED | [Connection fixtures](../scripts/tracking_netns.py) exercise UDP replies, unsolicited ingress and a change with live entries. |
+| 32 | TESTED | [Connection fixtures](https://github.com/glebvmx/rattle-acl-engine/blob/adb5b9baf3ab8b562f5d2a76919bbd709c4f9dd5/scripts/tracking_netns.py) exercise UDP replies, unsolicited ingress and a change with live entries. |
 | 33 | TESTED | [Translation model](translation.md) requires explicit first-packet allocations. Dynamic discovery of possible allocations lies outside this input model. |
 | 34 | VERIFIED | [Translation](../checks/proofs/Translation.antt) checks `sticky`, `inverse` and `cover` for the submitted choices. The operator must supply an exhaustive set. |
-| 35 | TESTED | [Translation fixtures](../scripts/translation_netns.py) exercise both target ports and reverse traffic. [Tests](../scripts/test_translation.py) cover isolation and incomplete mappings. |
-| 36 | TESTED | [Route tests](../scripts/test_routing.py) cover local delivery, missing routes, stale generations, ties and multiple outputs. |
+| 35 | TESTED | [Translation fixtures](https://github.com/glebvmx/rattle-acl-engine/blob/adb5b9baf3ab8b562f5d2a76919bbd709c4f9dd5/scripts/translation_netns.py) exercise both target ports and reverse traffic. [Tests](https://github.com/glebvmx/rattle-acl-engine/blob/adb5b9baf3ab8b562f5d2a76919bbd709c4f9dd5/scripts/test_translation.py) cover isolation and incomplete mappings. |
+| 36 | TESTED | [Route tests](https://github.com/glebvmx/rattle-acl-engine/blob/adb5b9baf3ab8b562f5d2a76919bbd709c4f9dd5/scripts/test_routing.py) cover local delivery, missing routes, stale generations, ties and multiple outputs. |
 | 37 | VERIFIED | [Routing](../checks/proofs/Routing.antt) checks `certify_path` and `reject_path` for a submitted packet and pinned table. This is per-query evidence. |
-| 38 | TESTED | [Tunnel tests](../scripts/routing_netns.py) observe primary, alternate and forbidden WAN fallback paths following withdrawal. |
-| 39 | TESTED | The [IPv4 input profile](backend.md#exact-profile) rejects lossy listings, extra expressions and ambiguity in [backend tests](../scripts/test_backend.py). |
+| 38 | TESTED | [Tunnel tests](https://github.com/glebvmx/rattle-acl-engine/blob/adb5b9baf3ab8b562f5d2a76919bbd709c4f9dd5/scripts/routing_netns.py) observe primary, alternate and forbidden WAN fallback paths following withdrawal. |
+| 39 | TESTED | The [IPv4 input profile](backend.md#exact-profile) rejects lossy listings, extra expressions and ambiguity in [backend tests](https://github.com/glebvmx/rattle-acl-engine/blob/adb5b9baf3ab8b562f5d2a76919bbd709c4f9dd5/scripts/test_backend.py). |
 | 40 | VERIFIED | [Backend.compose](../checks/proofs/Backend.antt) transfers invariant preservation to the modeled executions. Independent JSON decoding and kernel readback are tested separately. |
-| 41 | TESTED | [Backend](../scripts/backend.py) checks snapshot, generation, components, proof and transaction digests on single-use consumption. A serialized report grants no authority. |
-| 42 | TESTED | [Replacement and rollback](../scripts/backend_netns.py) and the backend suite cover mutations, drift, insufficient work, failed batches, readback and recovery in isolated namespaces. |
+| 41 | TESTED | [Backend](https://github.com/glebvmx/rattle-acl-engine/blob/adb5b9baf3ab8b562f5d2a76919bbd709c4f9dd5/scripts/backend.py) checks snapshot, generation, components, proof and transaction digests on single-use consumption. A serialized report grants no authority. |
+| 42 | TESTED | [Replacement and rollback](https://github.com/glebvmx/rattle-acl-engine/blob/adb5b9baf3ab8b562f5d2a76919bbd709c4f9dd5/scripts/backend_netns.py) and the backend suite cover mutations, drift, insufficient work, failed batches, readback and recovery in isolated namespaces. |
 
 ## Lookup evidence
 
@@ -94,6 +94,8 @@ On the audited Linux x86-64 build, both linked test clients matched their checke
 | `wire/wire_probe` | `c6a32172d1d1c85b5f9d0fc9d08fb8009373056dacd6ef27618e9d90045d6ad2` |
 
 ## Reproduce the review
+
+The commands below refer to the [historical checkout](https://github.com/glebvmx/rattle-acl-engine/tree/adb5b9baf3ab8b562f5d2a76919bbd709c4f9dd5). For current commands see [Go verification](go.md#verification).
 
 Use the [pinned environment](verification.md#verify-locally) in a Linux checkout. The full suite uses disposable namespaces. For the two installed clients, follow [release verification](release-v0.0.2.md) and [0.0.1 installation](library.md#install-version-001).
 

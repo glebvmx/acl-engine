@@ -15,25 +15,9 @@ import (
 	"time"
 )
 
-func fixtureRule(proto, src, dst string, port int) object {
-	return object{"action": "permit", "protocol": proto, "src": src, "dst": dst, "sport": []int{0, 65535}, "dport": []int{port, port}}
-}
 func edgeFiles(t testing.TB, n int) Files {
 	t.Helper()
-	management := fixtureRule("tcp", "198.51.100.40/32", "10.0.0.5/32", 22)
-	guest := fixtureRule("tcp", "192.168.50.17/32", "10.0.0.5/32", 22)
-	deny := fixtureRule("tcp", "192.168.50.17/32", "10.0.0.5/32", 22)
-	deny["action"] = "deny"
-	https := fixtureRule("tcp", "198.51.100.0/24", "192.0.2.10/32", 443)
-	dns := fixtureRule("udp", "203.0.113.0/24", "192.0.2.53/32", 53)
-	old := []object{management}
-	for port := 9998 + n; port >= 10000; port-- {
-		old = append(old, fixtureRule("udp", "0.0.0.0/0", "192.0.2.80/32", port))
-	}
-	next := append(slices.Clone(old[:46]), deny)
-	next = append(next, old[46:min(n, MaxRules-3)]...)
-	next = append(next, https, dns)
-	op := object{"management": []object{management}, "exceptions": []object{guest, https, dns}, "forbidden": []object{guest}}
+	docs := edgeSet(n, false)
 	dir := t.TempDir()
 	write := func(name string, value any) string {
 		file := filepath.Join(dir, name+".json")
@@ -46,28 +30,22 @@ func edgeFiles(t testing.TB, n int) Files {
 		}
 		return file
 	}
-	return Files{write("current", old), write("approved", next), write("operator", op)}
+	return Files{write("current", docs["current"]), write("approved", docs["approved"]), write("operator", docs["operator"])}
 }
 
 type kernelCase struct {
 	Old, Next []byte
 	Traffic   bool
+	Mode      string
+	Capture   string
 }
 
 func checkKernel(t *testing.T, ctx context.Context, tx []byte, files Files) {
 	t.Helper()
 	exerciseKernel(t, ctx, tx, files, false)
 }
-func exerciseKernel(t *testing.T, ctx context.Context, tx []byte, files Files, traffic bool) {
+func exerciseKernel(t *testing.T, ctx context.Context, tx []byte, files Files, traffic bool, capture ...string) {
 	t.Helper()
-	parent, err := os.Readlink("/proc/self/ns/net")
-	if err != nil {
-		t.Fatal(err)
-	}
-	exe, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
 	snapshot, err := fingerprint(ctx, files)
 	if err != nil {
 		t.Fatal(err)
@@ -80,7 +58,24 @@ func exerciseKernel(t *testing.T, ctx context.Context, tx []byte, files Files, t
 	if err != nil || !bytes.Equal(expected, tx) {
 		t.Fatal("batch differs from actual candidate", err)
 	}
-	payload, err := json.Marshal(kernelCase{old, tx, traffic})
+	spec := kernelCase{Old: old, Next: tx, Traffic: traffic}
+	if len(capture) > 0 {
+		spec.Capture = capture[0]
+	}
+	runIsolated(t, ctx, spec, "Failed batch preserved original table")
+}
+func runIsolated(t *testing.T, ctx context.Context, spec kernelCase, marker string) {
+	t.Helper()
+	parent, err := os.Readlink("/proc/self/ns/net")
+	if err != nil {
+		t.Fatal(err)
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	payload, err := json.Marshal(spec)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +83,7 @@ func exerciseKernel(t *testing.T, ctx context.Context, tx []byte, files Files, t
 	cmd.Env = append(os.Environ(), "ACL_TEST_PARENT="+parent, "LC_ALL=C")
 	cmd.Stdin = bytes.NewReader(payload)
 	output, err := cmd.CombinedOutput()
-	if err != nil || !bytes.Contains(output, []byte("Failed batch preserved original table")) {
+	if err != nil || !bytes.Contains(output, []byte(marker)) {
 		t.Fatalf("isolated transaction: %v %s", err, output)
 	}
 	t.Logf("%s", output)
@@ -103,8 +98,8 @@ func TestKernelChild(t *testing.T) {
 	if err != nil || ns == parent || os.Geteuid() != 0 {
 		t.Fatal("expected a separate network namespace")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
+	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
+	t.Cleanup(cancel)
 	run := func(input []byte, args ...string) []byte {
 		cmd := exec.CommandContext(ctx, args[0], args[1:]...)
 		cmd.Stdin = bytes.NewReader(input)
@@ -138,17 +133,40 @@ func TestKernelChild(t *testing.T) {
 	if len(bytes.TrimSpace(run(nil, "nft", "list", "tables"))) != 0 {
 		t.Fatal("nonempty firewall")
 	}
+	if endpoint := os.Getenv("ACL_TEST_ENDPOINT"); endpoint != "" {
+		serveEndpoint(t, run, ns, endpoint)
+		return
+	}
 	var spec kernelCase
 	if err = json.NewDecoder(os.Stdin).Decode(&spec); err != nil {
 		t.Fatal(err)
 	}
+	if spec.Mode != "" {
+		testNetwork(t, ctx, run, spec.Mode)
+		t.Log("Completed isolated network checks", spec.Mode)
+		return
+	}
 	list := func() []byte { return run(nil, "nft", "-nj", "list", "table", "ip", "rattle_acl") }
 	apply := func(tx []byte) int {
 		run(tx, "nft", "-j", "-f", "-")
-		return compareListing(t, tx, list())
+		listing := list()
+		if err := CheckReadback(tx, listing); err != nil {
+			t.Fatal(err)
+		}
+		return compareListing(t, tx, listing)
 	}
 	old := apply(spec.Old)
 	before := list()
+	if spec.Capture != "" {
+		out, e := os.OpenFile(spec.Capture, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+		if e != nil {
+			t.Fatal(e)
+		}
+		_, e = out.Write(before)
+		if out.Close() != nil || e != nil {
+			t.Fatal("capture failed", e)
+		}
+	}
 	var broken struct {
 		Ops []object `json:"nftables"`
 	}

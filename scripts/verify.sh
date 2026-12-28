@@ -11,11 +11,11 @@ mkdir -p .work
 # separately so another run cannot publish results during that handoff.
 exec 8>.work/e2e.lock
 flock -n 8 || { echo "Test suite is already running" >&2; exit 73; }
+export CGO_ENABLED=0 GOTOOLCHAIN=local GOPROXY=off GOWORK=off GOFLAGS= GOENV=off
 run_control() (
     cd control
-    export CGO_ENABLED=0 GOTOOLCHAIN=local GOPROXY=off GOWORK=off GOFLAGS= GOENV=off
     go vet ./...
-    go test -count=1 -v ./...
+    go test -count=1 -v "$@" ./...
 )
 # The Go-only entry point never produces a full-suite receipt.
 if [[ ${1:-} == --go ]]; then
@@ -82,10 +82,11 @@ echo "Mutation of a borrowed ACL rejected"
 
 # Use the same temporary package for a positive, executable scale check.
 sed 's/check_acl/index_check/g' checks/BUILD.bazel > "$fixture/BUILD.bazel"
-python3 -BEs scripts/index_fixture.py > "$fixture/src/main.rt"
+(cd control && ACL_FIXTURE_DIR="$fixture" go test -count=1 -run '^TestFixtureSources$' .)
+mv "$fixture/index.rt" "$fixture/src/main.rt"
 echo 'pub mod Network' >> "$fixture/proofs/Lib.antt"
 cp checks/proofs/Network.antt "$fixture/proofs/Network.antt"
-python3 -BEs scripts/network_fixture.py >> "$fixture/proofs/Network.antt"
+cat "$fixture/network.antt" >> "$fixture/proofs/Network.antt"
 build "//$fixture:index_check"
 probe="bazel-bin/$fixture/index_check"
 test -s "$probe.theorem"
@@ -122,32 +123,26 @@ echo "Out-of-domain IPv4 permit rejected"
 rm -r -- "$fixture"
 trap - EXIT
 
-python3 -BEs scripts/test_certificates.py -v
-python3 -BEs scripts/test_profile.py -v
-python3 -BEs scripts/test_execution.py -v
-python3 -BEs scripts/test_tracking.py -v
-python3 -BEs scripts/test_translation.py -v
-python3 -BEs scripts/test_routing.py -v
-python3 -BEs scripts/test_nft.py -v
-
-if [[ ${1:-} == --netns ]]; then
-    python3 -BEs scripts/test_acl_diff.py -v
-    python3 -BEs scripts/test_backend.py -v
-    unshare --user --map-root-user --net -- python3 -BEs scripts/netns.py "$(readlink /proc/self/ns/net)"
-    unshare --user --map-root-user --net -- python3 -BEs scripts/profile_netns.py "$(readlink /proc/self/ns/net)"
-    timeout -k 5s 45s unshare --user --map-root-user --net -- python3 -BEs scripts/execution_netns.py "$(readlink /proc/self/ns/net)"
-    timeout -k 5s 45s unshare --user --map-root-user --net -- python3 -BEs scripts/tracking_netns.py "$(readlink /proc/self/ns/net)"
-    for port in 42000 42001; do
-        timeout -k 5s 45s unshare --user --map-root-user --net -- python3 -BEs scripts/translation_netns.py "$(readlink /proc/self/ns/net)" "$port"
-    done
-    timeout -k 5s 45s unshare --user --map-root-user --net -- python3 -BEs scripts/routing_netns.py "$(readlink /proc/self/ns/net)"
-    flock -u 9
-    run_control 2>&1 | tee .work/control-go.log
+flock -u 9
+if [[ ${1:-} != --netns ]]; then
+    run_control -skip '^Test(LiveApproval|BackendRoundtrip|NetworkModels|Traffic|LocalVerifier|EdgeRollbackAndBudget)$'
+else
+    ACL_REQUIRE_HISTORY=1 run_control 2>&1 | tee .work/control-go.log
     flock -n 9 || { echo "Verification workspace busy after Go checks" >&2; exit 73; }
-    grep -q '^--- PASS: TestLocalVerifier (' .work/control-go.log
-    grep -q '^--- PASS: TestEdgeRollbackAndBudget (' .work/control-go.log
-    for test in TestTraffic TestCheckedEquivalence TestIndependentBinding TestBudgetsAndReplay TestDiagnosticCLI; do
+    if grep -qE -- '--- (SKIP|FAIL):' .work/control-go.log; then
+        echo "Incomplete test suite" >&2
+        exit 1
+    fi
+    for test in TestLocalVerifier TestEdgeRollbackAndBudget TestTraffic TestCheckedEquivalence \
+        TestIndependentBinding TestBudgetsAndReplay TestDiagnosticCLI TestProofExamples \
+        TestCertificateBinding TestCertificateBoundaries TestFullSizeEquivalence TestEdgeRefutation \
+        TestShadowCertificates TestSmallEnumeration TestStrictReadback TestLiveApproval TestBackendRoundtrip \
+        TestProfileCoverage TestExecutionTrace TestTrackingViews TestNATChoices TestRouteSelection \
+        TestNetworkModels TestReleaseArchives TestFixtureSources; do
         grep -q "^--- PASS: $test (" .work/control-go.log
+    done
+    for test in profile execution tracking dnat42000 dnat42001 routing wire; do
+        grep -Fq -- "--- PASS: TestNetworkModels/$test (" .work/control-go.log
     done
     grep -qx PASS .work/control-go.log
     inputs >.work/inputs.after

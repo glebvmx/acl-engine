@@ -8,12 +8,12 @@ For a suspected security problem, follow [Security reports](SECURITY.md) before 
 
 ## Report a disagreement
 
-Include the current ACL, candidate and operator file separately. Give the exact command, expected result, actual exit code and the smallest packet that demonstrates the problem. State whether it happened in the Go adapter, the Python reference, the AnTT check or a network test.
+Include the current ACL, candidate and operator file separately. Give the exact command, expected result, actual exit code and the smallest packet that demonstrates the problem. State whether it happened in the Go adapter, the policy model, the AnTT check or a network test.
 
-An intentional rejection is a useful control. For example, the following command should exit 1 and identify unauthorized TCP access to port 443.
+Build the [Go command](docs/go.md#commands) once. This negative control should exit 1 and identify unauthorized TCP access to port 443.
 
 ```sh
-python3 -IB scripts/acl_diff.py examples/current.json examples/candidate.json --operator examples/operator.json
+.work/acl diff examples/current.json examples/candidate.json examples/operator.json
 ```
 
 ## Check a change

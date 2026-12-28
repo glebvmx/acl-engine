@@ -17,12 +17,12 @@ One source rule becomes one rule with address tests, protocol-specific compariso
 Use the [pinned toolchain](verification.md#verify-locally) at the project root.
 
 ```sh
-python3 -BEs scripts/prove.py examples/current.json examples/approved.json --operator examples/operator.json --nft
+.work/acl verify examples/current.json examples/approved.json examples/operator.json
 ```
 
 Only a checked operator PASS emits a base64-encoded JSON batch. The command never installs it. It uses the same candidate bytes as the proof. An equivalence check, FAIL or UNKNOWN cannot supply a transaction.
 
-The [renderer](../scripts/nft_policy.py) computes addresses and inclusive endpoints from numeric intervals. A separate decoder reads back every expression and compares it with the original submitted fields. It checks table identity, replacement commands, chain policy, fragment guard, addresses, protocols, ports, order and verdicts. Even a change to an otherwise redundant rule must be rejected. The accepted JSON batch must also have exactly the canonical bytes. The [negative controls](../scripts/test_nft.py) mutate each kind of field.
+The [renderer](../control/render.go) computes addresses and inclusive endpoints from numeric intervals. A [second implementation](../control/batch.go) renders the original fields independently and compares the resulting bytes. It checks table identity, replacement commands, chain policy, fragment guard, addresses, protocols, ports, order and verdicts. Even a change to an otherwise redundant rule must be rejected. The accepted JSON batch must also have exactly the canonical bytes. The [negative controls](../control/verify_test.go) mutate each kind of field.
 
 ## Kernel checks
 
@@ -66,7 +66,7 @@ FAIL and UNKNOWN leave no usable approval. A `*control.Rejection` carries a chec
 
 ## Reproduce the Go and rollback tests
 
-Use Go 1.22 or newer and the Linux [verification prerequisites](verification.md#verify-locally). Run `./scripts/verify.sh --go` for Go vet and the Go suite without Python. The full command below adds the library checks, Python reference and extended network tests. A separate suite lock protects the handoff of the proof lock to the Go verifier.
+Use Go 1.22 or newer and the Linux [verification prerequisites](verification.md#verify-locally). Run `./scripts/verify.sh` first to build the wire probe. Use `./scripts/verify.sh --go` to repeat vet and the Go suite with this probe. The full command below includes the library and extended network checks. A separate suite lock protects the handoff of the proof lock to the Go verifier.
 
 ```sh
 export RATTLE_ROOT=/path/to/rattle/rattle

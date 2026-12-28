@@ -1,5 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
--- Generated from the original JSON values by scripts/input_model.py.
+-- Generated from the original JSON values by the Go verifier.
 from Rattle.check_acl.crate.proofs.Input use Documents, ReadAs, normalized
 from Rattle.check_acl.crate.proofs.Coverage use Preserved
 from Rattle.check_acl.crate.proofs.Coverage use report

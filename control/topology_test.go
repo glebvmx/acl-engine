@@ -1,0 +1,601 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package control
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/netip"
+	"os"
+	"os/exec"
+	"reflect"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+)
+
+type command func([]byte, ...string) []byte
+
+const lanIP = "192.0.2.2"
+const wanIP = "198.51.100.2"
+const msg = "acl"
+
+func udpSocket(t *testing.T, host string, port int) *net.UDPConn {
+	t.Helper()
+	addr := netip.MustParseAddrPort(net.JoinHostPort(host, strconv.Itoa(port)))
+	c, e := net.ListenUDP("udp", net.UDPAddrFromAddrPort(addr))
+	if e != nil {
+		t.Fatal(e)
+	}
+	return c
+}
+func sendUDP(t *testing.T, c *net.UDPConn, dst string, port int) {
+	t.Helper()
+	if _, e := c.WriteToUDPAddrPort([]byte(msg), netip.AddrPortFrom(netip.MustParseAddr(dst), uint16(port))); e != nil {
+		t.Fatal(e)
+	}
+}
+func receiveUDP(t *testing.T, c *net.UDPConn) string {
+	t.Helper()
+	if e := c.SetReadDeadline(time.Now().Add(400 * time.Millisecond)); e != nil {
+		t.Fatal(e)
+	}
+	var buf [64]byte
+	n, peer, e := c.ReadFromUDPAddrPort(buf[:])
+	if errors.Is(e, os.ErrDeadlineExceeded) {
+		return ""
+	}
+	if e != nil || string(buf[:n]) != msg {
+		t.Fatal("datagram", peer, e)
+	}
+	return peer.String()
+}
+func packetSource(host string, port int, ok bool) string {
+	if !ok {
+		return ""
+	}
+	return net.JoinHostPort(host, strconv.Itoa(port))
+}
+func localUDP(t *testing.T, src string, sport int, dst string, port int) string {
+	c := udpSocket(t, src, sport)
+	defer c.Close()
+	l := udpSocket(t, dst, port)
+	defer l.Close()
+	sendUDP(t, c, dst, port)
+	return receiveUDP(t, l)
+}
+
+type request struct {
+	Op    string
+	Port  int
+	Dst   string
+	Dport int
+}
+type endpoint func(request) string
+
+// Persistent sockets let conntrack and NAT observe replies on the same tuple.
+func serveEndpoint(t *testing.T, run command, ns, subnet string) {
+	if subnet != "192.0.2" && subnet != "198.51.100" {
+		t.Fatal("unknown endpoint")
+	}
+	enc, dec := json.NewEncoder(os.Stdout), json.NewDecoder(os.Stdin)
+	var start string
+	if enc.Encode(ns) != nil || dec.Decode(&start) != nil || start != "start" {
+		t.Fatal("endpoint setup")
+	}
+	host := subnet + ".2"
+	run(nil, "ip", "addr", "add", host+"/24", "dev", "edge")
+	run(nil, "ip", "link", "set", "edge", "up")
+	run(nil, "ip", "route", "add", "default", "via", subnet+".1")
+	ports := map[int]*net.UDPConn{}
+	for _, port := range []int{42000, 42001, 43000} {
+		ports[port] = udpSocket(t, host, port)
+		defer ports[port].Close()
+	}
+	if enc.Encode("ready") != nil {
+		t.Fatal("endpoint handshake")
+	}
+	for {
+		var r request
+		if e := dec.Decode(&r); e == io.EOF {
+			return
+		} else if e != nil {
+			t.Fatal(e)
+		}
+		c := ports[r.Port]
+		if c == nil {
+			t.Fatal("unknown port")
+		}
+		result := "ok"
+		switch r.Op {
+		case "read":
+			result = receiveUDP(t, c)
+		case "send":
+			sendUDP(t, c, r.Dst, r.Dport)
+		default:
+			t.Fatal("endpoint operation")
+		}
+		if enc.Encode(result) != nil {
+			t.Fatal("endpoint reply")
+		}
+	}
+}
+
+func startEndpoint(t *testing.T, ctx context.Context, run command, link, subnet string) endpoint {
+	t.Helper()
+	parent, e := os.Readlink("/proc/self/ns/net")
+	if e != nil {
+		t.Fatal(e)
+	}
+	exe, e := os.Executable()
+	if e != nil {
+		t.Fatal(e)
+	}
+	cmd := exec.CommandContext(ctx, "unshare", "--net", "--", exe, "-test.run=^TestKernelChild$")
+	cmd.Env = append(os.Environ(), "ACL_TEST_PARENT="+parent, "ACL_TEST_ENDPOINT="+subnet)
+	cmd.Stderr = os.Stderr
+	out, e := cmd.StdoutPipe()
+	if e != nil {
+		t.Fatal(e)
+	}
+	in, e := cmd.StdinPipe()
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = cmd.Start(); e != nil {
+		t.Fatal(e)
+	}
+	t.Cleanup(func() {
+		in.Close()
+		io.Copy(io.Discard, out)
+		if err := cmd.Wait(); err != nil {
+			t.Error(link, err)
+		}
+	})
+	enc, dec := json.NewEncoder(in), json.NewDecoder(out)
+	next := func() string {
+		t.Helper()
+		var reply string
+		if e := dec.Decode(&reply); e != nil {
+			t.Fatal(link, e)
+		}
+		return reply
+	}
+	pid := strconv.Itoa(cmd.Process.Pid)
+	ns := next()
+	if real, e := os.Readlink("/proc/" + pid + "/ns/net"); e != nil || ns == parent || real != ns {
+		t.Fatal("endpoint isolation", ns, e)
+	}
+	run(nil, "ip", "link", "add", link, "type", "veth", "peer", "name", "edge")
+	run(nil, "ip", "link", "set", "edge", "netns", pid)
+	run(nil, "ip", "addr", "add", subnet+".1/24", "dev", link)
+	run(nil, "ip", "link", "set", link, "up")
+	if enc.Encode("start") != nil || next() != "ready" {
+		t.Fatal("endpoint failed")
+	}
+	return func(r request) string {
+		t.Helper()
+		if e := enc.Encode(r); e != nil {
+			t.Fatal(e)
+		}
+		s := next()
+		if r.Op == "send" && s != "ok" {
+			t.Fatal(s)
+		}
+		return s
+	}
+}
+
+func TestNetworkModels(t *testing.T) {
+	if testing.Short() {
+		t.Skip("requires Linux network namespaces")
+	}
+	for _, mode := range []string{"profile", "execution", "tracking", "dnat42000", "dnat42001", "routing", "wire"} {
+		t.Run(mode, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+			defer cancel()
+			runIsolated(t, ctx, kernelCase{Mode: mode}, "Completed isolated network checks "+mode)
+		})
+	}
+}
+func testNetwork(t *testing.T, ctx context.Context, run command, mode string) {
+	switch mode {
+	case "profile":
+		probeProfile(t, run)
+		return
+	case "wire":
+		probeWire(t, ctx, run)
+		return
+	}
+	lan := startEndpoint(t, ctx, run, "lan0", "192.0.2")
+	wan := startEndpoint(t, ctx, run, "wan0", "198.51.100")
+	if err := os.WriteFile("/proc/sys/net/ipv4/ip_forward", []byte("1\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	switch mode {
+	case "execution":
+		probeHooks(t, run, lan, wan)
+	case "tracking":
+		probeTracking(t, run, lan, wan)
+	case "dnat42000", "dnat42001":
+		probeNAT(t, run, lan, wan, strings.TrimPrefix(mode, "dnat"))
+	case "routing":
+		probeRoutes(t, run)
+	default:
+		t.Fatal(mode)
+	}
+}
+func counters(run command) map[string]int {
+	result := map[string]int{}
+	for _, item := range array(document(run(nil, "nft", "-nj", "list", "ruleset")).(object)["nftables"]) {
+		r, ok := item.(object)["rule"].(object)
+		if !ok {
+			continue
+		}
+		for _, expr := range array(r["expr"]) {
+			if c, ok := expr.(object)["counter"].(object); ok {
+				label := opt(r, "comment", strconv.Itoa(len(result)))
+				result[label] = integer(c["packets"], 0, 1<<30)
+			}
+		}
+	}
+	return result
+}
+func observe(t *testing.T, run command, what, src, want string, expected map[string]int) {
+	t.Helper()
+	got := counters(run)
+	if src != want || !reflect.DeepEqual(got, expected) {
+		t.Fatalf("%s peer=%q expected=%q counters=%v expected=%v", what, src, want, got, expected)
+	}
+	t.Logf("%s peer=%q", what, src)
+}
+func datagram(i, o int, src string, sport int, dst string, port int) flow {
+	a, b := netip.MustParseAddr(src), netip.MustParseAddr(dst)
+	return flow{i: i, o: o, f: family(a), proto: "udp", point: coords{addrNumber(a), addrNumber(b), num(sport), num(port)}}
+}
+
+// These nft rules are independent of the Go models they exercise.
+func probeProfile(t *testing.T, run command) {
+	link := "lo"
+	for i, name := range []string{"approved", "rejected"} {
+		v, sets := networkPolicies(docsFor(t, "profile", "current", "profile-"+name, "profile-operator"), false)
+		run([]byte(fmt.Sprintf(`
+table inet profile {
+  chain gate {
+    type filter hook input priority 0; policy drop;
+    iifname "lan0" ip saddr 127.0.0.1 ip daddr 127.0.0.1 udp sport 43000 udp dport 42000 counter accept
+    iifname "wan0" ip6 saddr ::1 ip6 daddr ::1 udp sport 43000 udp dport 42000 counter %s
+    iifname "lan0" ip6 saddr ::1 ip6 daddr ::1 udp sport 43000 udp dport 42000 counter accept
+    meta l4proto udp udp dport 42000 counter drop
+  }
+}
+`, []string{"drop", "accept"}[i])), "nft", "-f", "-")
+		for _, dev := range []string{"lan0", "wan0", "spare0"} {
+			run(nil, "ip", "link", "set", link, "down")
+			run(nil, "ip", "link", "set", link, "name", dev)
+			run(nil, "ip", "link", "set", dev, "up")
+			link = dev
+			for _, addr := range []string{loopback, "::1"} {
+				f := datagram(slices.Index(v.links, dev)+2, 0, addr, 43000, addr, 42000)
+				r := sets[0].lookup(v, f)[1]
+				winner := 3
+				if r != nil {
+					winner = r.index
+				}
+				expected := counters(run)
+				if len(expected) != 4 {
+					t.Fatal(expected)
+				}
+				expected[strconv.Itoa(winner)]++
+				observe(t, run, name+" "+dev+" "+addr, localUDP(t, addr, 43000, addr, 42000), packetSource(addr, 43000, r != nil && r.allow), expected)
+			}
+		}
+		run(nil, "nft", "delete", "table", "inet", "profile")
+	}
+}
+
+func probeHooks(t *testing.T, run command, lan, wan endpoint) {
+	p, _ := parseProgram(hookDocs(t))
+	run([]byte(`
+table inet hooks {
+ chain early {
+   type filter hook forward priority -10; policy drop;
+   meta l4proto udp counter accept comment "early.0"
+ }
+ chain before {
+   type filter hook prerouting priority 0; policy accept;
+   meta l4proto udp counter comment "before.policy"
+ }
+ chain after {
+   type filter hook postrouting priority 0; policy accept;
+   meta l4proto udp counter comment "after.policy"
+ }
+ chain local {
+   type filter hook input priority 0; policy drop;
+   iifname "lan0" ip saddr 192.0.2.0/24 ip daddr 192.0.2.1 udp dport 42000 counter accept comment "local.0"
+   meta l4proto udp counter comment "local.policy"
+ }
+ chain send {
+   type filter hook output priority 0; policy accept;
+   meta l4proto udp counter return comment "send.0"
+ }
+}
+table ip hooks {
+ chain finish {
+   counter return comment "finish.0"
+ }
+ chain inspect {
+   counter goto finish comment "inspect.0"
+   counter accept comment "inspect.1"
+ }
+ chain late {
+   type filter hook forward priority 10; policy accept;
+   meta l4proto udp counter jump inspect comment "late.0"
+   iifname "lan0" oifname "wan0" ip saddr 192.0.2.0/24 ip daddr 198.51.100.0/24 udp dport 42001 counter drop comment "late.1"
+   meta l4proto udp counter comment "late.policy"
+ }
+}
+table ip6 hooks {
+ chain only6 {
+   type filter hook forward priority 10; policy drop;
+ }
+}
+`), "nft", "-f", "-")
+	for _, path := range []string{"input", "output", "forward"} {
+		for _, port := range []int{42000, 42001} {
+			if path == "output" && port == 42001 {
+				continue
+			}
+			i, o, src, dst := p.v.id("name:lan0"), p.v.id("name:wan0"), lanIP, wanIP
+			if path == "input" {
+				o, dst = 0, "192.0.2.1"
+			}
+			if path == "output" {
+				i, src = 0, "198.51.100.1"
+			}
+			verdict, trace := p.evaluate(datagram(i, o, src, 43000, dst, port))
+			expected := counters(run)
+			for _, e := range trace {
+				if e.chain == "send" && e.index < 0 {
+					continue
+				}
+				key := "policy"
+				if e.index >= 0 {
+					key = strconv.Itoa(e.index)
+				}
+				expected[e.chain+"."+key]++
+			}
+			var observed string
+			switch path {
+			case "input":
+				c := udpSocket(t, dst, port)
+				lan(request{"send", 43000, dst, port})
+				observed = receiveUDP(t, c)
+				c.Close()
+			case "output":
+				c := udpSocket(t, src, 43000)
+				sendUDP(t, c, dst, port)
+				c.Close()
+				observed = wan(request{Op: "read", Port: port})
+			case "forward":
+				lan(request{"send", 43000, dst, port})
+				observed = wan(request{Op: "read", Port: port})
+			}
+			observe(t, run, format("%s %d %s", path, port, verdict), observed, packetSource(src, 43000, verdict == "accept"), expected)
+		}
+	}
+}
+
+func probeTracking(t *testing.T, run command, lan, wan endpoint) {
+	const orig = `iifname "lan0" oifname "wan0" ip saddr 192.0.2.2 ip daddr 198.51.100.2 udp sport 42000-42001 udp dport 42000-42001`
+	const reply = `iifname "wan0" oifname "lan0" ip saddr 198.51.100.2 ip daddr 192.0.2.2 udp sport 42000-42001 udp dport 42000-42001`
+	for _, name := range []string{"current", "approved", "rejected"} {
+		v, views := networkPolicies(docsFor(t, "tracking", "tracking-current", "tracking-"+name, "tracking-operator"), true)
+		batch := ""
+		if name != "current" {
+			batch = "delete table ip tracked\n"
+		}
+		batch += `table ip tracked {
+ chain gate {
+ type filter hook forward priority filter; policy drop;
+`
+		if name == "current" {
+			batch += "ct state new ct direction original " + orig + " counter accept comment \"new.allow\"\n"
+		}
+		batch += "ct state established ct direction original " + orig + " counter accept comment \"established_original.allow\"\n"
+		if name != "rejected" {
+			batch += "ct state established ct direction reply " + reply + " counter accept comment \"established_reply.allow\"\n"
+		}
+		batch += `ct state new counter drop comment "new.deny"
+ ct state established ct direction reply counter drop comment "established_reply.deny"
+ ct state established ct direction original counter drop comment "established_original.deny"
+ }
+}
+`
+		run([]byte(batch), "nft", "-f", "-")
+		probe := func(view string, reverse bool, port int) {
+			tx, rx, i, o, src, dst := lan, wan, v.id("name:lan0"), v.id("name:wan0"), lanIP, wanIP
+			if reverse {
+				tx, rx, i, o, src, dst = rx, tx, o, i, dst, src
+			}
+			r := views[slices.Index(trackingViews, view)].lookup(v, datagram(i, o, src, port, dst, port))[1]
+			allow := r != nil && r.allow
+			suffix := ".deny"
+			if allow {
+				suffix = ".allow"
+			}
+			expected := counters(run)
+			expected[view+suffix]++
+			tx(request{"send", port, dst, port})
+			observe(t, run, name+" "+view+suffix, rx(request{Op: "read", Port: port}), packetSource(src, port, allow), expected)
+		}
+		if name == "current" {
+			probe("new", true, 42001)
+			probe("new", false, 42000)
+			probe("established_reply", true, 42000)
+		} else {
+			probe("new", false, 42001)
+		}
+		probe("established_original", false, 42000)
+		probe("established_reply", true, 42000)
+	}
+}
+
+func probeNAT(t *testing.T, run command, lan, wan endpoint, port string) {
+	d := natDocs(t, "approved")
+	v, sets := networkPolicies(d, false)
+	local := udpSocket(t, "192.0.2.1", 42000)
+	defer local.Close()
+	run([]byte(strings.ReplaceAll(`
+table ip bindings {
+ chain pre {
+  type nat hook prerouting priority dstnat; policy accept;
+  iifname "lan0" ip daddr 192.0.2.1 udp sport 42000 udp dport 42001 counter dnat to 198.51.100.2:PORT comment "dnat"
+  iifname "lan0" ip daddr 192.0.2.1 udp sport 42001 udp dport 42001 counter redirect to :42000 comment "redirect"
+ }
+ chain post {
+  type nat hook postrouting priority srcnat; policy accept;
+  oifname "wan0" ip daddr 198.51.100.2 udp sport 42001 udp dport 42000 counter snat to 198.51.100.1:42000 comment "snat"
+  oifname "wan0" ip daddr 198.51.100.2 udp sport 42000 udp dport 42001 ct status != dnat counter masquerade to :42000 comment "masquerade"
+ }
+ chain isolate {
+  type filter hook forward priority filter; policy accept;
+  ct status dnat ip saddr 192.0.2.2 ip daddr 198.51.100.2 udp dport 42001 counter drop comment "blocked"
+ }
+}
+`, "PORT", port)), "nft", "-f", "-")
+	tested := 0
+	for _, c := range mappings(v, d["bindings"]) {
+		if c.kind == "dnat" && c.port.String() != port || c.kind != "dnat" && port != "42000" {
+			continue
+		}
+		tested++
+		m := c.translated
+		r := sets[0].lookup(v, m)[1]
+		allow := r != nil && r.allow
+		expected := counters(run)
+		expected[c.kind]++
+		if !allow {
+			expected["blocked"]++
+		}
+		sport := int(c.original.point[2].Int64())
+		src, s := asAddr(4, m.point[0]).String(), int(m.point[2].Int64())
+		dst := int(m.point[3].Int64())
+		for range 2 {
+			lan(request{"send", sport, asAddr(4, c.original.point[1]).String(), int(c.original.point[3].Int64())})
+			var got string
+			if m.o == 0 {
+				got = receiveUDP(t, local)
+			} else {
+				got = wan(request{Op: "read", Port: dst})
+			}
+			observe(t, run, c.kind, got, packetSource(src, s, allow), expected)
+			if !allow {
+				break
+			}
+			if m.o == 0 {
+				sendUDP(t, local, src, s)
+			} else {
+				wan(request{"send", dst, src, s})
+			}
+			p := c.restored.point
+			observe(t, run, c.kind+" reply", lan(request{Op: "read", Port: sport}), packetSource(asAddr(4, p[0]).String(), int(p[2].Int64()), true), expected)
+		}
+	}
+	if (port == "42000" && tested != 4) || (port == "42001" && tested != 1) {
+		t.Fatal("missing mappings", tested)
+	}
+}
+func probeRoutes(t *testing.T, run command) {
+	run(nil, "ip", "route", "add", "default", "via", wanIP, "metric", "1")
+	for i, name := range []string{"tun0", "tun1"} {
+		run(nil, "ip", "link", "add", name, "type", "ipip", "local", "198.51.100.1", "remote", format("198.51.100.%d", i+2))
+		run(nil, "ip", "link", "set", name, "up")
+		run(nil, "ip", "route", "add", "203.0.113.0/24", "dev", name, "metric", strconv.Itoa(10*(i+1)))
+	}
+	for i, name := range []string{"primary", "backup", "fallback"} {
+		if i > 0 {
+			run(nil, "ip", "link", "delete", format("tun%d", i-1))
+		}
+		r := routeProposal(routeDocs(t, name)).report
+		dev := strings.TrimPrefix(str(r["paths"].([]object)[0]["oif"]), "name:")
+		ingress := strings.TrimPrefix(str(r["ingress"]), "name:")
+		got := array(document(run(nil, "ip", "-j", "route", "get", "203.0.113.20", "from", lanIP, "iif", ingress)))
+		_, isolated := r["violations"].(object)["isolation_violation"]
+		if len(got) != 1 || got[0].(object)["dev"] != dev || isolated != (dev == "wan0") {
+			t.Fatal(name, r, got)
+		}
+		t.Log(name, dev)
+	}
+}
+
+func probeWire(t *testing.T, ctx context.Context, run command) {
+	run(nil, "ip", "link", "set", "lo", "up")
+	const host = "127.0.0.1/32"
+	const all = "0.0.0.0/0"
+	one := func(addr string, port int) object {
+		r := fixtureRule("udp", addr, host, port)
+		r["sport"] = []int{44000, 44000}
+		return r
+	}
+	deny := fixtureRule("udp", all, all, 42001)
+	deny["action"] = "deny"
+	deny["dport"] = []int{42001, 42002}
+	rows := encodeTest(t, []object{one(host, 42001), deny})
+	tx, err := expectedBatch(rows)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run(tx, "nft", "-j", "-f", "-")
+	err = exec.CommandContext(ctx, "../bazel-bin/wire/wire_probe").Run()
+	var status *exec.ExitError
+	if !errors.As(err, &status) || status.ExitCode() != 70 {
+		t.Fatal("Rattle wire probe", err)
+	}
+	for i, port := range []int{42001, 42002, 42003, 42001} {
+		src := loopback
+		if i == 3 {
+			src = "127.0.0.2"
+		}
+		rules := []object{one(src+"/32", port)}
+		guard := encodeTest(t, object{"management": rules, "forbidden": rules, "exceptions": []object{}})
+		p, e := parsePolicies(sample("[]", string(rows), string(guard)), false)
+		if e != nil {
+			t.Fatal(e)
+		}
+		d, e := compare(ctx, p, DefaultBudget)
+		if e != nil {
+			t.Fatal(e)
+		}
+		w, ok := d.Violations["missing_management"]
+		alt, found := d.Violations["isolation_violation"]
+		if ok == found {
+			t.Fatal(d)
+		}
+		if !ok {
+			w = alt
+		}
+		verdict := (status.ExitCode() >> (2 * i)) & 3
+		code := 0
+		if w.Candidate.Action == "permit" {
+			code = 2
+		} else if w.Candidate.Index != nil {
+			code = 1
+		}
+		if code != verdict || w.Src != src || int(w.Dport) != port {
+			t.Fatal(w, verdict)
+		}
+		expected := counters(run)
+		if len(expected) != 4 {
+			t.Fatal(expected)
+		}
+		expected[strconv.Itoa(3-verdict)]++
+		observe(t, run, format("wire %s %d verdict=%d", src, port, verdict), localUDP(t, src, 44000, loopback, port), packetSource(src, 44000, verdict == 2), expected)
+	}
+}

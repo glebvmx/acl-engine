@@ -2,7 +2,7 @@
 
 [Project](../README.md) · [Toolchain](#verify-locally) · [API](#api) · [Roadmap](../ROADMAP.md)
 
-For the Go implementation see [Go verification](go.md). The commands on this page exercise the Python reference from the repository root. Its offline analyzer needs Python only. Machine checking also needs the pinned Rattle toolchain.
+Build the [Go command](go.md#commands) once and run the examples from the repository root. The diagnostic scan works offline. Machine checking also needs the pinned Rattle toolchain.
 
 ## Example
 
@@ -21,8 +21,8 @@ Run these commands at the project root after setting up the [local toolchain](#v
 
 ```sh
 export RATTLE_ROOT=/path/to/rattle/rattle
-python3 -BEs scripts/prove.py examples/current.json examples/approved.json --operator examples/operator.json
-python3 -BEs scripts/prove.py examples/current.json examples/candidate.json --operator examples/operator.json
+.work/acl verify examples/current.json examples/approved.json examples/operator.json
+.work/acl verify examples/current.json examples/candidate.json examples/operator.json
 ```
 
 | Exit | Result | Meaning |
@@ -33,29 +33,29 @@ python3 -BEs scripts/prove.py examples/current.json examples/candidate.json --op
 
 The first command proves the permitted change to a single host. The second intentionally exits 1. Its witness uses source `198.51.100.0:0` and destination `192.0.2.0:443`. Port zero and subnet base addresses are valid header values in this model. Every other process exit or missing report is inconclusive. No command commits a configuration.
 
-The report identifies the exact input snapshots, coverage proof and input decoder by SHA-256. It gives two local paths. The `certificate` file contains the numeric ACLs and their proof. The `binding` file contains the original decoded field values, a checked equality with those ACLs and the preservation or refutation theorem for the submitted data. Both files are needed to inspect a result. See the [accepted example](../checks/proofs/Certificate.antt) and [its binding](../checks/proofs/Binding.antt), or the [counterexample](../checks/proofs/Counterexample.antt) and [its binding](../checks/proofs/CounterexampleBinding.antt).
+On PASS the receipt contains the three input hashes, the transaction and its digest, and the SHA-256 values of both proof files. Find them under `.work/<digest>.antt`. A FAIL report supplies the paths directly. The `certificate` file contains the numeric ACLs and their proof. The `binding` file contains the original decoded field values, a checked equality with those ACLs and the preservation or refutation theorem for the submitted data. Both files are needed to inspect a result. See the [accepted example](../checks/proofs/Certificate.antt) and [its binding](../checks/proofs/Binding.antt), or the [counterexample](../checks/proofs/Counterexample.antt) and [its binding](../checks/proofs/CounterexampleBinding.antt).
 
 The analyzer and verifier have separate work accounting. Both default to 1,000,000 units and accept `--budget` up to 10,000,000. The verifier caps each ACL at 1,024 rules, all five together at 2,112 rules and the three positive proof trees together at 2,048 leaves. Use regular local files. The Bazel check has a 90-second timeout. On timeout or cancellation the supervisor stops the private process group containing the shell and build client before releasing the proof lock. A missing or rejected proof yields UNKNOWN. See [work accounting and measurements](scaling.md).
 
 ## Operation and witness selection
 
-The library supplies `classify`. For whole policies, the semantic diff operation is [`acl_diff.py`](../scripts/acl_diff.py) and the verify-change operation is [`prove.py --operator`](../scripts/prove.py). They are repository commands, with separate work accounting. Treat an invalid input, replay mismatch, timeout or incomplete result as blocking. Even a diagnostic PASS with an equivalent pair of ACLs supplies no approval.
+The library supplies `classify`. For whole policies, the semantic diff operation is [`acl diff`](../control/diff.go) and the verify-change operation is [`acl verify`](../control/verify.go). They are repository commands, with separate work accounting. Treat an invalid input, replay mismatch, timeout or incomplete result as blocking. A diagnostic result cannot authorize a transaction.
 
 For fixed inputs, mode and work budget, the following order determines which examples can appear.
 
 - The diagnostic scan visits TCP, UDP and ICMP in order. It takes ascending cuts on source address, destination address, source port and destination port. The lower corner of the first relevant cell is retained per change direction and violation type.
-- [Certification](../scripts/certificate.py) first uses up to one eighth of the budget for distinct permit-rule lower corners, in forbidden, management and candidate order. It follows list order within each group. After finding a protected-set violation it skips candidate probing. The first witness per violation type is kept.
+- [Certification](../control/partition.go) first uses up to one eighth of the budget for distinct permit-rule lower corners, in forbidden, management and candidate order. It follows list order within each group. After finding a protected-set violation it skips candidate probing. The first witness per violation type is kept.
 - If probing gives no witness, the proof tree visits protocols in the same order. For each dimension it tries the median internal boundary. It minimizes the number of crossing rules, then the number of boundaries, then the dimension in the order above. It descends through the lower child first and stops at the first violating leaf. The checker verifies the reported decisions against the original lists.
 
-Witness order is local to each algorithm. Different budgets or modes can return different valid witnesses. Neither the Python enumeration order nor a claim of finding a globally minimal witness is part of the theorem.
+Witness order is local to each algorithm. Different budgets or modes can return different valid witnesses. The theorem makes no claim about enumeration order or global minimality.
 
 ## Check access equivalence
 
-Use `--equivalent` to compare two ACLs. The first command below replaces one /24 source block with two /25 blocks. The second removes HTTPS access to the server.
+Use `acl equivalent` to compare two ACLs. The first command below replaces one /24 source block with two /25 blocks. The second removes HTTPS access to the server.
 
 ```sh
-python3 -BEs scripts/prove.py examples/approved.json examples/split.json --equivalent
-python3 -BEs scripts/prove.py examples/approved.json examples/current.json --equivalent
+.work/acl equivalent examples/approved.json examples/split.json
+.work/acl equivalent examples/approved.json examples/current.json
 ```
 
 | Exit | Result | Evidence |
@@ -68,18 +68,18 @@ The first command returns EQUIVALENT. A packet from `198.51.100.129` can match r
 
 [PacketSets.antt](../checks/proofs/PacketSets.antt) represents a set by a membership predicate. Its laws quantify over the normalized IPv4 domain. The intersection of the two permit sets contains the retained packets. The two differences contain added and removed packets. The proof shows that these three sets are disjoint and recover both permit sets. It also derives the exception, management and isolation obligations from a successful operator check.
 
-For equivalence, empty exceptions prohibit additions. Using the entire current ACL as required access prohibits removals. The forbidden ACL is empty. The theorems `same_access` and `both_ways` connect this construction to pointwise equality in both directions. Both submitted ACLs can contain 1,024 rules. The derived management list costs traversal and proof work but consumes no additional input slots. The five operator inputs retain the aggregate limit of 2,112 rules. Use `--budget 5000000` to reproduce the full-size comparison tests. Complex policies may still exhaust the budget.
+For equivalence, empty exceptions prohibit additions. Using the entire current ACL as required access prohibits removals. The forbidden ACL is empty. The theorems `same_access` and `both_ways` connect this construction to pointwise equality in both directions. Both submitted ACLs can contain 1,024 rules. The derived management list costs traversal and proof work but consumes no additional input slots. The five operator inputs retain the aggregate limit of 2,112 rules. Use `-budget 5000000` after `equivalent` to reproduce the full-size comparison tests. Complex policies may still exhaust the budget.
 
-**Keep the checks separate.** Two identical ACLs can both violate isolation. Select `--operator` to check an operator policy. The CLI requires exactly one mode.
+**Keep the checks separate.** Two identical ACLs can both violate isolation. Select `acl verify` to check an operator policy. The CLI requires exactly one mode.
 
 ## Check one rule for shadowing
 
 Pass an ACL and a zero-based index. This check includes earlier denials because first match stops on either action. The [example](../examples/shadow.json) contains a denial for half a source subnet, a permit for the entire subnet, a denial for the other half and an unrelated ICMP rule.
 
 ```sh
-python3 -BEs scripts/shadow.py examples/shadow.json 1
-python3 -BEs scripts/shadow.py examples/shadow.json 2
-python3 -BEs scripts/shadow.py examples/shadow.json 3
+.work/acl shadow examples/shadow.json 1
+.work/acl shadow examples/shadow.json 2
+.work/acl shadow examples/shadow.json 3
 ```
 
 | Index | Result | What AnTT checks |
@@ -108,11 +108,11 @@ For FULL, `removal` certifies permit-set equality after dropping that one rule. 
 The checker reads each JSON file once. Two paths consume the same immutable bytes.
 
 1. The analyzer computes numeric networks and half-open intervals and proposes a certificate.
-2. [The input adapter](../scripts/input_model.py) separately loads the snapshots with duplicate-key rejection. It copies the decoded CIDR strings, protocols, actions and inclusive port pairs into ordered AnTT records. This path does not use the analyzer's IP parsing, range conversion or rule objects.
+2. [The input adapter](../control/terms.go) reads the snapshots again after strict duplicate-key validation. It copies the decoded CIDR strings, protocols, actions and inclusive port pairs into ordered AnTT records. This path does not use the analyzer's IP parsing, range conversion or rule objects.
 3. [Input.antt](../checks/proofs/Input.antt) parses decimal octets and prefix lengths, computes the network base, validates actions and protocols and checks the port encoding. Its `ReadAs` proposition requires both valid inputs and structural equality of all five lists with the certificate. Reordering a rule or removing a shadowed entry breaks the equality even if packet decisions would stay the same. Different host bits in the same CIDR are intentionally equivalent.
-4. The binding transports the proved claim across that equality. For every reported violation, it also checks the returned packet against the certificate packet and proves the violation, both actions and both rule indices for that packet. A change to the reported port, action or index with an unchanged certificate yields UNKNOWN. This check covers differences reported by `--equivalent` too. The verifier may stop after one violation. Use the diagnostic comparison to search for other violation types.
+4. The binding transports the proved claim across that equality. For every reported violation, it also checks the returned packet against the certificate packet and proves the violation, both actions and both rule indices for that packet. A change to the reported port, action or index with an unchanged certificate yields UNKNOWN. This check covers differences reported by `acl equivalent` too. The verifier may stop after one violation. Use the diagnostic comparison to search for other violation types.
 
-AnTT starts at the decoded field values. The shared Python JSON library, the projection of keys and literals into those records, local compiler invocation and report serialization remain trusted. The proof does not parse raw UTF-8 JSON, authenticate the operator or guarantee that input files stay unchanged after reading. Compare the input hashes before reusing a result.
+AnTT starts at the decoded field values. Go's `encoding/json` library, the projection of keys and literals into those records, local compiler invocation and report serialization remain trusted. The proof does not parse raw UTF-8 JSON, authenticate the operator or guarantee that input files stay unchanged after reading. Compare the input hashes before reusing a result.
 
 ## Packet model
 
@@ -172,7 +172,7 @@ The [proof](../proofs/Indexed.antt) compares the two destination addresses at th
 
 ### Comparison with the linear classifier
 
-The [EDGE-IN consumer](../scripts/index_fixture.py) checks the approved 131-rule fixture during `scripts/verify.sh`. Both probes use source port 4321. The HTTPS source is `198.51.100.1` and the DNS source is `203.0.113.1`. All three paths permit both packets at the same original indices.
+The [EDGE-IN consumer](../control/fixtures_test.go) checks the approved 131-rule fixture during `scripts/verify.sh`. Both probes use source port 4321. The HTTPS source is `198.51.100.1` and the DNS source is `203.0.113.1`. All three paths permit both packets at the same original indices.
 
 | Destination | Winner | Linear visits | Protocol visits | Protocol + CIDR visits |
 | --- | ---: | ---: | ---: | ---: |
@@ -183,22 +183,22 @@ Visits count match attempts through the winner, computed as `winner + 1 - offset
 
 ## Offline semantic comparison
 
-The independent [Python analyzer](../scripts/acl_diff.py) takes the current ACL, the candidate and a **separate operator-controlled** file. It writes a JSON report to stdout. It cannot apply changes. Run from the project root with Python 3.10 or newer.
+The independent [Go analyzer](../control/diff.go) takes the current ACL, the candidate and a **separate operator-controlled** file. It writes a JSON report to stdout. It cannot apply changes. Run from the project root.
 
 ```sh
-python3 -IB scripts/acl_diff.py examples/current.json examples/candidate.json --operator examples/operator.json
+.work/acl diff examples/current.json examples/candidate.json examples/operator.json
 ```
 
-This example intentionally exits 1. It finds 4,294,967,296 newly permitted normalized packet headers, including the authorized exception. Its first unauthorized example goes to `192.0.2.0:443`. Use the empty current file as both ACLs for an equivalent pair, or add `--budget 40` to the original command to see an incomplete analysis.
+This example intentionally exits 1. It finds 4,294,967,296 newly permitted normalized packet headers, including the authorized exception. Its first unauthorized example goes to `192.0.2.0:443`. Use the empty current file as both ACLs for an equivalent pair, or insert `-budget 40` after `diff` to see an incomplete analysis.
 
 - Each ACL is an ordered JSON array. TCP and UDP rules require exactly `action` (permit or deny), `protocol` (tcp or udp), `src` and `dst` (IPv4 CIDRs), `sport` and `dport` (inclusive integer pairs). For `icmp`, omit both port fields. See the [candidate](../examples/candidate.json).
 - The [operator file](../examples/operator.json) must contain exactly three ACLs called `exceptions`, `management` and `forbidden`. Never accept this file from the candidate generator. ACLs have at most 1,024 rules each and files at most 1 MiB. Unknown fields, duplicate keys and invalid rules invalidate the entire input.
 - The analyzer partitions each protocol into disjoint boxes. At each step it splits the current dimension at all interval starts and exclusive ends of the surviving rules. Membership in each rule is constant inside each final box. Ordered filtering preserves the winning rule. ICMP has just one normalized port pair. The report counts packet headers using integer volumes and serializes large counts as decimal strings.
 - The default work budget is 1,000,000 with a maximum of 10,000,000. Each protocol filter, cut collection and subinterval filter charges one unit plus the number of rules examined. The analyzer discards partial results on exhaustion.
-- Exit 0 (`PASS`) means the offline model found no invariant violation. Exit 1 (`FAIL`) includes a witness per violated invariant. Exit 2 (`UNKNOWN`) indicates invalid input or an incomplete comparison. Treat any error, absent report or unknown status as inconclusive. A permitted reduction can pass with `equivalent: false`. An unchanged forbidden flow can fail with `equivalent: true`.
+- A diagnostic report identifies itself with `kind: diagnostic` and omits `status`. Exit 0 means the offline scan found no invariant violation. Exit 1 includes a witness per violated invariant. Exit 2 (`UNKNOWN`) indicates invalid input or an incomplete comparison. Treat any error, absent report or unknown status as inconclusive. A permitted reduction can pass with `equivalent: false`. An unchanged forbidden flow can fail with `equivalent: true`.
 - The report gives a witness for each nonempty change direction and identifies partially and fully shadowed candidate rules. An index of null means implicit deny. No rule is deleted automatically.
 
-The Python traversal, volume counts, equivalence and shadowing reports have no machine-checked proof. Its standalone PASS is diagnostic only. Use `scripts/prove.py` to check the invariant claim with AnTT.
+The bulk scan, volume counts and shadow labels are diagnostic. Use `acl verify` for the invariant proof, `acl equivalent` to prove equality of permit sets and `acl shadow` to check a specific rule.
 
 ## Dual-stack reference domain
 
@@ -215,11 +215,11 @@ Headers and rule predicates carry the IP version explicitly. The domain uses mat
 
 An input adapter must establish the family, fragment flag and complete-header assumption before evaluating the predicate. Incomplete or unsupported inputs must give UNKNOWN. The model cannot infer fragmentation that is no longer observable after reassembly.
 
-The theorem `ipv4_match` establishes equality with the existing IPv4 matching predicate. `family_separation` and `fragment_excluded` cover cross-family matches and the invalidity of fragmented packets. The [boundary generator](../scripts/network_fixture.py) adds 512 closed checks at every IPv6 prefix length using Python's `ipaddress` as an independent reference. A deliberately false /65 claim must fail in the temporary consumer. These checks do not yet establish ordered dual-stack policy equivalence or kernel behavior.
+The theorem `ipv4_match` establishes equality with the existing IPv4 matching predicate. `family_separation` and `fragment_excluded` cover cross-family matches and the invalidity of fragmented packets. The [boundary generator](../control/fixtures_test.go) adds 512 closed checks at every IPv6 prefix length using Go's `net/netip` as an independent reference. A deliberately false /65 claim must fail in the temporary consumer. These checks do not yet establish ordered dual-stack policy equivalence or kernel behavior.
 
 ## Verify locally
 
-Use Linux x86-64, Python 3.10 or newer, Bazel 9.3.1, a populated Bazel dependency cache and [the pinned Rattle revision](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56) at `3237c1496bb7566637d2bacf51c67d8c984d4e56`. Point `RATTLE_ROOT` at the directory with Rattle's `MODULE.bazel` and prebuilt `build/rattle`. The verification script checks the source revision and compiler digest. It disables repository downloads and takes an exclusive lock for this workspace.
+Use Linux x86-64, Go 1.22 or newer, Bazel 9.3.1, a populated Bazel dependency cache and [the pinned Rattle revision](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56) at `3237c1496bb7566637d2bacf51c67d8c984d4e56`. Point `RATTLE_ROOT` at the directory with Rattle's `MODULE.bazel` and prebuilt `build/rattle`. The verification script checks the source revision and compiler digest. It disables repository downloads and takes an exclusive lock for this workspace.
 
 ```sh
 export RATTLE_ROOT=/path/to/rattle/rattle
@@ -233,7 +233,7 @@ The proof suite exercises all three protocols, all 33 IPv4 prefix lengths and al
 
 The optional network check also needs Go 1.22 or newer, util-linux, iproute2, ping, nftables with JSON batch support and unprivileged user and network namespaces. It runs the offline analysis tests, including exhaustive comparisons on small domains, then runs the [wire probe](../wire/src/main.rt) and compares its indexed classifier decisions with actual UDP delivery and rule counters in a fresh loopback-only namespace. No host firewall changes or administrator access are required.
 
-Both modes build an [external Rattle consumer](library.md) against the standalone source set and run the offline proof tests. The same `./scripts/verify.sh --netns` command runs [Go vet, live verification and both rollback tests](linux.md#reproduce-the-go-and-rollback-tests). A skipped integration test prevents publication of the completion marker.
+Both modes build an [external Rattle consumer](library.md) against the standalone source set and run the offline proof tests. The `./scripts/verify.sh --netns` command also requires Git history for both [archive checks](../control/archive_test.go) and runs [Go vet, live verification and rollback tests](linux.md#reproduce-the-go-and-rollback-tests). A skipped integration test prevents publication of the completion marker.
 
 The extended kernel fixtures need veth, IPIP, IPv6, conntrack and NAT support in disposable namespaces. They include a router and two endpoints, route withdrawals and the [single-use backend matrix](backend.md). These requirements apply to the test environment only.
 

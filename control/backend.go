@@ -1,0 +1,405 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package control
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"sync/atomic"
+)
+
+const ProfileID = "nft-input-ipv4/v1"
+const profilePin = "143f02328f60b52f39056dd16b89e4e9b9d9bb4d7ed015a8422204b696bb665e"
+
+var backendModules = []string{"Network", "Interfaces", "Profile", "Execution", "Backend", "Input", "PacketSets"}
+
+func unsigned(v any) uint64 {
+	x, ok := v.(json.Number)
+	n, e := strconv.ParseUint(x.String(), 10, 64)
+	require(ok && e == nil, "expected unsigned kernel value")
+	return n
+}
+func nftOperand(expr any, proto, key string) any {
+	m := fields(fields(expr, "match")["match"], "op left right")
+	l := fields(fields(m["left"], "payload")["payload"], "protocol field")
+	require(m["op"] == "==" && l["protocol"] == proto && l["field"] == key, "unexpected nftables predicate")
+	return m["right"]
+}
+func nftBlock(value any) interval {
+	length := 32
+	if _, ok := value.(string); !ok {
+		p := fields(fields(value, "prefix")["prefix"], "addr len")
+		length = integer(p["len"], 0, 32)
+		value = p["addr"]
+	}
+	ip := parseAddr(value)
+	require(ip.Is4(), "expected IPv4")
+	x, err := block(ip.String() + "/" + strconv.Itoa(length))
+	require(err == nil && address(x.lo) == ip.String(), "noncanonical network")
+	return x
+}
+func nftPorts(val any) interval {
+	if _, ok := val.(json.Number); ok {
+		n := integer(val, 0, 65535)
+		return interval{uint64(n), uint64(n + 1)}
+	}
+	x := portSpan(fields(val, "range")["range"])
+	return interval{x.lo.Uint64(), x.end.Uint64()}
+}
+
+// Decode just the supported nftables grammar. Rebuild and compare the whole
+// transaction, including the guard, terminator, order and every field.
+func decodeTable(data []byte, listing bool) (rules []rule, err error) {
+	defer parseError(&err)
+	if err = sizedDocument(data, 32, 4<<20); err != nil {
+		return nil, err
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber()
+	var doc any
+	if err = dec.Decode(&doc); err != nil {
+		return nil, err
+	}
+	rows := array(fields(doc, "nftables")["nftables"])
+	require(len(rows) >= 5 && len(rows) <= MaxRules+5, "unsupported table size")
+	if listing {
+		meta := fields(fields(rows[0], "metainfo")["metainfo"], "version release_name json_schema_version")
+		str(meta["version"])
+		str(meta["release_name"])
+		integer(meta["json_schema_version"], 1, 1)
+		handles := map[uint64]bool{}
+		rows[0] = object{"destroy": object{"table": object{"family": "ip", "name": "rattle_acl"}}}
+		for i := 1; i < len(rows); i++ {
+			k := "rule"
+			if i == 1 {
+				k = "table"
+			} else if i == 2 {
+				k = "chain"
+			}
+			m := fields(rows[i], k)
+			b, ok := m[k].(object)
+			require(ok, "invalid entity")
+			handle := unsigned(b["handle"])
+			if i >= 2 {
+				require(handle > 0 && !handles[handle], "invalid or duplicate handle")
+				handles[handle] = true
+			}
+			delete(b, "handle")
+			if k == "rule" {
+				for _, expr := range array(b["expr"]) {
+					obj, ok := expr.(object)
+					require(ok, "invalid expression")
+					if val, exists := obj["counter"]; exists {
+						c := fields(val, "bytes packets")
+						unsigned(c["bytes"])
+						unsigned(c["packets"])
+						obj["counter"] = nil
+					}
+				}
+			}
+			rows[i] = object{"add": m}
+		}
+	}
+	for idx, row := range rows[4 : len(rows)-1] {
+		m := fields(fields(row, "add")["add"], "rule")
+		expr := array(fields(m["rule"], "family table chain expr")["expr"])
+		require(len(expr) == 5 || len(expr) == 6, "unsupported expression count")
+		r := rule{index: idx, protocol: "icmp", bounds: domain("icmp")}
+		r.bounds[0] = nftBlock(nftOperand(expr[0], "ip", "saddr"))
+		r.bounds[1] = nftBlock(nftOperand(expr[1], "ip", "daddr"))
+		if len(expr) == 5 {
+			integer(nftOperand(expr[2], "ip", "protocol"), 1, 1)
+		} else {
+			match := fields(fields(expr[2], "match")["match"], "op left right")
+			payload := fields(fields(match["left"], "payload")["payload"], "protocol field")
+			r.protocol = str(payload["protocol"])
+			pick(r.protocol, "tcp", "udp")
+			r.bounds[2] = nftPorts(nftOperand(expr[2], r.protocol, "sport"))
+			r.bounds[3] = nftPorts(nftOperand(expr[3], r.protocol, "dport"))
+		}
+		r.permit = sameJSON(expr[len(expr)-1], object{"accept": nil})
+		rules = append(rules, r)
+	}
+	want, err := render(rules)
+	if err != nil {
+		return nil, err
+	}
+	if listing {
+		b, e := canonical(doc)
+		if e != nil {
+			return nil, e
+		}
+		require(bytes.Equal(want, b), "unsupported kernel listing")
+	} else {
+		require(bytes.Equal(want, data), "unsupported transaction")
+	}
+	return rules, nil
+}
+func canonical(x any) ([]byte, error) {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(x); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+// CheckReadback compares a complete numeric nft listing with a checked batch.
+func CheckReadback(batch, listing []byte) error {
+	expected, e := decodeTable(batch, false)
+	if e != nil {
+		return e
+	}
+	live, e := decodeTable(listing, true)
+	if e != nil {
+		return e
+	}
+	if !slices.Equal(expected, live) {
+		return errors.New("kernel readback differs from transaction")
+	}
+	return nil
+}
+
+func attachBackend(link []byte, old, next []rule) []byte {
+	s := `from Rattle.check_acl.crate.proofs.Backend use transaction, Corresponds, correct, compose, SafeChange
+from Rattle.rattle_net_acl.specs use Rule
+from std.List use List
+from std.Bool use true, false
+from std.Path use ◌≡◌
+` + string(link)
+	for j, rs := range [][]rule{old, next} {
+		k := names[j]
+		s += format(`
+abbrev pub decoded_%[1]s : List Rule
+decoded_%[1]s = %[2]s
+pub equal_%[1]s : decoded_%[1]s ≡ (normalized submitted).%[1]s
+equal_%[1]s = refl
+pub lower_%[1]s : Corresponds (normalized submitted).%[1]s (transaction decoded_%[1]s)
+lower_%[1]s = correct decoded_%[1]s
+`, k, ruleList(rs))
+	}
+	return []byte(s + `
+pub authorized : SafeChange (normalized submitted) (transaction decoded_current) (transaction decoded_candidate)
+authorized = compose (normalized submitted) (transaction decoded_current) (transaction decoded_candidate)
+  submitted_safe refl refl lower_current lower_candidate
+`)
+}
+
+func components(ctx context.Context, root string) (object, error) {
+	profile, err := readRegular(ctx, filepath.Join(root, "profiles/nft-input-ipv4-v1.json"), 1<<20)
+	if err != nil || digest(profile) != profilePin {
+		return nil, errors.New("unsupported backend profile")
+	}
+	files := []string{"specs/Lib.antt", ".bazelversion", "scripts/toolchain.sh", "src/lib.rt", "BUILD.bazel", "MODULE.bazel"}
+	for _, name := range append([]string{"Coverage"}, backendModules...) {
+		files = append(files, "checks/proofs/"+name+".antt")
+	}
+	for _, name := range []string{"backend", "batch", "render", "checker", "terms", "partition", "policy", "verify", "diff", "network", "profile", "models", "shadow"} {
+		files = append(files, "control/"+name+".go")
+	}
+	hashes := map[string]string{}
+	for _, path := range files {
+		data, e := readRegular(ctx, filepath.Join(root, path), 4<<20)
+		if e != nil {
+			return nil, e
+		}
+		hashes[path] = digest(data)
+	}
+	base := os.Getenv("RATTLE_ROOT")
+	if base == "" {
+		return nil, errors.New("missing toolchain")
+	}
+	bin, err := os.Open(filepath.Join(base, "build/rattle"))
+	if err != nil {
+		return nil, err
+	}
+	defer bin.Close()
+	h := sha256.New()
+	if _, err = io.Copy(h, bin); err != nil {
+		return nil, err
+	}
+	return object{"profile": ProfileID, "profile_sha256": profilePin, "compiler_sha256": hex.EncodeToString(h.Sum(nil)), "model_sha256": hashes}, ctx.Err()
+}
+
+// LiveFiles contains the four snapshots from one revision. The caller owns
+// the generation source and serializes readback and application.
+type LiveFiles struct {
+	Files
+	Running    string
+	Generation uint64
+}
+
+func (l LiveFiles) capture(ctx context.Context) (snapshot, []byte, object, error) {
+	if l.Generation == 0 {
+		return snapshot{}, nil, nil, errors.New("invalid generation")
+	}
+	s, e := fingerprint(ctx, l.Files)
+	if e != nil {
+		return snapshot{}, nil, nil, e
+	}
+	data, e := readRegular(ctx, l.Running, 4<<20)
+	if e != nil {
+		return snapshot{}, nil, nil, e
+	}
+	state := object{"generation": l.Generation, "input_sha256": object{"current": s.hashes.Current, "candidate": s.hashes.Candidate, "operator": s.hashes.Operator, "running": digest(data)}}
+	return s, data, state, nil
+}
+
+type grant struct {
+	used          atomic.Bool
+	root          string
+	batch, report []byte
+	ids           proofIDs
+}
+
+// LiveApproval copies share one atomic consumption flag. Only the verifier
+// can create the internal grant. Serialized evidence has no such flag.
+type LiveApproval struct{ g *grant }
+
+func (a LiveApproval) Report() []byte {
+	if a.g == nil {
+		return nil
+	}
+	return bytes.Clone(a.g.report)
+}
+func backendReport(ids proofIDs, state, parts object, batch []byte) ([]byte, error) {
+	return canonical(object{"schema": "rattle-nft-approval/v1", "status": "PASS", "snapshot": state, "components": parts, "proof_sha256": object{"binding": ids.binding, "certificate": ids.certificate}, "transaction_sha256": digest(batch)})
+}
+func evidenceOK(ctx context.Context, root string, ids proofIDs) error {
+	for _, id := range []string{ids.binding, ids.certificate} {
+		path := filepath.Join(root, ".work", id+".antt")
+		st, e := os.Lstat(path)
+		if e != nil || !st.Mode().IsRegular() {
+			return errors.New("missing proof")
+		}
+		b, e := readRegular(ctx, path, 4<<20)
+		if e != nil || digest(b) != id {
+			return errors.New("proof evidence changed")
+		}
+	}
+	return nil
+}
+
+// Consume spends a grant on the first attempt, even on a stale input.
+func (a LiveApproval) Consume(ctx context.Context, live LiveFiles, report []byte) ([]byte, error) {
+	g := a.g
+	if g == nil || !g.used.CompareAndSwap(false, true) {
+		return nil, errors.New("no unspent approval")
+	}
+	if !bytes.Equal(g.report, report) {
+		return nil, errors.New("changed report")
+	}
+	_, _, state, e := live.capture(ctx)
+	if e != nil {
+		return nil, e
+	}
+	parts, e := components(ctx, g.root)
+	if e != nil {
+		return nil, e
+	}
+	expected, e := backendReport(g.ids, state, parts, g.batch)
+	if e != nil || !bytes.Equal(expected, report) {
+		return nil, errors.New("stale approval")
+	}
+	if e = evidenceOK(ctx, g.root, g.ids); e != nil {
+		return nil, e
+	}
+	if e = ctx.Err(); e != nil {
+		return nil, e
+	}
+	return bytes.Clone(g.batch), nil
+}
+func VerifyLive(ctx context.Context, root string, live LiveFiles, budget int) (LiveApproval, error) {
+	g, err := checkLive(ctx, root, live, budget)
+	if err != nil {
+		var r *Rejection
+		if errors.As(err, &r) {
+			return LiveApproval{}, err
+		}
+		return LiveApproval{}, inconclusive(ctx, err)
+	}
+	return LiveApproval{g}, nil
+}
+func checkLive(ctx context.Context, root string, live LiveFiles, budget int) (*grant, error) {
+	if e := validBudget(budget); e != nil {
+		return nil, e
+	}
+	s, listing, state, e := live.capture(ctx)
+	if e != nil {
+		return nil, e
+	}
+	parts, e := components(ctx, root)
+	if e != nil {
+		return nil, e
+	}
+	running, e := decodeTable(listing, true)
+	if e != nil {
+		return nil, e
+	}
+	all, e := parsePolicies(s, false)
+	if e != nil {
+		return nil, e
+	}
+	if !slices.Equal(running, all[0]) {
+		return nil, errors.New("running policy mismatch")
+	}
+	hits, trees, e := propose(ctx, all, budget, false)
+	if e != nil {
+		return nil, e
+	}
+	term := certificateTerm(all, hits, trees)
+	binding, e := bindingTerm(s, hits, false)
+	if e != nil {
+		return nil, e
+	}
+	if len(hits) > 0 {
+		p := proposal{object{"status": "FAIL", "violations": hits}, string(term), string(binding), []string{"Input", "PacketSets"}}
+		result, e := p.check(ctx, root, documents{"current": s.current, "candidate": s.candidate, "operator": s.operator, "running": listing})
+		if e != nil {
+			return nil, e
+		}
+		report, e := canonical(result)
+		if e != nil {
+			return nil, e
+		}
+		return nil, &Rejection{1, report}
+	}
+	batch, e := render(all[1])
+	if e != nil {
+		return nil, e
+	}
+	expected, e := expectedBatch(s.candidate)
+	if e != nil || !bytes.Equal(expected, batch) {
+		return nil, errors.New("candidate projection mismatch")
+	}
+	candidate, e := decodeTable(batch, false)
+	if e != nil {
+		return nil, e
+	}
+	ids, e := checkModel(ctx, root, term, attachBackend(binding, running, candidate), backendModules...)
+	if e != nil {
+		return nil, e
+	}
+	after, e := components(ctx, root)
+	if e != nil || !sameJSON(parts, after) {
+		return nil, errors.New("verification components changed")
+	}
+	if e = evidenceOK(ctx, root, ids); e != nil {
+		return nil, e
+	}
+	report, e := backendReport(ids, state, parts, batch)
+	if e != nil {
+		return nil, e
+	}
+	return &grant{root: root, batch: batch, report: report, ids: ids}, nil
+}

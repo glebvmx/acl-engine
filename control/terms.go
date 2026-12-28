@@ -135,34 +135,11 @@ abbrev pub submitted : Documents
 submitted = record {
 `)
 	for i, data := range []json.RawMessage{s.current, s.candidate, guard["exceptions"], guard["management"], guard["forbidden"]} {
-		var rows []struct {
-			Action, Protocol, Src, Dst string
-			Sport, Dport               []uint16
+		text, err := bindingRows(data)
+		if err != nil {
+			return nil, err
 		}
-		if err := json.Unmarshal(data, &rows); err != nil || rows == nil {
-			return nil, errors.New("invalid binding document")
-		}
-		fmt.Fprintf(&out, "  %s = ", names[i])
-		for _, r := range rows {
-			for _, v := range []string{r.Action, r.Protocol, r.Src, r.Dst} {
-				if !literal.MatchString(v) {
-					return nil, errors.New("unsupported binding literal")
-				}
-			}
-			fmt.Fprintf(&out, "record { action = %q; protocol = %q; src = %q; dst = %q", r.Action, r.Protocol, r.Src, r.Dst)
-			for j, pair := range [][]uint16{r.Sport, r.Dport} {
-				value := "none"
-				if pair != nil {
-					if len(pair) != 2 {
-						return nil, errors.New("bad binding ports")
-					}
-					value = fmt.Sprintf("some (%d, %d)", pair[0], pair[1])
-				}
-				fmt.Fprintf(&out, "; %s = %s", []string{"sport", "dport"}[j], value)
-			}
-			out.WriteString(" } ∷\n    ")
-		}
-		out.WriteString("[];\n")
+		fmt.Fprintf(&out, "  %s = %s;\n", names[i], text)
 	}
 	out.WriteString("}\n\npub bound : ReadAs submitted policies\nbound = (refl, refl)\n")
 	for _, k := range reasons {
@@ -187,4 +164,37 @@ submitted = record {
 		}
 	}
 	return []byte(out.String()), nil
+}
+
+func bindingRows(data []byte) (string, error) {
+	var out strings.Builder
+	var rows []struct {
+		Action, Protocol, Src, Dst string
+		Sport, Dport               []uint16
+	}
+	if err := json.Unmarshal(data, &rows); err != nil || rows == nil {
+		return "", errors.New("invalid binding document")
+	}
+
+	for _, r := range rows {
+		for _, v := range []string{r.Action, r.Protocol, r.Src, r.Dst} {
+			if !literal.MatchString(v) {
+				return "", errors.New("unsupported binding literal")
+			}
+		}
+		fmt.Fprintf(&out, "record { action = %q; protocol = %q; src = %q; dst = %q", r.Action, r.Protocol, r.Src, r.Dst)
+		for j, pair := range [][]uint16{r.Sport, r.Dport} {
+			value := "none"
+			if pair != nil {
+				if len(pair) != 2 {
+					return "", errors.New("bad binding ports")
+				}
+				value = fmt.Sprintf("some (%d, %d)", pair[0], pair[1])
+			}
+			fmt.Fprintf(&out, "; %s = %s", []string{"sport", "dport"}[j], value)
+		}
+		out.WriteString(" } ∷\n    ")
+	}
+	out.WriteString("[]")
+	return out.String(), nil
 }

@@ -37,7 +37,7 @@ Addresses [R2](review-v0.0.1.md#r2-the-external-consumer-loses-part-of-the-decis
 
 - A1–A3 · [Bounded model](../specs/Lib.antt), [typed contracts](../src/lib.rt), [input regressions](../checks/proofs/Domain.antt) and [negative proof](../scripts/verify.sh).
 - B1–B4 · [External client](../wire/src/main.rt) and [consumer builds](../scripts/check_library.sh) for the checkout and both pinned archives.
-- C1–C2 · [Source commit](https://github.com/glebvmx/rattle-acl-engine/commit/3e5ce44cfa3b76551d0a9ccc4a892a7411c74c9d), [package verification](../scripts/check_archive.py), [checksum and reproduction steps](release-v0.0.2.md).
+- C1–C2 · [Source commit](https://github.com/glebvmx/rattle-acl-engine/commit/3e5ce44cfa3b76551d0a9ccc4a892a7411c74c9d), [package verification](../control/archive_test.go), [checksum and reproduction steps](release-v0.0.2.md).
 - C3 · [Released tree](https://github.com/glebvmx/rattle-acl-engine/tree/8571cbb0d3f9254f6b9aed574e92b6fe5546c5b0) and [tagged archive](https://github.com/glebvmx/rattle-acl-engine/blob/v0.0.2/dist/rattle_net_acl-0.0.2.tar.gz). The downloaded archive matched the pin. A fresh external Bazel module checked its bounded AnTT goals and executable verdict and returned 70. The [0.0.1 install instructions](library.md#install-version-001) remain available.
 
 ## Separate repository work

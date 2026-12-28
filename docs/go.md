@@ -1,4 +1,4 @@
-# IPv4 verification from Go
+# Policy verification from Go
 
 The [control module](../control/go.mod) and its CLI use the Go standard library. The standalone [Rattle package](library.md) remains independent. It has no Go dependency.
 
@@ -31,7 +31,7 @@ The last command intentionally returns UNKNOWN. Place flags before the input pat
 
 Only a successful call to `control.Verify` or `control.VerifyWithBudget` produces the Go approval type. Never authorize from a diagnostic exit code, a missing report or JSON supplied by an agent. The CLI writes JSON to stdout and has no apply operation. The [handoff contract](linux.md#go-control-plane) requires an external writer lock and reconciliation with the live configuration.
 
-## What runs
+## IPv4 verification
 
 1. The [reader](../control/verify.go) snapshots three regular files, each at most 1 MiB. The [strict parser](../control/policy.go) rejects duplicate keys, unknown fields and invalid suffixes. ICMP cannot carry port fields. Only the [stateless IPv4 domain](verification.md#packet-model) is supported.
 2. [Compare](../control/diff.go) streams disjoint cells. It counts volume with arbitrary precision, reports full and partial shadowing, and replays selected witnesses against both original lists and all constraints. A failed scan discards partial results. These counts and bulk labels are diagnostic.
@@ -41,18 +41,36 @@ Only a successful call to `control.Verify` or `control.VerifyWithBudget` produce
 
 AnTT checks the modeled claims and their input bindings. The host, parser, projection into proof syntax, compiler, checker, nftables translation and kernel remain trusted or tested components. The verifier still uses Bash, Bazel and Rattle. There is no embedded proof checker in the Go executable.
 
+## Extended models
+
+Use the same command and place any flags before the inputs. Each extended check writes JSON. Among these commands, the [backend](backend.md) produces a single-use approval in the calling Go process. The CLI prints its report and exits.
+
+| Command | Positional inputs | Scope |
+| --- | --- | --- |
+| `shadow` | ACL, zero-based index | [One rule](verification.md#check-one-rule-for-shadowing) |
+| `profile` | current, candidate, operator | [IPv4, IPv6, interfaces and zones](profile.md) |
+| `replay` | same three inputs, saved FAIL report | Recheck the witness against these snapshots |
+| `execution` | program, query | [Hook order and chain traversal](execution.md) |
+| `tracking` | current, candidate, operator | [Connection state](tracking.md) |
+| `translation` | current, candidate, operator, bindings | [NAT choices and replies](translation.md) |
+| `routing` | current, candidate, operator, routes, query | [Forwarding decisions](routing.md) |
+| `backend -generation N` | current, candidate, operator, running | [Full IPv4 table snapshot](backend.md) |
+
+`execution`, `routing` and `translation` use structural limits and require the default budget. Pass `control.DefaultBudget` when calling them through Go.
+
+Use `control.Inspect` for the offline network models and `control.CheckShadow` for a single rule. A profile result cannot be used as an IPv4 transaction. A proposal to remove rules still needs an equivalence check on the final ACL.
+
 ## Verification
 
 ```sh
+scripts/verify.sh
 scripts/verify.sh --go
 (cd control && go test -run '^$' -bench BenchmarkCompareEdge -benchmem -count=3)
 scripts/verify.sh --netns
 ```
 
-The first command runs vet, unit tests, AnTT checks and [kernel transactions](../control/kernel_test.go) without the Python harness. It requires user and network namespaces, `unshare`, `ip`, `ping` and `nft`. The [traffic test](../control/traffic_test.go) checks permitted and denied TCP, UDP and ICMP and confirms a counter increment at the expected rule. The tests exercise a rejected batch, kernel readback, successful replacement and rollback for 0 → 1 → 0, 0 → 9 → 0 and 128 → 131 → 128 rules. The 1,024-rule example first exhausts the default budget, then succeeds with an explicit 5,000,000-unit budget.
+The first command builds the Rattle consumers and runs vet and offline checks. The second runs all Go tests, including [kernel transactions](../control/kernel_test.go), reusing the built wire probe. It requires user and network namespaces, `unshare`, `ip`, `ping` and `nft`. The [traffic test](../control/traffic_test.go) checks permitted and denied TCP, UDP and ICMP and confirms a counter increment at the expected rule. The tests exercise a rejected batch, kernel readback, successful replacement and rollback for 0 → 1 → 0, 0 → 9 → 0, 2 → 3 → 2 and 128 → 131 → 128 rules. The 1,024-rule example first exhausts the default budget, then succeeds with an explicit 5,000,000-unit budget.
 
-The benchmark measures the Go semantic comparison of normalized inputs. The generator and policy sizes are fixed in the test. These timings say nothing about per-packet Rattle classification. The full command also runs the previous proof and reference suites, including Python. Only the full command writes the full E2E receipt.
+The benchmark measures the Go semantic comparison of normalized inputs. The generator and policy sizes are fixed in the test. These timings say nothing about per-packet Rattle classification. See [scaling](scaling.md) for the separate proof benchmark.
 
-## Remaining work
-
-The Python reference stays available for differential checks. Single-rule shadow certificates, generation-bound approval, extended network models, archive tooling and the original full test harness still use Python. They each need an equivalent replacement and regression evidence before retirement. The Go comparison does not authorize rule deletion. A proposal to remove rules still needs an equivalence check on the final ACL.
+The full command also checks the [original source archives](../control/archive_test.go) against Git, runs the negative proof suite and compares the models with [isolated Linux routers](../control/topology_test.go). Use a checkout containing both release source commits. Only this command writes `.work/full-e2e.sha256`. The control module and its tests require no third-party Go packages or Python interpreter.

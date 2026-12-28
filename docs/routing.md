@@ -2,11 +2,13 @@
 
 The offline `routing/v1` profile checks all possible outputs for one ingress packet at a specified route generation. It applies the [dual-stack policy invariants](profile.md) after route selection. It does not authorize a transaction.
 
+Build the [Go command](go.md#commands) once and set `RATTLE_ROOT` as described in the [verification guide](verification.md#verify-locally).
+
 ```sh
 for path in primary backup fallback; do
-    python3 -BEs scripts/routing.py examples/current.json examples/route-candidate.json \
-        --operator examples/route-operator.json --routes "examples/route-$path.json" \
-        --query "examples/query-$path.json" || test "$?" = 1
+    .work/acl routing examples/current.json examples/route-candidate.json \
+        examples/route-operator.json "examples/route-$path.json" \
+        "examples/query-$path.json" || test "$?" = 1
 done
 ```
 
@@ -20,6 +22,6 @@ The primary and backup paths pass. Losing both tunnels selects the default WAN r
 
 Use a canonical destination CIDR and unsigned 32-bit metric. A local route has a host prefix, zero metric and `via` set to `local`. It selects the input path with no egress. Other routes list one or more distinct named outputs. The longest available matching prefix wins, then the lowest metric. Separate equal-rank routes are ambiguous and rejected. A single explicit multipath list requires every available output to satisfy the policy.
 
-[Routing.antt](../checks/proofs/Routing.antt) checks the selected route against all eligible alternatives and requires a preservation proof per active output. The second module binds the normalized forwarding table, packet, inventory, policies and input hashes. Parsing, projection of link availability and route collection remain trusted. The [tests](../scripts/test_routing.py) cover local delivery, IPv6, stale generations, missing paths, ties and a forbidden multipath alternative. The [isolated router fixture](../scripts/routing_netns.py) compares kernel forwarding lookups as two IPIP links are withdrawn.
+[Routing.antt](../checks/proofs/Routing.antt) checks the selected route against all eligible alternatives and requires a preservation proof per active output. The second module binds the normalized forwarding table, packet, inventory, policies and input hashes. Parsing, projection of link availability and route collection remain trusted. The [tests](../control/paths_test.go) cover local delivery, IPv6, stale generations, missing paths, ties and a forbidden multipath alternative. The [isolated router fixture](../control/topology_test.go) compares kernel forwarding lookups as two IPIP links are withdrawn.
 
 Coverage is per submitted packet and pinned table. The profile excludes policy routing, marks, multiple tables, encapsulated traffic semantics, NAT and implicit route resolution. Tunnel link selection does not establish reachability at the remote endpoint. The limits are 12 interfaces, 256 total ACL rules, 1 MiB per input and a 90-second proof deadline.
