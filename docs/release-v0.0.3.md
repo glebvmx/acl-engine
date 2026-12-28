@@ -16,6 +16,8 @@ This source release introduces the engine as the main entry point for checking A
 
 Run `git checkout --detach v0.0.3` in a clean clone with the release tag, then follow the [build instructions](go.md#commands). Preserve the original source history for archive comparisons. For the full test suite, use Linux with disposable namespaces and run `scripts/verify.sh --netns` from the checkout root.
 
+Upgrade the CLI and the trusted proof checkout together. The live backend now includes `control/engine.go` in `components.model_sha256`. A checkout missing this file yields UNKNOWN. Update report readers that enumerate model files and obtain fresh approvals after upgrading.
+
 The Rattle module and public Bazel target retain the name `rattle_net_acl`. The [eight-file core archive](../dist/rattle_net_acl-0.0.2.tar.gz) is still **0.0.2**, with SHA-256 `8738a584b22b9077d59ccbe0b8c04f67481fe67a147facd7d8fc88274c47f805`. Existing core installations need no changes. The GitHub source download includes the entire repository and has a different digest.
 
 The [earlier review](review-v0.0.3.md) and [follow-up review](review-v0.0.4.md) document repository checklists on prior commits. Their numbers identify review cycles. The [engine tests](../control/engine_test.go) cover snapshot isolation, checked counterexamples, stale input rejection and cancellation.

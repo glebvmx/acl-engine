@@ -65,7 +65,7 @@ The last command intentionally returns UNKNOWN. Place flags before the input pat
 | `equivalent` | EQUIVALENT | DIFFERENT with a checked witness | UNKNOWN |
 | `remove` | EQUIVALENT with survivor map | DIFFERENT with a checked witness | UNKNOWN |
 
-Only a successful call to `control.Verify` or `control.VerifyWithBudget` produces the Go approval type. Never authorize from a diagnostic exit code, a missing report or JSON supplied by an agent. The CLI writes JSON to stdout and has no apply operation. The [handoff contract](linux.md#go-control-plane) requires an external writer lock and reconciliation with the live configuration.
+A successful call to `Engine.Verify`, `control.Verify` or `control.VerifyWithBudget` produces a `control.Approval`. Never authorize from a diagnostic exit code, a missing report or JSON supplied by an agent. The checking commands and `version` write JSON to stdout. The `help` command prints plain text. No command applies a change. The [handoff contract](linux.md#go-control-plane) requires an external writer lock and reconciliation with the live configuration.
 
 ## IPv4 verification
 
