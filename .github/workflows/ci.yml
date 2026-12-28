@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  portable:
+    name: Go, CLI and core archives
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.24.4'
+          cache: false
+      - name: Check verification scripts and archive digests
+        run: |
+          for script in scripts/*.sh; do bash -n "$script"; done
+          cd dist
+          sha256sum --check rattle_net_acl-0.0.{1,2}.tar.gz.sha256
+      - name: Check Go and compare both archives with their source commits
+        working-directory: control
+        env:
+          ACL_REQUIRE_HISTORY: '1'
+          CGO_ENABLED: '0'
+          GOENV: 'off'
+          GOPROXY: 'off'
+          GOTOOLCHAIN: local
+          GOWORK: 'off'
+        run: |
+          gofmt -l . > "$RUNNER_TEMP/unformatted"
+          cat "$RUNNER_TEMP/unformatted"
+          test ! -s "$RUNNER_TEMP/unformatted"
+          go vet ./...
+          go test -short -count=1 -v ./...

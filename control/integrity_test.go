@@ -28,6 +28,9 @@ func (c *onFirstCheck) Err() error {
 }
 
 func TestRecommendationSnapshot(t *testing.T) {
+	if testing.Short() {
+		t.Skip("requires the local Rattle checker")
+	}
 	ctx := context.Background()
 	path := removalInput(t, httpsPermit, httpsPermit)
 	pos := []int{0}
@@ -53,6 +56,9 @@ func TestRecommendationSnapshot(t *testing.T) {
 }
 
 func TestExecutionReportOwnership(t *testing.T) {
+	if testing.Short() {
+		t.Skip("requires the local Rattle checker")
+	}
 	inspect := func() object {
 		t.Helper()
 		r, err := Inspect(context.Background(), "..", "execution", []string{"../examples/hooks.json", "../examples/hooks-query.json"}, DefaultBudget)
@@ -92,6 +98,9 @@ func requireUnknownLive(t *testing.T, live LiveFiles) {
 }
 
 func TestCompilerProvenance(t *testing.T) {
+	if testing.Short() {
+		t.Skip("requires the local Rattle checker")
+	}
 	ctx := context.Background()
 	live := LiveFiles{exampleFiles(t), "../examples/backend-running.json", 7}
 	base := os.Getenv("RATTLE_ROOT")

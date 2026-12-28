@@ -10,6 +10,9 @@ import (
 )
 
 func TestChainedReplay(t *testing.T) {
+	if testing.Short() {
+		t.Skip("requires the local Rattle checker")
+	}
 	ctx := context.Background()
 	paths := []string{"../examples/current.json", "../examples/profile-rejected.json", "../examples/profile-operator.json"}
 	original, err := Inspect(ctx, "..", "profile", paths, DefaultBudget)

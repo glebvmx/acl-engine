@@ -43,6 +43,9 @@ func encode(t *testing.T, v any) []byte {
 	return raw
 }
 func TestReplayCLI(t *testing.T) {
+	if testing.Short() {
+		t.Skip("requires the local Rattle checker")
+	}
 	base := "../../../examples/"
 	input := []string{base + "current.json", base + "profile-rejected.json", base + "profile-operator.json"}
 	first := command(t, 1, append([]string{"profile"}, input...)...)
@@ -135,6 +138,9 @@ func TestReplayCLI(t *testing.T) {
 	}
 }
 func TestRemovalCLI(t *testing.T) {
+	if testing.Short() {
+		t.Skip("requires the local Rattle checker")
+	}
 	permit, err := os.ReadFile("../../../examples/approved.json")
 	if err != nil {
 		t.Fatal(err)

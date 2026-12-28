@@ -12,6 +12,9 @@ import (
 )
 
 func TestEngineSnapshot(t *testing.T) {
+	if testing.Short() {
+		t.Skip("requires the local Rattle checker")
+	}
 	ctx := context.Background()
 	f := exampleFiles(t)
 	engine, err := NewEngine(ctx, f, DefaultBudget)

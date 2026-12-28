@@ -18,6 +18,10 @@ Build the [Go command](docs/go.md#commands) once. This negative control should e
 
 ## Check a change
 
+[GitHub Actions](.github/workflows/ci.yml) checks pushes and pull requests to `main`. With the complete Git history available, reproduce the Go checks from `control/` using `go vet ./...` and `ACL_REQUIRE_HISTORY=1 go test -short -count=1 ./...`. The short suite covers Go diagnostics, CLI behavior, models and both release archives. It skips checks that require Rattle, AnTT or isolated Linux networking. Only the full network suite produces a full verification receipt.
+
+Run the following checks from the repository root for changes to the proof or integration paths.
+
 1. Use the [pinned toolchain](docs/verification.md#verify-locally). Run `./scripts/verify.sh` from the repository root.
 2. For analyzer or Linux behavior, run `./scripts/verify.sh --netns` on a Linux test machine that supports unprivileged user and network namespaces. The network fixture belongs in a fresh namespace.
 3. Add a positive example and a negative control for changes in semantics. A malformed input or an exhausted budget must never produce a checked PASS.

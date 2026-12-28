@@ -14,6 +14,9 @@ import (
 
 // Synthetic input policies only. No platform state or writer is involved.
 func TestGatewayBoundary(t *testing.T) {
+	if testing.Short() {
+		t.Skip("requires the local Rattle checker")
+	}
 	ctx := context.Background()
 	put := func(s string) string {
 		t.Helper()
