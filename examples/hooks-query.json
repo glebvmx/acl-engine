@@ -1,0 +1,5 @@
+{
+  "iif": "name:lan0", "oif": "name:wan0",
+  "src": "192.0.2.2", "dst": "198.51.100.2", "protocol": "udp",
+  "sport": 43000, "dport": 42001, "expected": "accept"
+}

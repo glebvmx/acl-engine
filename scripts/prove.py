@@ -71,10 +71,13 @@ def check_term(term, link, *, shadow=False, profile=False):
             files[proofs / "Lib.antt"] += b"pub mod Shadow\n"
             files[proofs / "Shadow.antt"] = Path("checks/proofs/Shadow.antt").read_bytes()
         if profile:
-            for module in ("Network", "Interfaces", "Profile"):
+            modules = ["Network", "Interfaces", "Profile"]
+            if profile == "execution":
+                modules.append("Execution")
+            for module in modules:
                 files[proofs / f"{module}.antt"] = Path(f"checks/proofs/{module}.antt").read_bytes()
-            files[proofs / "Lib.antt"] = (b"pub mod Coverage\npub mod Network\npub mod Interfaces\n"
-                                          b"pub mod Profile\npub mod Certificate\npub mod Binding\n")
+            files[proofs / "Lib.antt"] = "".join(
+                f"pub mod {m}\n" for m in ("Coverage", *modules, "Certificate", "Binding")).encode()
             for module in ("Input", "PacketSets"):
                 del files[proofs / f"{module}.antt"]
         for path, data in files.items():
@@ -93,7 +96,7 @@ def check_term(term, link, *, shadow=False, profile=False):
             raise ValueError("missing theorem or typing evidence")
         hashes = {"coverage_sha256": digest(files[proofs / "Coverage.antt"])}
         if profile:
-            for module in ("Network", "Interfaces", "Profile"):
+            for module in modules:
                 hashes[module.lower() + "_sha256"] = digest(files[proofs / f"{module}.antt"])
         else:
             hashes.update(packet_sets_sha256=digest(files[proofs / "PacketSets.antt"]),

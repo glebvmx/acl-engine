@@ -1,0 +1,22 @@
+{
+  "interfaces": {"lan0": "LAN", "wan0": "WAN"},
+  "chains": [
+    {"name": "late", "family": "ip", "hook": "forward", "priority": 10, "policy": "accept", "rules": [
+      {"op": "jump", "target": "inspect"},
+      {"op": "drop", "match": {"src": "192.0.2.0/24", "dst": "198.51.100.0/24", "protocol": "udp", "sport": [0,65535], "dport": [42001,42001], "iif":"zone:LAN", "oif":"zone:WAN"}}
+    ]},
+    {"name": "inspect", "family": "ip", "rules": [
+      {"op": "goto", "target": "finish"},
+      {"op": "accept"}
+    ]},
+    {"name": "finish", "family": "ip", "rules": [{"op":"return"}]},
+    {"name": "early", "family": "inet", "hook": "forward", "priority": -10, "policy": "drop", "rules": [{"op":"accept"}]},
+    {"name": "before", "family": "inet", "hook": "prerouting", "priority": 0, "policy": "accept", "rules": []},
+    {"name": "after", "family": "inet", "hook": "postrouting", "priority": 0, "policy": "accept", "rules": []},
+    {"name": "local", "family": "inet", "hook": "input", "priority": 0, "policy": "drop", "rules": [
+      {"op": "accept", "match": {"src": "192.0.2.0/24", "dst": "192.0.2.1/32", "protocol": "udp", "sport": [0,65535], "dport": [42000,42000], "iif":"name:lan0"}}
+    ]},
+    {"name": "send", "family": "inet", "hook": "output", "priority": 0, "policy": "accept", "rules": [{"op":"return"}]},
+    {"name": "only6", "family": "ip6", "hook": "forward", "priority": 10, "policy": "drop", "rules": []}
+  ]
+}

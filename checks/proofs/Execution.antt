@@ -1,0 +1,139 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Acyclic call targets are expanded in the input. The reference interpreter
+-- and compilation to a decision tree are both structurally recursive.
+from Prim.Native.Nat use ℕ
+from native.Bool use eqb, ltb
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Path use refl, ap, ◌≡◌, ◌∙◌
+from Rattle.check_acl.crate.proofs.Profile use Entry
+from Rattle.check_acl.crate.proofs.Network use Header, hit
+from Rattle.check_acl.crate.proofs.Interfaces use Context, matches_guard, direction, pair
+
+pub record Frame : Type 0 where
+  pub zones : List ℕ
+  pub path : Context
+  pub header : Header
+
+pub data Guard : Type 0 where
+  unconditional : Guard
+  guarded : Entry → Guard
+
+abbrev matches : Frame → Guard → Bool
+matches f unconditional = true
+matches f (guarded e) = matches_guard f.zones e.guard f.path && hit f.header e.predicate
+
+pub record Result : Type 0 where
+  pub accept : Bool
+  pub trace : List ℕ
+
+abbrev pub finish : Bool → Result
+finish b = record { accept = b; trace = [] }
+
+abbrev mark : ℕ → Result → Result
+mark i r = record { accept = r.accept; trace = i ∷ r.trace }
+
+pub data Code : Type 0 where
+  leave : Code
+  verdict : Bool → Code
+  branch : ℕ → Guard → Code → Code → Code
+  jump : Code → Code → Code
+
+-- Return goes to the end of the current chain. A jump installs a new
+-- return address. A goto is the target in the matching arm with no jump.
+abbrev pub interpret : Frame → Code → Result → Result → Result
+interpret f leave back next = back
+interpret f (verdict v) back next = cond v next (finish false)
+interpret f (branch i g hit_case miss_case) back next =
+  cond (matches f g) (mark i (interpret f hit_case back next)) (interpret f miss_case back next)
+interpret f (jump body rest) back next =
+  interpret f body (interpret f rest back next) next
+
+pub data Tree : Type 0 where
+  result : Result → Tree
+  test : ℕ → Guard → Tree → Tree → Tree
+
+abbrev pub compile : Code → Tree → Tree → Tree
+compile leave back next = back
+compile (verdict v) back next = cond v next (result (finish false))
+compile (branch i g hit_case miss_case) back next =
+  test i g (compile hit_case back next) (compile miss_case back next)
+compile (jump body rest) back next =
+  compile body (compile rest back next) next
+
+abbrev pub walk : Frame → Tree → Result
+walk f (result r) = r
+walk f (test i g hit_case miss_case) = cond (matches f g) (mark i (walk f hit_case)) (walk f miss_case)
+
+pub preserves : (f : Frame) (p : Code) (back next : Tree) →
+    walk f (compile p back next) ≡ interpret f p (walk f back) (walk f next)
+preserves f leave back next = refl
+preserves f (verdict true) back next = refl
+preserves f (verdict false) back next = refl
+preserves f (branch i g hit_case miss_case) back next = λ t.
+  cond (matches f g) (mark i (preserves f hit_case back next t)) (preserves f miss_case back next t)
+preserves f (jump body rest) back next =
+  preserves f body (compile rest back next) next ∙
+  ap (λ r. interpret f body r (walk f next)) (preserves f rest back next)
+
+pub record Base : Type 0 where
+  pub family : ℕ
+  pub hook : ℕ
+  pub priority : ℕ
+  pub policy : Bool
+  pub event : ℕ
+  pub body : Code
+
+-- Family zero denotes inet. Priorities are shifted by 2^31. Selected hooks
+-- use ranks 1 through 5, with one of input, forward and output per path.
+abbrev pub selected : Frame → Base → Bool
+selected f b =
+  let d = direction f.path in
+  (eqb b.family 0 || eqb b.family f.header.family) &&
+  ((eqb b.hook 1 && (eqb d 1 || eqb d 2)) ||
+   (eqb b.hook 2 && eqb d 1) || (eqb b.hook 3 && eqb d 2) ||
+   (eqb b.hook 4 && eqb d 3) || (eqb b.hook 5 && (eqb d 2 || eqb d 3)))
+
+abbrev at_hook : Frame → ℕ → Frame
+at_hook f h =
+  let c = f.path in
+  let p = cond (eqb h 1) (pair c.incoming 0) (cond (eqb h 5) (pair 0 c.outgoing) c) in
+  record { zones = f.zones; header = f.header; path = p }
+
+abbrev pub ordered : Frame → ℕ → ℕ → List Base → Bool
+ordered f h q [] = true
+ordered f h q (b ∷ bs) = cond (selected f b)
+  ((ltb h b.hook || (eqb h b.hook && ltb q b.priority)) && ordered f b.hook b.priority bs)
+  (ordered f h q bs)
+
+abbrev fallback : Base → Result → Result
+fallback b next = mark b.event (cond b.policy next (finish false))
+
+abbrev pub run : Frame → List Base → Result
+run f [] = finish true
+run f (b ∷ bs) = let next = run f bs in
+  cond (selected f b) (interpret (at_hook f b.hook) b.body (fallback b next) next) next
+
+abbrev pub execute : Frame → List Base → Result
+execute f [] = finish true
+execute f (b ∷ bs) = let next = execute f bs in
+  cond (selected f b)
+    (walk (at_hook f b.hook) (compile b.body (result (fallback b next)) (result next))) next
+
+pub same_trace : (f : Frame) (bs : List Base) → execute f bs ≡ run f bs
+same_trace f [] = refl
+same_trace f (b ∷ bs) =
+  let next = execute f bs in
+  let u = at_hook f b.hook in
+  ap (λ r. cond (selected f b) r next)
+    (preserves u b.body (result (fallback b next)) (result next)) ∙
+  ap (λ r. cond (selected f b) (interpret u b.body (fallback b r) r) r) (same_trace f bs)
+
+-- Once a later base blocks the packet, an earlier accept by itself
+-- cannot make the combined path accept it.
+pub later_drop : (f : Frame) (back later : Result) → later.accept ≡ false →
+    (interpret f (verdict true) back later).accept ≡ false
+later_drop f back later denied = denied
+
+abbrev pub agrees : Bool → Result → Bool
+agrees expected r = cond expected r.accept (cond r.accept false true)
