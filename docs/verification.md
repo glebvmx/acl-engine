@@ -188,6 +188,23 @@ This example intentionally exits 1. It finds 4,294,967,296 newly permitted norma
 
 The Python traversal, volume counts, equivalence and shadowing reports have no machine-checked proof. Its standalone PASS is diagnostic only. Use `scripts/prove.py` to check the invariant claim with AnTT.
 
+## Dual-stack reference domain
+
+[Network.antt](../checks/proofs/Network.antt) defines the first part of v0.8.0. It is a specification for future verification. The current JSON policy, Rattle classifier, Go adapter and generated Linux table remain IPv4-only. They cannot authorize IPv6 changes.
+
+Headers and rule predicates carry the IP version explicitly. The domain uses mathematical naturals in network byte order. IPv4 addresses must fit 32 bits and IPv6 addresses must fit 128 bits. A prefix of length `k` selects equal integer block numbers after division by `2^(width-k)`. The prefix length must be in the inclusive interval from zero to the address width. Matching assumes valid headers and a fully validated rule list.
+
+| Field | Valid values |
+| --- | --- |
+| IP version | 4 or 6. The packet and rule must have the same version. |
+| TCP and UDP | Protocol 6 or 17. Source and destination ports range from 0 through 65535. Rule endpoints are inclusive and ordered. |
+| ICMP | Protocol 1 for IPv4 or 58 for IPv6. Normalize both packet ports to zero and both rule intervals to the full range. Type and code are outside this profile. |
+| Fragments | Reject any visible IPv4 fragment or IPv6 fragment header, including an atomic fragment. Require a complete transport header. |
+
+An input adapter must establish the family, fragment flag and complete-header assumption before evaluating the predicate. Incomplete or unsupported inputs must give UNKNOWN. The model cannot infer fragmentation that is no longer observable after reassembly.
+
+The theorem `ipv4_match` establishes equality with the existing IPv4 matching predicate. `family_separation` and `fragment_excluded` cover cross-family matches and the invalidity of fragmented packets. The [boundary generator](../scripts/network_fixture.py) adds 512 closed checks at every IPv6 prefix length using Python's `ipaddress` as an independent reference. A deliberately false /65 claim must fail in the temporary consumer. These checks do not yet establish ordered dual-stack policy equivalence or kernel behavior.
+
 ## Verify locally
 
 Use Linux x86-64, Python 3.10 or newer, Bazel 9.3.1, a populated Bazel dependency cache and [the pinned Rattle revision](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56) at `3237c1496bb7566637d2bacf51c67d8c984d4e56`. Point `RATTLE_ROOT` at the directory with Rattle's `MODULE.bazel` and prebuilt `build/rattle`. The verification script checks the source revision and compiler digest. It disables repository downloads and takes an exclusive lock for this workspace.

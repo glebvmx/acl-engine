@@ -71,6 +71,9 @@ echo "Mutation of a borrowed ACL rejected"
 # Use the same temporary package for a positive, executable scale check.
 sed 's/check_acl/index_check/g' checks/BUILD.bazel > "$fixture/BUILD.bazel"
 python3 -BEs scripts/index_fixture.py > "$fixture/src/main.rt"
+echo 'pub mod Network' >> "$fixture/proofs/Lib.antt"
+cp checks/proofs/Network.antt "$fixture/proofs/Network.antt"
+python3 -BEs scripts/network_fixture.py >> "$fixture/proofs/Network.antt"
 build "//$fixture:index_check"
 probe="bazel-bin/$fixture/index_check"
 test -s "$probe.theorem"
@@ -78,6 +81,18 @@ cmp "$probe" "$probe.verdict"
 test ! -s "$probe.verdict.axioms"
 "$probe"
 echo "Indexed EDGE-IN lookups passed"
+echo "IPv6 prefix boundary goals passed"
+echo 'pub false_boundary : prefix 6 0 (2 ^ 63) 65 ≡ true' >> "$fixture/proofs/Network.antt"
+echo 'false_boundary = refl' >> "$fixture/proofs/Network.antt"
+if build "//$fixture:index_check" > .work/negative_network.log 2>&1; then
+    echo "False IPv6 boundary accepted" >&2
+    exit 1
+fi
+grep -Fq 'Network.antt:' .work/negative_network.log
+grep -Fq 'false_boundary' .work/negative_network.log
+grep -Fq 'Path Bool false true' .work/negative_network.log
+grep -Fq 'found 1 error' .work/negative_network.log
+echo "False IPv6 boundary rejected"
 rm -r -- "$fixture"
 trap - EXIT
 

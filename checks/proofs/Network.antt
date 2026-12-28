@@ -1,0 +1,148 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Dual-stack reference domain. Family numbers are IP versions. The port
+-- and address fields of the existing specification are mathematical naturals.
+from Prim.Native.Nat use ℕ, ◌/◌, ◌^◌, ◌-◌
+from native.Bool use eqb, leb, ltb
+from std.Bool use Bool, cond, false, true, not, ◌&&◌, ◌||◌
+from std.Path use refl, ◌≡◌
+from Rattle.rattle_net_acl.specs use Packet, Rule, transport, in_interval, matches
+
+pub record Header : Type 0 where
+  pub family : ℕ
+  pub fragment : Bool
+  pub packet : Packet
+
+pub record Predicate : Type 0 where
+  pub family : ℕ
+  pub rule : Rule
+
+abbrev supported : ℕ → Bool
+supported f = eqb f 4 || eqb f 6
+
+abbrev width : ℕ → ℕ
+width f = cond (eqb f 4) 32 128
+
+abbrev control : ℕ → ℕ → Bool
+control f proto = eqb proto (cond (eqb f 4) 1 58)
+
+abbrev addresses : ℕ → ℕ → ℕ → Bool
+addresses f s d =
+  supported f && ltb s (2 ^ width f) && ltb d (2 ^ width f)
+
+-- A fragment flag includes any IPv6 fragment header, including atomic
+-- fragments. An incomplete header must never enter the classifier.
+abbrev pub header_ok : Header → Bool
+header_ok h =
+  let p = h.packet in
+  not h.fragment && addresses h.family p.src p.dst &&
+  ((transport p.protocol && leb p.sport 65535 && leb p.dport 65535) ||
+   (control h.family p.protocol && eqb p.sport 0 && eqb p.dport 0))
+
+abbrev pub predicate_ok : Predicate → Bool
+predicate_ok q =
+  let r = q.rule in
+  addresses q.family r.src r.dst &&
+  leb r.src_prefix (width q.family) && leb r.dst_prefix (width q.family) &&
+  cond (control q.family r.protocol)
+    (eqb r.sport_lo 0 && eqb r.sport_hi 65535 && eqb r.dport_lo 0 && eqb r.dport_hi 65535)
+    (transport r.protocol && leb r.sport_lo r.sport_hi && leb r.sport_hi 65535 &&
+     leb r.dport_lo r.dport_hi && leb r.dport_hi 65535)
+
+abbrev pub prefix : ℕ → ℕ → ℕ → ℕ → Bool
+prefix f a b k = cond (leb k (width f))
+  (eqb (a / 2 ^ (width f - k)) (b / 2 ^ (width f - k))) false
+
+-- As with the IPv4 reference, validate the whole policy before matching.
+abbrev pub hit : Header → Predicate → Bool
+hit h q =
+  let p = h.packet in
+  let r = q.rule in
+  eqb h.family q.family &&
+  (eqb p.protocol r.protocol &&
+   prefix h.family p.src r.src r.src_prefix &&
+   prefix h.family p.dst r.dst r.dst_prefix &&
+   (control h.family p.protocol || (in_interval p.sport r.sport_lo r.sport_hi &&
+      in_interval p.dport r.dport_lo r.dport_hi)))
+
+abbrev pub v4 : Packet → Header
+v4 p = record { family = 4; fragment = false; packet = p }
+
+abbrev pub v4_rule : Rule → Predicate
+v4_rule r = record { family = 4; rule = r }
+
+pub ipv4_match : (p : Packet) (r : Rule) → hit (v4 p) (v4_rule r) ≡ matches p r
+ipv4_match p r = refl
+
+pub fragment_excluded : (f : ℕ) (p : Packet) →
+    header_ok (record { family = f; fragment = true; packet = p }) ≡ false
+fragment_excluded f p = refl
+
+pub family_separation : (h : Header) (q : Predicate) →
+    eqb h.family q.family ≡ false → hit h q ≡ false
+family_separation h q different = grind_qf
+
+-- Closed goals exercise both ends of the 128-bit domain and a prefix
+-- crossing the 64-bit boundary.
+pub all_v6 : prefix 6 0 (2 ^ 128 - 1) 0 ≡ true
+all_v6 = refl
+
+pub last_v6 : prefix 6 (2 ^ 128 - 1) (2 ^ 128 - 2) 128 ≡ false
+last_v6 = refl
+
+pub half_v6 : prefix 6 0 (2 ^ 63) 65 ≡ false
+half_v6 = refl
+
+pub invalid_v6_prefix : prefix 6 0 0 129 ≡ false
+invalid_v6_prefix = refl
+
+abbrev sample : ℕ → ℕ → ℕ → ℕ → Header
+sample f s t k = record { family = f; fragment = false;
+  packet = record { src = s; dst = 0; protocol = t; sport = k; dport = 0 } }
+
+pub icmp6 : header_ok (sample 6 (2 ^ 128 - 1) 58 0) ≡ true
+icmp6 = refl
+
+pub wrong_icmp4 : header_ok (sample 4 0 58 0) ≡ false
+wrong_icmp4 = refl
+
+pub wrong_icmp6 : header_ok (sample 6 0 1 0) ≡ false
+wrong_icmp6 = refl
+
+pub icmp_ports : header_ok (sample 6 0 58 1) ≡ false
+icmp_ports = refl
+
+pub last_port : header_ok (sample 6 0 6 65535) ≡ true
+last_port = refl
+
+pub bad_port : header_ok (sample 6 0 17 65536) ≡ false
+bad_port = refl
+
+pub overflow_v6 : header_ok (sample 6 (2 ^ 128) 17 0) ≡ false
+overflow_v6 = refl
+
+pub overflow_v4 : header_ok (sample 4 (2 ^ 32) 6 0) ≡ false
+overflow_v4 = refl
+
+pub unsupported : header_ok (sample 5 0 6 0) ≡ false
+unsupported = refl
+
+abbrev service : ℕ → ℕ → ℕ → ℕ → ℕ → Predicate
+service f k t lo hi = record { family = f;
+  rule = record { src = 0; src_prefix = k; dst = 0; dst_prefix = 0;
+    protocol = t; sport_lo = lo; sport_hi = hi; dport_lo = 0;
+    dport_hi = 65535; permit = true } }
+
+pub host6 : predicate_ok (service 6 128 6 65535 65535) ≡ true
+host6 = refl
+
+pub oversized_prefix : predicate_ok (service 6 129 17 0 65535) ≡ false
+oversized_prefix = refl
+
+pub reversed_range : predicate_ok (service 6 64 6 5 4) ≡ false
+reversed_range = refl
+
+pub control_range : predicate_ok (service 6 64 58 1 65535) ≡ false
+control_range = refl
+
+pub udp_overflow : predicate_ok (service 6 64 17 0 65536) ≡ false
+udp_overflow = refl
