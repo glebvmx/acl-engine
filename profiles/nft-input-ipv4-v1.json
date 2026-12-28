@@ -1,0 +1,13 @@
+{
+  "id": "nft-input-ipv4/v1",
+  "scope": "exclusive-ruleset",
+  "table": "ip rattle_acl",
+  "chain": "incoming",
+  "hook": "input",
+  "priority": 0,
+  "policy": "drop",
+  "protocols": ["tcp", "udp", "icmp"],
+  "fragment_mask": 16383,
+  "visible_fragments": "drop",
+  "excluded": ["ip6", "forward", "output", "conntrack", "NAT", "routing", "marks", "sets", "extra-chains", "other-tables"]
+}

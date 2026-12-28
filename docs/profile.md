@@ -8,7 +8,9 @@ Run from the repository root with the [pinned toolchain](verification.md#verify-
 
 ```sh
 check_profile() {
-    python3 -BEs scripts/profile.py examples/current.json "$1" --operator examples/profile-operator.json "${@:2}"
+    candidate=$1
+    shift
+    python3 -BEs scripts/profile.py examples/current.json "$candidate" --operator examples/profile-operator.json "$@"
 }
 check_profile examples/profile-approved.json
 check_profile examples/profile-rejected.json > .work/wan.json || test "$?" = 1

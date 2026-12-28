@@ -1,10 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 import json
 from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import patch
 
+from proof_case import ProofCase
 import prove
 import routing
 
@@ -22,10 +21,7 @@ def pin(raw, doc):
     raw["query"] = json.dumps(q).encode()
 
 
-class Routing(unittest.TestCase):
-    def setUp(self):
-        tmp = self.enterContext(TemporaryDirectory(dir=".work"))
-        self.enterContext(patch.object(prove, "WORK", Path(tmp)))
+class Routing(ProofCase):
 
     def test_fallback(self):
         for case, name, count in (("primary", "tun0", 0), ("backup", "tun1", 1), ("fallback", "wan0", 2)):

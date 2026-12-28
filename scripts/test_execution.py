@@ -1,12 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
 import json
 from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import patch
 
 import execution
 from execution import Program, packet
+from proof_case import ProofCase
 import prove
 
 
@@ -18,10 +17,7 @@ def raw(snapshot, query):
     return {"snapshot": json.dumps(snapshot).encode(), "query": json.dumps(query).encode()}
 
 
-class Execution(unittest.TestCase):
-    def setUp(self):
-        tmp = self.enterContext(TemporaryDirectory(dir=".work"))
-        self.enterContext(patch.object(prove, "WORK", Path(tmp)))
+class Execution(ProofCase):
 
     def test_checked_late_drop_and_trace_integrity(self):
         data, q = example()

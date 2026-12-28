@@ -1,12 +1,22 @@
 # Rattle ACL Engine
 
-**Check an IPv4 firewall change before applying it.** The `rattle_net_acl` library uses [Rattle](https://github.com/anthropics/rattle) to classify packets and AnTT to check proofs about entire access control lists. It runs offline and never changes your firewall.
+**`rattle_net_acl` is a standalone Rattle library for IPv4 packet classification and ACL verification.** It exports a public Bazel target, carries its AnTT specifications and proofs, and depends only on [Rattle](https://github.com/anthropics/rattle). Packet lookup uses caller-owned data and performs no allocations or system calls.
 
 [Try the example](#try-the-example) · [Verification guide](docs/verification.md) · [Linux checks](docs/linux.md) · [Go adapter](docs/linux.md#go-control-plane) · [Roadmap](ROADMAP.md) · [Contributing](CONTRIBUTING.md) · [Apache 2.0](LICENSE)
 
 ![HTTPS policy change with 256 proposed destinations. Only 192.0.2.10 is authorized. The other 255 addresses violate the policy.](docs/https.svg)
 
 An operator authorizes HTTPS from `198.51.100.0/24` to **one server**. A proposed rule opens the entire destination subnet. A test against the intended server succeeds for both configurations. A counterexample exposes the difference.
+
+## Use the library
+
+Add the [Bazel dependency](docs/library.md) and import the API from Rattle.
+
+```rust
+use rattle_net_acl::{classify, prepare, Decision, Packet, Rule, UDP};
+```
+
+The [consumer example](wire/src/main.rt) runs without an operating system adapter, network service, Go, Python or nftables. The rest of this guide covers the optional verification tools.
 
 ## Try the example
 
@@ -69,6 +79,8 @@ For each ACL, its allowed set consists of the packets that its first matching ru
 The [classifier](src/lib.rt) validates the full rule list and returns the decision and winning index without allocating memory. For repeated lookups, [prepare the rules once](docs/verification.md#api) and reuse the immutable view. An optional [protocol and destination index](docs/verification.md#indexed-lookups) skips rules while preserving original rule numbers. The [coverage proof](checks/proofs/Coverage.antt) checks that a proposed partition covers all normalized packets and that one representative is sufficient in each leaf. The [input proof](checks/proofs/Input.antt) checks the decoded fields and rule order against the numeric ACLs.
 
 ## Control-plane integration
+
+The [versioned nftables backend](docs/backend.md) verifies an entire running snapshot and issues a single-use local approval for the supported IPv4 input profile. The backend, Linux fixtures and Go adapter are separate from the library target.
 
 Add `--nft` to an operator verification to produce a checked transaction on PASS. The [Go adapter](control/verify.go) binds it to the current ACL, candidate, operator constraints and proof files. Read the [Linux and rollback guide](docs/linux.md) before running the isolated tests.
 

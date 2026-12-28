@@ -72,8 +72,10 @@ def check_term(term, link, *, shadow=False, profile=False):
             files[proofs / "Shadow.antt"] = Path("checks/proofs/Shadow.antt").read_bytes()
         if profile:
             modules = ["Network", "Interfaces", "Profile"]
-            if profile == "execution":
+            if profile in ("execution", "backend"):
                 modules.append("Execution")
+            if profile == "backend":
+                modules.extend(("Backend", "PacketSets", "Input"))
             if profile == "tracking":
                 modules.append("Tracking")
             if profile == "translation":
@@ -84,8 +86,9 @@ def check_term(term, link, *, shadow=False, profile=False):
                 files[proofs / f"{module}.antt"] = Path(f"checks/proofs/{module}.antt").read_bytes()
             files[proofs / "Lib.antt"] = "".join(
                 f"pub mod {m}\n" for m in ("Coverage", *modules, "Certificate", "Binding")).encode()
-            for module in ("Input", "PacketSets"):
-                del files[proofs / f"{module}.antt"]
+            if profile != "backend":
+                for module in ("Input", "PacketSets"):
+                    del files[proofs / f"{module}.antt"]
         for path, data in files.items():
             path.write_bytes(data)
         # No paths or values from JSON are passed as commands, names or options.

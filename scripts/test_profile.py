@@ -6,11 +6,11 @@ import json
 from pathlib import Path
 import re
 import sys
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 import profile as model
+from proof_case import ProofCase
 import prove
 
 
@@ -29,10 +29,7 @@ V6 = dict(action="permit", protocol="tcp", src="::/0", dst="ffff:ffff:ffff:ffff:
           sport=[0, 0], dport=[65535, 65535])
 
 
-class Verification(unittest.TestCase):
-    def setUp(self):
-        directory = self.enterContext(TemporaryDirectory(dir=".work"))
-        self.enterContext(patch.object(prove, "WORK", Path(directory)))
+class Verification(ProofCase):
 
     def test_certified_positive_and_mutations(self):
         raw = snapshots("approved")

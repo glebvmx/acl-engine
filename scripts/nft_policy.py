@@ -129,7 +129,8 @@ def check(rows, data, *, listing=False):
         if index == -1:
             require(expr == [{"match": {"op": "!=", "left": {"&": [
                 {"payload": {"protocol": "ip", "field": "frag-off"}}, 0x3fff]}, "right": 0}}])
-            require(type(expr[0]["match"]["right"]) is int)
+            require(type(expr[0]["match"]["right"]) is int
+                    and type(expr[0]["match"]["left"]["&"][1]) is int)
         elif index == len(rows):
             require(not expr)
         else:

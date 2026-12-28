@@ -1,0 +1,60 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Supported input filter. Each normalized nft comparison block has exactly
+-- the two address predicates, protocol, transport intervals and one verdict.
+from Prim.Native.Nat use ℕ, ◌+◌
+from std.Bool use true, false
+from std.List use List, [], ◌∷◌
+from std.Path use refl, sym, ap, ◌∙◌, ◌≡◌
+from std.Option use none
+from Rattle.rattle_net_acl.specs use Packet, Rule, Decision, first, evidence, classify, policy_ok
+from Rattle.check_acl.crate.proofs.Coverage use Policies, Preserved, IPv4, clean
+from Rattle.check_acl.crate.proofs.Interfaces use pair, any_side
+from Rattle.check_acl.crate.proofs.Network use v4_rule
+from Rattle.check_acl.crate.proofs.Execution use
+  Frame, Base, Code, Result, branch, verdict, guarded, leave, interpret,
+  finish, execute, run, same_trace
+
+abbrev frame : Packet → Frame
+frame p = record { zones = []; path = pair 1 0;
+    header = record { family = 4; fragment = false; packet = p } }
+
+abbrev pub lower : ℕ → List Rule → Code
+lower i [] = leave
+lower i (r ∷ rs) = branch i (guarded (record {
+  guard = record { path = 0; ingress = any_side; egress = any_side };
+  predicate = v4_rule r })) (verdict r.permit) (lower (i + 1) rs)
+
+abbrev pub transaction : List Rule → List Base
+transaction rs = record { family = 4; hook = 2; priority = 2147483648;
+  policy = false; event = 0; body = lower 1 rs } ∷ []
+
+-- Event zero identifies the fallthrough counter. Other event numbers
+-- identify the first matching ACL rule, starting at one.
+abbrev denied : Result
+denied = record { accept = false; trace = 0 ∷ [] }
+
+pub first_verdict : (p : Packet) (i : ℕ) (rs : List Rule) →
+    (interpret (frame p) (lower (i + 1) rs) denied (finish true)).accept ≡ (first p i rs).permit
+first_verdict p i [] = refl
+first_verdict p i (r ∷ rs) = grind_qf (first_verdict p (i + 1) rs)
+
+abbrev pub Corresponds : List Rule → List Base → Type 0
+Corresponds rs table = (p : Packet) → (execute (frame p) table).accept ≡ (first p 0 rs).permit
+
+pub correct : (rs : List Rule) → Corresponds rs (transaction rs)
+correct rs p = ap (λ v. v.accept) (same_trace (frame p) (transaction rs)) ∙ first_verdict p 0 rs
+
+abbrev decision : Packet → List Base → Decision
+decision p table = record { valid = true; permit = (execute (frame p) table).accept; index = none }
+
+-- Re-evaluate the invariants using the running and candidate chain results.
+abbrev pub SafeChange : Policies → List Base → List Base → Type 0
+SafeChange s a b = (p : Packet) → IPv4 p →
+    clean (evidence (decision p a) (decision p b)
+      (classify p s.exceptions) (classify p s.management) (classify p s.forbidden)) ≡ true
+
+pub compose : (s : Policies) (a b : List Base) → Preserved s →
+    policy_ok s.current ≡ true → policy_ok s.candidate ≡ true →
+    Corresponds s.current a → Corresponds s.candidate b → SafeChange s a b
+compose s a b preserved old_ok new_ok before after p h =
+  grind_qf (h.4, old_ok, new_ok, preserved p h, before p, after p)

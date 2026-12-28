@@ -221,7 +221,9 @@ The proof suite exercises all three protocols, all 33 IPv4 prefix lengths and al
 
 The optional network check also needs Go 1.22 or newer, util-linux, iproute2, ping, nftables with JSON batch support and unprivileged user and network namespaces. It runs the offline analysis tests, including exhaustive comparisons on small domains, then runs the [wire probe](../wire/src/main.rt) and compares its indexed classifier decisions with actual UDP delivery and rule counters in a fresh loopback-only namespace. No host firewall changes or administrator access are required.
 
-The same `./scripts/verify.sh --netns` command runs [Go vet, live verification and both rollback tests](linux.md#reproduce-the-go-and-rollback-tests). A skipped integration test prevents publication of the completion marker.
+Both modes build an [external Rattle consumer](library.md) against the standalone source set and run the offline proof tests. The same `./scripts/verify.sh --netns` command runs [Go vet, live verification and both rollback tests](linux.md#reproduce-the-go-and-rollback-tests). A skipped integration test prevents publication of the completion marker.
+
+The extended kernel fixtures need veth, IPIP, IPv6, conntrack and NAT support in disposable namespaces. They include a router and two endpoints, route withdrawals and the [single-use backend matrix](backend.md). These requirements apply to the test environment only.
 
 ## Assurance boundary
 

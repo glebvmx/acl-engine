@@ -1,10 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 import json
 from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import patch
 
+from proof_case import ProofCase
 import prove
 from netns import check_links
 import translation as nat
@@ -16,10 +15,7 @@ def snapshot(case="approved"):
              ("operator", "nat-operator"), ("bindings", "nat-bindings"))}
 
 
-class Translation(unittest.TestCase):
-    def setUp(self):
-        tmp = self.enterContext(TemporaryDirectory(dir=".work"))
-        self.enterContext(patch.object(prove, "WORK", Path(tmp)))
+class Translation(ProofCase):
 
     def test_all_choices_and_reverse_proof(self):
         raw = snapshot()

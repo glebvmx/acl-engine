@@ -1,10 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 import json
 from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import patch
 
+from proof_case import ProofCase
 import prove
 import tracking
 
@@ -14,10 +13,7 @@ def snapshot(case):
             for k, v in (("current", "current"), ("candidate", case), ("operator", "operator"))}
 
 
-class Tracking(unittest.TestCase):
-    def setUp(self):
-        tmp = self.enterContext(TemporaryDirectory(dir=".work"))
-        self.enterContext(patch.object(prove, "WORK", Path(tmp)))
+class Tracking(ProofCase):
 
     def test_cover_every_observation(self):
         report = tracking.verify(snapshot("approved"))

@@ -21,7 +21,7 @@ Versions are development targets. The first 16 checks cover the [stateless IPv4 
 | v0.10.0 | Stateful verification | Checked within limits | [Observation coverage and session continuity](docs/tracking.md) include changes with live UDP entries in isolation. |
 | v0.11.0 | NAT verification | Checked within limits | [Fixed IPv4 bindings, reverse proofs and namespace tests](docs/translation.md) cover explicit allocation sets. |
 | v0.12.0 | Routing-aware verification | Checked within limits | [Route coverage, IPIP withdrawal and fallback](docs/routing.md) use independently pinned route generations. |
-| v1.0.0 | Verified nftables backend | Planned | Certified lowering and independent readback for a declared profile. |
+| v1.0.0 | Verified nftables backend | Checked within limits | [Standalone library](docs/library.md) and [versioned IPv4 input backend](docs/backend.md) with composed proofs, snapshot binding, single-use approvals and readback. |
 
 ## Checked milestone · 128 current rules, 131 proposed rules
 
@@ -103,9 +103,9 @@ For each extension, publish the model, AnTT claims and limits, a working verifie
 
 ### v1.0.0 · Verified nftables backend
 
-- [ ] Publish a versioned supported profile and explicit exclusions. Reject lossy imports, unsupported expressions and ambiguous live state before approval.
-- [ ] Prove semantic correspondence between the composed model and the supported transaction representation. Independently decode emitted commands and kernel readback.
-- [ ] Bind model, profile, toolchain, operator inputs, running state, candidate, transaction and proofs to one result. Reject stale, replayed or incomplete evidence.
-- [ ] Run the end-to-end matrix with mutation, budget exhaustion, drift, atomic replacement, failed application and rollback. Document the trusted boundary and measured limits.
+- [x] Publish a versioned supported profile and explicit exclusions. Reject lossy imports, unsupported expressions and ambiguous live state before approval.
+- [x] Prove semantic correspondence between the composed model and the supported transaction representation. Independently decode emitted commands and kernel readback.
+- [x] Bind model, profile, toolchain, operator inputs, running state, candidate, transaction and proofs to one result. Reject stale, replayed or incomplete evidence.
+- [x] Run the end-to-end matrix with mutation, budget exhaustion, drift, atomic replacement, failed application and rollback. Document the trusted boundary and measured limits.
 
 The consuming control plane owns operator authentication, live snapshots, exclusive commit, recovery and the agent interface. The library supplies checked decisions and diagnostics. A profile covers only the semantics it declares.

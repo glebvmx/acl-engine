@@ -33,6 +33,7 @@ for app in checks/check_acl wire/wire_probe; do
 done
 bazel-bin/checks/check_acl
 echo "Classification fixtures passed"
+bash scripts/check_library.sh
 
 # Check false claims using a disposable consumer.
 fixture=$(mktemp -d fixture_XXXXXXXX)
@@ -106,6 +107,7 @@ python3 -BEs scripts/test_nft.py -v
 
 if [[ ${1:-} == --netns ]]; then
     python3 -BEs scripts/test_acl_diff.py -v
+    python3 -BEs scripts/test_backend.py -v
     unshare --user --map-root-user --net -- python3 -BEs scripts/netns.py "$(readlink /proc/self/ns/net)"
     unshare --user --map-root-user --net -- python3 -BEs scripts/profile_netns.py "$(readlink /proc/self/ns/net)"
     timeout -k 5s 45s unshare --user --map-root-user --net -- python3 -BEs scripts/execution_netns.py "$(readlink /proc/self/ns/net)"
