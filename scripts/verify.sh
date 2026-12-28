@@ -161,6 +161,12 @@ else
             exit 1
         }
     done
+    for test in different_valid_packet missing_coverage_sha256 missing_network_sha256 missing_interfaces_sha256 missing_profile_sha256; do
+        grep -q "^    --- PASS: TestReplayCLI/$test (" .work/control-go.log || {
+            echo "Missing PASS for TestReplayCLI/$test" >&2
+            exit 1
+        }
+    done
     grep -qx PASS .work/control-go.log
     inputs >.work/inputs.after
     cmp .work/inputs.before .work/inputs.after

@@ -91,6 +91,24 @@ func TestPartitionStorage(t *testing.T) {
 	measureDiff(t, edge, d.spent-1, "budget exhausted")
 	measureProposal(t, edge, c.spent-1, "budget exhausted")
 	measureDiff(t, edge, MaxBudget, context.Canceled.Error())
+	// The ICMP permit's lower corner is denied. Only traversal on the
+	// last protocol can find the counterexample, after two complete trees.
+	var late policies
+	span := domain("icmp")
+	lower := span
+	lower[0].end = ipEnd / 2
+	late[1] = []rule{
+		{protocol: "icmp", bounds: lower, index: 0},
+		{protocol: "icmp", bounds: span, index: 1, permit: true},
+	}
+	lateHits, partial, lateMeter := measureProposal(t, late, MaxBudget, "")
+	lateWitness := lateHits["unauthorized"]
+	if len(lateHits) != 1 || lateWitness.Protocol != "icmp" || lateWitness.Src != "128.0.0.0" ||
+		lateWitness.Candidate.Index == nil || *lateWitness.Candidate.Index != 1 ||
+		lateMeter.probe == 0 || lateMeter.peak == 0 || partial != [3]string{} {
+		t.Fatal("late counterexample", lateHits, partial, lateMeter)
+	}
+
 	measureProposal(t, edge, MaxBudget, context.Canceled.Error())
 
 	// With four adjacent /2s, both children split. The upper grandchild

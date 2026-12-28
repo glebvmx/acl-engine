@@ -56,6 +56,43 @@ func TestReplayCLI(t *testing.T) {
 	second := replay(1, input, encode(t, first))
 	raw := encode(t, second)
 	third := replay(1, input, raw)
+	// Both source ports are genuine violations on this wider fixture.
+	// A replay must still identify the first witness in the prior report.
+	wide := append([]string(nil), input...)
+	for i := 1; i <= 2; i++ {
+		data, err := os.ReadFile(input[i])
+		if err != nil {
+			t.Fatal(err)
+		}
+		wider := bytes.ReplaceAll(data, []byte("[43000,43000]"), []byte("[43000,43001]"))
+		if bytes.Equal(data, wider) {
+			t.Fatal("missing port fixture")
+		}
+		wide[i] = tempJSON(t, wider)
+	}
+	expanded := command(t, 1, append([]string{"profile"}, wide...)...)
+	next := replay(1, wide, encode(t, expanded))
+	witness := next["violations"].(record)["isolation_violation"].(record)
+	if witness["sport"] != float64(43000) {
+		t.Fatal(witness)
+	}
+	witness["sport"] = 43001
+	t.Run("different_valid_packet", func(t *testing.T) {
+		command(t, 2, "replay", wide[0], wide[1], wide[2], tempJSON(t, encode(t, next)))
+	})
+	for _, field := range []string{"coverage_sha256", "interfaces_sha256", "network_sha256", "profile_sha256"} {
+		t.Run("missing_"+field, func(t *testing.T) {
+			var incomplete record
+			if err := json.Unmarshal(raw, &incomplete); err != nil {
+				t.Fatal(err)
+			}
+			if _, ok := incomplete[field]; !ok {
+				t.Fatal("missing original digest")
+			}
+			delete(incomplete, field)
+			command(t, 2, "replay", input[0], input[1], input[2], tempJSON(t, encode(t, incomplete)))
+		})
+	}
 	if !reflect.DeepEqual(first, second) || !reflect.DeepEqual(second, third) {
 		t.Fatal(first, second, third)
 	}

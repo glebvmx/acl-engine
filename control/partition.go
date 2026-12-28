@@ -195,14 +195,18 @@ func proposeTracked(ctx context.Context, all policies, budget int, equiv bool, m
 	if err := p.probe(); err != nil {
 		return nil, trees, err
 	}
+	if len(p.hits) != 0 {
+		return p.hits, [3]string{}, nil
+	}
 	for i, proto := range protocols {
-		if len(p.hits) != 0 {
-			return p.hits, [3]string{}, nil
-		}
 		group := all.selectRules(func(r *rule) bool { return r.protocol == proto })
 		tree, err := p.visit(proto, group, domain(proto))
 		if err != nil {
 			return nil, [3]string{}, err
+		}
+		// Even a witness on the final protocol discards all earlier trees.
+		if len(p.hits) != 0 {
+			return p.hits, [3]string{}, nil
 		}
 		trees[i] = tree
 		if m != nil {

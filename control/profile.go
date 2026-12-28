@@ -177,7 +177,6 @@ func sameJSON(a, b any) bool {
 	return e == nil && f == nil && string(x) == string(y)
 }
 func (p *forest) replay(data []byte, d documents) {
-	p.charge(p.all.cost())
 	m := fields(document(data), "schema status input_sha256 violations", "certificate binding coverage_sha256 network_sha256 interfaces_sha256 profile_sha256")
 	require(m["schema"] == "dual-stack/v1" && m["status"] == "FAIL" && sameJSON(m["input_sha256"], d.hashes()), "stale report")
 	for _, key := range []string{"certificate", "binding"} {
@@ -185,16 +184,9 @@ func (p *forest) replay(data []byte, d documents) {
 			str(v)
 		}
 	}
-	hits, ok := m["violations"].(object)
-	require(ok && len(hits) > 0, "missing witness")
-	for _, raw := range hits {
-		x := fields(raw, "direction family iif oif protocol src dst sport dport previous candidate")
-		f := parseFlow(p.v, object{"iif": x["iif"], "oif": x["oif"], "src": x["src"], "dst": x["dst"], "protocol": x["protocol"], "sport": x["sport"], "dport": x["dport"], "expected": "drop"})
-		p.sample = f
-		p.wins = p.all.lookup(p.v, f)
-		p.bad = violations(p.wins)
-		require(sameJSON(p.violations(), hits), "witness does not replay")
-	}
+	// Match the deterministic first failure. A different witness
+	// can satisfy the same violation on a wider interval.
+	require(len(p.bad) > 0 && sameJSON(p.violations(), m["violations"]), "witness does not replay")
 }
 
 func trackingDoc(d documents, v inventory, views []groups, name string) string {
@@ -228,12 +220,10 @@ func profileProposal(ctx context.Context, d documents, tracking bool, budget int
 			key = "snapshot_" + trackingViews[h]
 			pre = key + "_"
 		}
-		var body string
+		// Use exactly the profile traversal and budget on every replay.
+		body := p.certify(key, pre)
 		if replay != nil {
 			p.replay(replay, d)
-			body = p.refute(key, false)
-		} else {
-			body = p.certify(key, pre)
 		}
 		bad := len(p.bad) > 0
 		if bad {
