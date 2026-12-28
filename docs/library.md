@@ -10,7 +10,7 @@ With the source set in a sibling directory named `library`, put these entries in
 
 ```starlark
 bazel_dep(name = "rattle")
-bazel_dep(name = "rattle_net_acl")
+bazel_dep(name = "rattle_net_acl", version = "0.0.1")
 local_path_override(module_name = "rattle_net_acl", path = "../library")
 ```
 

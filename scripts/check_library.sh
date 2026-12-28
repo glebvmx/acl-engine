@@ -14,7 +14,7 @@ cp -R wire/proofs "$tmp/client/"
 cat >"$tmp/client/MODULE.bazel" <<'MODULE'
 module(name = "acl_client")
 bazel_dep(name = "rattle")
-bazel_dep(name = "rattle_net_acl")
+bazel_dep(name = "rattle_net_acl", version = "0.0.1")
 local_path_override(module_name = "rattle_net_acl", path = "../library")
 MODULE
 cat >"$tmp/client/BUILD.bazel" <<'BUILD'

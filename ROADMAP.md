@@ -2,7 +2,9 @@
 
 [Project](README.md) · [Verification guide](docs/verification.md) · [Contributing](CONTRIBUTING.md)
 
-Versions are development targets. The first 16 checks cover the [stateless IPv4 model](docs/verification.md#assurance-boundary). The next milestones extend the model through v1.0.0. A check mark requires evidence in this repository. No release has been tagged. Linux tests run in disposable namespaces.
+The [library manifest](MODULE.bazel) sets the source version to **0.0.1**. The labels v0.1.0 through v1.0.0 below identify development milestones. Release numbering is independent of these milestones.
+
+The first 16 checks cover the [stateless IPv4 model](docs/verification.md#assurance-boundary). A check mark requires evidence in this repository. Linux tests run in disposable namespaces.
 
 ## Current milestones
 
