@@ -12,13 +12,12 @@ import (
 // The wire executable returns 255 if any of its exact action, validity or
 // index checks fail. Mirror the boundary and shadowed-invalid cases in Go.
 func TestSharedClassifier(t *testing.T) {
-	if testing.Short() {
-		t.Skip("requires the checked Rattle wire probe")
-	}
-	err := exec.CommandContext(context.Background(), "../bazel-bin/wire/wire_probe").Run()
-	var exit *exec.ExitError
-	if !errors.As(err, &exit) || exit.ExitCode() != 70 {
-		t.Fatal("Rattle consumer", err)
+	if !testing.Short() {
+		err := exec.CommandContext(context.Background(), "../bazel-bin/wire/wire_probe").Run()
+		var exit *exec.ExitError
+		if !errors.As(err, &exit) || exit.ExitCode() != 70 {
+			t.Fatal("Rattle consumer", err)
+		}
 	}
 	const anyIP = "0.0.0.0/0"
 	const topIP = "255.255.255.255/32"

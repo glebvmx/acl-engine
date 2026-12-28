@@ -12,9 +12,6 @@ import (
 )
 
 func TestEngineSnapshot(t *testing.T) {
-	if testing.Short() {
-		t.Skip("requires the local Rattle checker")
-	}
 	ctx := context.Background()
 	f := exampleFiles(t)
 	engine, err := NewEngine(ctx, f, DefaultBudget)
@@ -50,6 +47,10 @@ func TestEngineSnapshot(t *testing.T) {
 	again, err := engine.Compare(ctx)
 	if err != nil || !reflect.DeepEqual(before, again) {
 		t.Fatal("snapshot drift", err)
+	}
+	if testing.Short() {
+		t.Log("snapshot checked without the local proof toolchain")
+		return
 	}
 	approval, err := engine.Verify(ctx, "..")
 	if err != nil {

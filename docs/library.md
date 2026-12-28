@@ -70,10 +70,11 @@ rattle_binary(
 Use the [example program](../wire/src/main.rt) as `src/main.rt` and its [proof module](../wire/proofs/Lib.antt) as `proofs/Lib.antt`. The local setup above already copied them. With the [pinned compiler and Bazel version](verification.md#verify-locally), run the following from the client directory for the local setup.
 
 ```sh
-bazel build --repository_disable_download //:consumer
-status=0
-bazel-bin/consumer || status=$?
-test "$status" = 70
+bazel build --repository_disable_download //:consumer && (
+    status=0
+    bazel-bin/consumer || status=$?
+    test "$status" = 70
+)
 ```
 
 For the archive examples, supply the Rattle checkout on the command line.
