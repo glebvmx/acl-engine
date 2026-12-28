@@ -12,6 +12,8 @@ An operator authorizes HTTPS from `198.51.100.0/24` to **one server**. A propose
 
 Download [`rattle_net_acl 0.0.1`](dist/rattle_net_acl-0.0.1.tar.gz) · [SHA-256](dist/rattle_net_acl-0.0.1.tar.gz.sha256) · [Bazel installation](docs/library.md#install-version-001)
 
+[v0.0.1 review](docs/review-v0.0.1.md) · [v0.0.2 roadmap](docs/roadmap-v0.0.2.md)
+
 Import the API from Rattle.
 
 ```rust
