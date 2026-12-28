@@ -16,6 +16,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"syscall"
+	"time"
 )
 
 // Files must identify the actual running policy, proposal and protected constraints.
@@ -54,39 +56,70 @@ func digest(b []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func fingerprint(files Files) (inputs, error) {
-	var hashes inputs
+type snapshot struct {
+	hashes    inputs
+	candidate []byte
+}
+
+func readRegular(ctx context.Context, path string, limit int64) ([]byte, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	// A pipe without a writer would block even before Stat.
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOCTTY, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, errors.New("expected a regular file")
+	}
+	data, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > limit {
+		return nil, errors.New("verifier file exceeds size limit")
+	}
+	return data, ctx.Err()
+}
+
+func fingerprint(ctx context.Context, files Files) (snapshot, error) {
+	var s snapshot
 	paths := []string{files.Current, files.Candidate, files.Operator}
-	fields := []*string{&hashes.Current, &hashes.Candidate, &hashes.Operator}
+	fields := []*string{&s.hashes.Current, &s.hashes.Candidate, &s.hashes.Operator}
 	for i, path := range paths {
-		f, err := os.Open(path)
+		data, err := readRegular(ctx, path, 1<<20)
 		if err != nil {
-			return inputs{}, err
+			return snapshot{}, err
 		}
-		data, err := io.ReadAll(io.LimitReader(f, (1<<20)+1))
-		f.Close()
-		if err != nil {
-			return inputs{}, err
-		}
-		if len(data) > 1<<20 {
-			return inputs{}, errors.New("ACL input exceeds 1 MiB")
+		if i == 1 {
+			s.candidate = data
 		}
 		*fields[i] = digest(data)
 	}
-	return hashes, nil
+	return s, nil
 }
 
 // This decoder is private. An untrusted caller must not provide a PASS report.
-func decode(data []byte, expected inputs) (Approval, error) {
+func decode(data []byte, expected snapshot) (Approval, error) {
 	var r receipt
 	if len(data) > 4<<20 || json.Unmarshal(data, &r) != nil {
 		return Approval{}, errors.New("invalid verifier response")
 	}
 	canonical, err := json.Marshal(r)
 	if err != nil || !bytes.Equal(data, append(canonical, '\n')) ||
-		r.Schema != "rattle-acl-engine/v1" || r.Status != "PASS" || r.Input != expected ||
-		!json.Valid(r.Ruleset) || digest(r.Ruleset) != r.Digest {
+		r.Schema != "rattle-acl-engine/v1" || r.Status != "PASS" || r.Input != expected.hashes ||
+		digest(r.Ruleset) != r.Digest {
 		return Approval{}, errors.New("unexpected or stale verifier response")
+	}
+	want, err := expectedBatch(expected.candidate)
+	if err != nil || !bytes.Equal(r.Ruleset, want) {
+		return Approval{}, errors.New("transaction differs from submitted ACL")
 	}
 	for _, id := range []string{r.Binding, r.Certificate} {
 		b, err := hex.DecodeString(id)
@@ -100,7 +133,7 @@ func decode(data []byte, expected inputs) (Approval, error) {
 // Verify executes the trusted checkout directly. A missing report, timeout,
 // nonzero exit or inconsistent snapshot cannot produce a usable approval.
 func Verify(ctx context.Context, root string, files Files) (Approval, error) {
-	before, err := fingerprint(files)
+	before, err := fingerprint(ctx, files)
 	if err != nil {
 		return Approval{}, err
 	}
@@ -113,7 +146,13 @@ func Verify(ctx context.Context, root string, files Files) (Approval, error) {
 	cmd := exec.CommandContext(ctx, "python3", "-BEs", "scripts/prove.py", files.Current,
 		files.Candidate, "--operator", files.Operator, "--nft")
 	cmd.Dir = root
+	// Let the Python supervisor terminate its build group and release its lock.
+	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+	cmd.WaitDelay = 5 * time.Second
 	data, err := cmd.Output()
+	if ctx.Err() != nil {
+		return Approval{}, ctx.Err()
+	}
 	if err != nil {
 		var exit *exec.ExitError
 		if errors.As(err, &exit) {
@@ -126,7 +165,10 @@ func Verify(ctx context.Context, root string, files Files) (Approval, error) {
 		return Approval{}, err
 	}
 	for _, id := range []string{a.result.Binding, a.result.Certificate} {
-		proof, err := os.ReadFile(filepath.Join(root, ".work", id+".antt"))
+		proof, err := readRegular(ctx, filepath.Join(root, ".work", id+".antt"), 4<<20)
+		if ctx.Err() != nil {
+			return Approval{}, ctx.Err()
+		}
 		if err != nil || digest(proof) != id {
 			return Approval{}, errors.New("proof files unavailable or changed")
 		}
@@ -140,11 +182,11 @@ func (a Approval) Transaction(live Files) ([]byte, error) {
 	if a.result.Status != "PASS" || digest(a.result.Ruleset) != a.result.Digest {
 		return nil, errors.New("missing or changed approval")
 	}
-	now, err := fingerprint(live)
+	now, err := fingerprint(context.Background(), live)
 	if err != nil {
 		return nil, err
 	}
-	if now != a.result.Input {
+	if now.hashes != a.result.Input {
 		return nil, errors.New("inputs changed after verification")
 	}
 	return bytes.Clone(a.result.Ruleset), nil

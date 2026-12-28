@@ -35,7 +35,7 @@ The first command proves the permitted change to a single host. The second inten
 
 The report identifies the exact input snapshots, coverage proof and input decoder by SHA-256. It gives two local paths. The `certificate` file contains the numeric ACLs and their proof. The `binding` file contains the original decoded field values, a checked equality with those ACLs and the preservation or refutation theorem for the submitted data. Both files are needed to inspect a result. See the [accepted example](../checks/proofs/Certificate.antt) and [its binding](../checks/proofs/Binding.antt), or the [counterexample](../checks/proofs/Counterexample.antt) and [its binding](../checks/proofs/CounterexampleBinding.antt).
 
-The analyzer and verifier have separate work accounting. Both default to 1,000,000 units and accept `--budget` up to 10,000,000. The verifier caps each ACL at 1,024 rules, all five together at 2,112 rules and the three positive proof trees together at 2,048 leaves. The Bazel check has a 90-second timeout. A missing or rejected proof yields UNKNOWN. See [work accounting and measurements](scaling.md).
+The analyzer and verifier have separate work accounting. Both default to 1,000,000 units and accept `--budget` up to 10,000,000. The verifier caps each ACL at 1,024 rules, all five together at 2,112 rules and the three positive proof trees together at 2,048 leaves. Use regular local files. The Bazel check has a 90-second timeout. On timeout or cancellation the supervisor stops the private process group containing the shell and build client before releasing the proof lock. A missing or rejected proof yields UNKNOWN. See [work accounting and measurements](scaling.md).
 
 ## Check access equivalence
 

@@ -174,7 +174,8 @@ def main():
 
 
 def cancel_check(signum, frame):
-    raise InterruptedError("verification cancelled")
+    # Selectors may consume InterruptedError while waiting for child output.
+    raise ValueError("verification cancelled")
 
 
 if __name__ == "__main__":

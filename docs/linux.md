@@ -32,7 +32,7 @@ AnTT checks the normalized model and its binding to the submitted inputs. Transl
 
 ## Go control plane
 
-The [Go adapter](../control/verify.go) invokes the local proof checker and consumes its stdout directly. It has no external module dependencies. Use a trusted checkout and toolchain. Supply paths under the control of the operator for the running ACL and constraints. The agent may supply the candidate.
+The [Go adapter](../control/verify.go) invokes the local proof checker and consumes its stdout directly. It has no external module dependencies. Use a trusted checkout and toolchain. Supply regular local files under the control of the operator for the running ACL and constraints. The agent may supply the candidate. The adapter opens inputs in nonblocking mode and checks the resulting descriptor before reading. It rejects FIFOs and devices. A cancelled context stops verification and signals the Python supervisor to terminate its build group. Kernel I/O on a stalled filesystem can still delay cancellation.
 
 ```go
 files := control.Files{Current: running, Candidate: proposed, Operator: constraints}
@@ -56,7 +56,9 @@ The returned `batch` is an independent copy. This package has no apply operation
 | `binding_sha256`, `certificate_sha256` | SHA-256 of the two checked AnTT files under `.work/` |
 | `ruleset`, `ruleset_sha256` | Base64 of the checked transaction and SHA-256 of its decoded bytes |
 
-The adapter checks the canonical JSON encoding, the three input hashes and the proof files. It rejects duplicate keys, unknown fields, malformed output, nonzero exits and altered bytes. FAIL and UNKNOWN leave no usable approval. A `*control.Rejection` carries the diagnostic report. The digests identify content. They do not authenticate an arbitrary report. Never take a PASS from an untrusted process.
+The adapter checks the canonical JSON envelope, the three input hashes and the proof files. A [separate Go implementation](../control/batch.go) constructs the expected v1 batch from the candidate bytes captured before verification. The entire returned transaction must match byte for byte, including command order, default deny, fragment guard, port endpoints and counters. This comparison rejects an unrelated or empty transaction even with a matching digest. An empty ACL still requires the complete default-deny table. Go returns only the original checked bytes.
+
+FAIL and UNKNOWN leave no usable approval. A `*control.Rejection` carries the diagnostic report. The digests identify content. They do not authenticate an arbitrary report. Never take a PASS from an untrusted process.
 
 ## Reproduce the Go and rollback tests
 
