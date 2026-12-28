@@ -154,7 +154,7 @@ func TestCancelBuild(t *testing.T) {
 	defer cancel()
 	done := make(chan error, 1)
 	go func() {
-		done <- buildProof(ctx, root, "//ignored")
+		done <- buildProof(ctx, root, "//ignored", "")
 	}()
 	for {
 		if _, err := os.Stat(filepath.Join(root, "ready")); err == nil {

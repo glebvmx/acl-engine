@@ -107,12 +107,15 @@ func TestCompilerProvenance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, data := range [][]byte{a.Report(), b.Report()} {
+	checkCompiler := func(data []byte) {
+		t.Helper()
 		var r struct{ Components map[string]json.RawMessage }
 		if json.Unmarshal(data, &r) != nil || string(r.Components["compiler_sha256"]) != `"`+digest(compiler)+`"` {
-			t.Fatal("compiler digest mismatch")
+			t.Error("compiler digest mismatch")
 		}
 	}
+	checkCompiler(a.Report())
+	checkCompiler(b.Report())
 	cwd, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)
@@ -135,5 +138,37 @@ func TestCompilerProvenance(t *testing.T) {
 		if tx, _, e := b.Consume(ctx, live, 1, b.Report()); e == nil || tx != nil {
 			t.Error("v2 returned an untrusted batch")
 		}
+	}
+
+	// Lexical cleaning would hash the marker in tmp instead of the compiler
+	// in base. The shell resolves link before following its parent.
+	tmp := t.TempDir()
+	if err := os.Mkdir(filepath.Join(tmp, "build"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tmp, "build", "rattle"), []byte("different compiler"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(tmp, "link")
+	if err := os.Symlink(filepath.Join(base, "build"), link); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("RATTLE_ROOT", link+"/..")
+	v1, err := VerifyLive(ctx, "..", live, DefaultBudget)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v2, err := VerifyLiveCounters(ctx, "..", live, 1, DefaultBudget)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkCompiler(v1.Report())
+	checkCompiler(v2.Report())
+	t.Setenv("RATTLE_ROOT", tmp)
+	if tx, e := v1.Consume(ctx, live, v1.Report()); e == nil || tx != nil {
+		t.Error("v1 accepted a different compiler")
+	}
+	if tx, _, e := v2.Consume(ctx, live, 1, v2.Report()); e == nil || tx != nil {
+		t.Error("v2 accepted a different compiler")
 	}
 }

@@ -99,6 +99,6 @@ The script runs Go packages serially because both the CLI and the library use th
 
 The benchmark measures the Go semantic comparison of normalized inputs. The generator and policy sizes are fixed in the test. The [lookup comparison](verification.md#lookup-measurements) measures per-packet Rattle classification. See [scaling](scaling.md) for the separate proof benchmark.
 
-The [full suite](../scripts/verify.sh) requires 59 top-level results, seven network scenarios, 22 counter checks and five replay checks. An omitted required PASS, a skip or a failure prevents a new receipt. The [audit procedure](review-v0.0.2.md#reproduce-the-review) explains how to validate an existing receipt.
+The [full suite](../scripts/verify.sh) requires each listed top-level result and all named network, counter and replay subtests. An omitted required PASS, a skip or a failure prevents a new receipt. The [audit procedure](review-v0.0.2.md#reproduce-the-review) explains how to validate an existing receipt.
 
 The full command also checks the [original source archives](../control/archive_test.go) against Git, runs the negative proof suite and compares the models with [isolated Linux routers](../control/topology_test.go). Use a checkout containing both release source commits. Only this command writes `.work/full-e2e.sha256`. The control module and its tests require no third-party Go packages or Python interpreter.

@@ -111,7 +111,7 @@ func TestLookupCosts(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
 	pkg := ".work/" + filepath.Base(dir)
-	if err := buildProof(ctx, "..", "//"+pkg+":all"); err != nil {
+	if err := buildProof(ctx, "..", "//"+pkg+":all", ""); err != nil {
 		t.Fatal(err)
 	}
 	bin := func(name string) string { return filepath.Join("../bazel-bin", pkg, name) }

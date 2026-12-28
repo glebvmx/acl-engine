@@ -24,11 +24,14 @@ type proofIDs struct {
 	components                                  map[string]string
 }
 
-func buildProof(ctx context.Context, root, target string) error {
+func buildProof(ctx context.Context, root, target, compilerRoot string) error {
 	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "bash", "-euo", "pipefail", "-c", `source scripts/toolchain.sh; build "$1"`, "proof", target)
 	cmd.Dir = root
+	if compilerRoot != "" {
+		cmd.Env = append(cmd.Environ(), "RATTLE_ROOT="+compilerRoot)
+	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error {
 		err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
@@ -85,6 +88,11 @@ func checkTerms(ctx context.Context, root string, term, binding []byte) (proofID
 }
 
 func checkModel(ctx context.Context, root string, term, binding []byte, deps ...string) (proofIDs, error) {
+	return checkModelAt(ctx, root, "", term, binding, deps...)
+}
+
+// Live approvals must use the same resolved toolchain for hashing and proof checking.
+func checkModelAt(ctx context.Context, root, compilerRoot string, term, binding []byte, deps ...string) (proofIDs, error) {
 	var ids proofIDs
 	ids.components = map[string]string{}
 	mods := append([]string{"Coverage"}, deps...)
@@ -131,7 +139,7 @@ func checkModel(ctx context.Context, root string, term, binding []byte, deps ...
 		}
 	}
 	pkg := ".work/" + filepath.Base(dir)
-	if err = buildProof(ctx, root, "//"+pkg+":check_acl"); err != nil {
+	if err = buildProof(ctx, root, "//"+pkg+":check_acl", compilerRoot); err != nil {
 		return ids, err
 	}
 	for name, data := range files {

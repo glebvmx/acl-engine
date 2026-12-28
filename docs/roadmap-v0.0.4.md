@@ -13,8 +13,8 @@ This cycle addresses the follow-up audit of [56bdb1d](https://github.com/glebvmx
 ## B · Evidence completeness
 
 - [x] **B1** Require the original 55 top-level results, seven network scenarios, 22 counter checks, five replay checks and the new regressions.
-- [ ] **B2** Independently remove each required PASS from an otherwise valid log. Require rejection even with a regenerated manifest.
-- [x] **B3** Reject skips, failures and stale evidence. Bind completion to the tested revision, proof artifacts and published revision.
+- [x] **B2** Independently remove each required PASS from an otherwise valid log. Require rejection even with a regenerated manifest.
+- [ ] **B3** Reject skips, failures and stale evidence. Bind completion to the tested revision, proof artifacts and published revision.
 
 ## C · Gateway readiness in isolation
 

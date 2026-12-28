@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"sync/atomic"
 )
 
@@ -195,7 +196,31 @@ authorized = compose (normalized submitted) (transaction decoded_current) (trans
 `)
 }
 
+func liveCompilerRoot() (string, error) {
+	base := os.Getenv("RATTLE_ROOT")
+	if !filepath.IsAbs(base) {
+		return "", errors.New("absolute RATTLE_ROOT required")
+	}
+	// Resolve links before any Join can lexically collapse a following "..".
+	resolved, err := filepath.EvalSymlinks(base)
+	if err != nil {
+		return "", err
+	}
+	if strings.HasSuffix(resolved, "\n") {
+		return "", errors.New("toolchain path cannot survive shell command substitution")
+	}
+	return resolved, nil
+}
+
 func components(ctx context.Context, root string) (object, error) {
+	base, err := liveCompilerRoot()
+	if err != nil {
+		return nil, err
+	}
+	return componentsAt(ctx, root, base)
+}
+
+func componentsAt(ctx context.Context, root, base string) (object, error) {
 	profile, err := readRegular(ctx, filepath.Join(root, "profiles/nft-input-ipv4-v1.json"), 1<<20)
 	if err != nil || digest(profile) != profilePin {
 		return nil, errors.New("unsupported backend profile")
@@ -214,10 +239,6 @@ func components(ctx context.Context, root string) (object, error) {
 			return nil, e
 		}
 		hashes[path] = digest(data)
-	}
-	base := os.Getenv("RATTLE_ROOT")
-	if !filepath.IsAbs(base) {
-		return nil, errors.New("absolute RATTLE_ROOT required")
 	}
 	bin, err := os.Open(filepath.Join(base, "build/rattle"))
 	if err != nil {
@@ -370,7 +391,11 @@ func checkLive(ctx context.Context, root string, live LiveFiles, budget int, nam
 	if e != nil {
 		return nil, e
 	}
-	parts, e := components(ctx, root)
+	base, e := liveCompilerRoot()
+	if e != nil {
+		return nil, e
+	}
+	parts, e := componentsAt(ctx, root, base)
 	if e != nil {
 		return nil, e
 	}
@@ -425,7 +450,7 @@ func checkLive(ctx context.Context, root string, live LiveFiles, budget int, nam
 	if e != nil {
 		return nil, e
 	}
-	ids, e := checkModel(ctx, root, term, attachBackend(binding, running, candidate), backendModules...)
+	ids, e := checkModelAt(ctx, root, base, term, attachBackend(binding, running, candidate), backendModules...)
 	if e != nil {
 		return nil, e
 	}
