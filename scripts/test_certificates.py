@@ -3,10 +3,13 @@
 from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 import json
+import os
 from pathlib import Path
 import re
+import subprocess
 import sys
 from tempfile import TemporaryDirectory
+import time
 import unittest
 from unittest.mock import patch
 
@@ -37,6 +40,30 @@ def checked(a, b, guard):
 
 
 class Certificates(unittest.TestCase):
+    def test_timeout_stops_child_before_unlock(self):
+        with TemporaryDirectory(dir=".work") as scratch, patch.object(prove, "WORK", Path(scratch)):
+            root = Path(scratch)
+            # A shell-only kill would let this worker write after the timeout.
+            command = ["bash", "-c", 'touch "$1/start"; (sleep 0.6; touch "$1/late") & wait',
+                       "check", scratch]
+            def slow_check(*args, **kwargs):
+                return prove.run_check(command, timeout=0.3)
+
+            with patch.object(prove, "check_term", slow_check), self.assertRaises(subprocess.TimeoutExpired):
+                prove.checked_evidence("", "", {})
+            self.assertTrue((root / "start").exists())
+            with (root / "verify.lock").open("a") as lock:
+                prove.fcntl.flock(lock, prove.fcntl.LOCK_EX | prove.fcntl.LOCK_NB)
+                time.sleep(0.5)
+                self.assertFalse((root / "late").exists())
+
+    def test_fifo_input_rejected(self):
+        with TemporaryDirectory(dir=".work") as scratch:
+            path = Path(scratch) / "fifo"
+            os.mkfifo(path)
+            with self.assertRaisesRegex(ValueError, "regular file"):
+                prove.read_input(path)
+
     def accepted(self, term, link):
         digest, log = check_term(term, link)
         self.assertIsNotNone(digest, log.decode(errors="replace")[-1800:])
@@ -75,6 +102,31 @@ class Certificates(unittest.TestCase):
                for name in ("current", "candidate", "operator")}
         report, _ = certificate(*(json.loads(val) for val in raw.values()))
         self.rejected(term, binding(raw, report), "unauthorized_candidate")
+
+    def test_mismatched_witness_report(self):
+        # Only the output JSON changes. Keep the valid AnTT certificate intact.
+        for field in ("packet", "previous", "candidate"):
+            def changed(*args):
+                report, term = certificate(*args)
+                w = report["violations"]["unauthorized"]
+                if field == "packet":
+                    w["dport"] += 1
+                elif field == "previous":
+                    w["previous"]["action"] = "permit"
+                else:
+                    w["candidate"]["index"] = 47
+                return report, term
+
+            args = ["prove.py", "examples/current.json", "examples/candidate.json",
+                    "--operator", "examples/operator.json"]
+            with (self.subTest(field=field), TemporaryDirectory(dir=".work") as scratch,
+                  patch.object(prove, "WORK", Path(scratch)), patch.object(sys, "argv", args),
+                  patch.object(prove, "certificate", changed), redirect_stdout(StringIO()) as output):
+                self.assertEqual(prove.main(), 2)
+                self.assertEqual(json.loads(output.getvalue())["status"], "UNKNOWN")
+                log = (Path(scratch) / "proof-error.log").read_text()
+                self.assertIn("Binding.antt:", log)
+                self.assertIn("submitted_unauthorized_" + field, log)
 
     def test_three_protocols(self):
         block = dict(SSH, src="10.0.0.0/8", action="deny")

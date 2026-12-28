@@ -2,7 +2,10 @@
 -- Generated from the original JSON values by scripts/input_model.py.
 from Rattle.check_acl.crate.proofs.Input use Documents, ReadAs, normalized
 from Rattle.check_acl.crate.proofs.Coverage use Preserved
-from Rattle.check_acl.crate.proofs.Counterexample use policies, unauthorized_refutes
+from Rattle.check_acl.crate.proofs.Coverage use report
+from std.Bool use true, false
+from std.Path use ◌≡◌
+from Rattle.check_acl.crate.proofs.Counterexample use policies, unauthorized_refutes, unauthorized_packet
 from std.List use [], ◌∷◌
 from std.Option use none, some
 from std.Path use refl, subst, sym
@@ -20,6 +23,15 @@ submitted = record {
 
 pub bound : ReadAs submitted policies
 bound = (refl, refl)
+
+pub submitted_unauthorized_packet : unauthorized_packet ≡ record { src = 3325256704; dst = 3221225984; protocol = 6; sport = 0; dport = 443 }
+submitted_unauthorized_packet = refl
+pub submitted_unauthorized_found : (report policies unauthorized_packet).unauthorized ≡ true
+submitted_unauthorized_found = refl
+pub submitted_unauthorized_previous : (report policies unauthorized_packet).previous ≡ record { valid = true; permit = false; index = none }
+submitted_unauthorized_previous = refl
+pub submitted_unauthorized_candidate : (report policies unauthorized_packet).candidate ≡ record { valid = true; permit = true; index = some 0 }
+submitted_unauthorized_candidate = refl
 
 pub submitted_unauthorized_refutes : Preserved (normalized submitted) → ⊥
 submitted_unauthorized_refutes ok = unauthorized_refutes (subst Preserved bound.1 ok)

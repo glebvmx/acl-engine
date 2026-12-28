@@ -3,6 +3,7 @@
 import argparse
 from ipaddress import IPv4Address
 import json
+import signal
 from pathlib import Path
 import subprocess
 import sys
@@ -10,7 +11,7 @@ import sys
 from acl_diff import Exhausted, MAX_BUDGET, parse_acl, read_input
 from certificate import NUM, certificate, rule_term
 from input_model import fields, list_term
-from prove import checked_evidence
+from prove import cancel_check, checked_evidence
 
 
 def overlap(prefix, target):
@@ -141,4 +142,5 @@ def main():
 
 
 if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, cancel_check)
     sys.exit(main())

@@ -5,7 +5,9 @@ import base64
 import fcntl
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
+import signal
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -27,6 +29,24 @@ MODULES = "pub mod Coverage\npub mod PacketSets\npub mod Input\npub mod Certific
 
 def digest(data):
     return sha256(data).hexdigest()
+
+
+def run_check(command, timeout):
+    # The shell launches the build client. Neither may outlive the proof lock.
+    with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                          start_new_session=True) as child:
+        try:
+            stdout, stderr = child.communicate(timeout=timeout)
+        except BaseException:
+            # Also handle cancellation from the Go caller. Kill the entire
+            # private process group before deleting the temporary package.
+            try:
+                os.killpg(child.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            child.communicate()
+            raise
+        return subprocess.CompletedProcess(command, child.returncode, stdout, stderr)
 
 
 def check_term(term, link, *, shadow=False):
@@ -56,7 +76,7 @@ def check_term(term, link, *, shadow=False):
         target = f"//{package}:check_acl"
         command = ["bash", "-euo", "pipefail", "-c",
                    'source scripts/toolchain.sh; build "$1"', "proof", target]
-        run = subprocess.run(command, capture_output=True, timeout=90)
+        run = run_check(command, timeout=90)
         if run.returncode:
             return None, run.stdout + run.stderr
         base = Path("bazel-bin") / package
@@ -153,5 +173,10 @@ def main():
     return {"PASS": 0, "FAIL": 1, "EQUIVALENT": 0, "DIFFERENT": 1, "UNKNOWN": 2}[result["status"]]
 
 
+def cancel_check(signum, frame):
+    raise InterruptedError("verification cancelled")
+
+
 if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, cancel_check)
     sys.exit(main())

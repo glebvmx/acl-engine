@@ -60,14 +60,15 @@ The adapter checks the canonical JSON encoding, the three input hashes and the p
 
 ## Reproduce the Go and rollback tests
 
-Use Go 1.22 or newer and the Linux [verification prerequisites](verification.md#verify-locally). Keep the two commands sequential. The full Go test starts its own verifier and needs exclusive access to the proof workspace.
+Use Go 1.22 or newer and the Linux [verification prerequisites](verification.md#verify-locally). One command runs the library checks, network tests, Go vet and the full Go suite. A separate suite lock protects the handoff of the proof lock to the Go verifier.
 
 ```sh
 export RATTLE_ROOT=/path/to/rattle/rattle
 ./scripts/verify.sh --netns
-(cd control && go test -count=1 -v ./...)
 ```
 
-The first command runs the offline Go tests alongside the library checks. The second also exercises the live local verifier. The [integration test](../control/verify_test.go) sends the exact bytes returned by Go to the isolated Linux harness. The harness checks the approved fixture, then injects a missing chain into the final command of a test-only batch. The rejected batch must leave the old table and handles intact. A valid replacement must pass kernel readback. Restoring the saved default-deny batch must recover the previous ACL semantics. Counters and kernel handles can change on successful replacement.
+The run invalidates its previous completion marker before testing. It publishes `.work/full-e2e.sha256` atomically after verifying the inputs were stable and `TestLocalVerifier` passed. The marker covers the source manifest, proof manifest and full Go log. A skipped integration test leaves no completion marker.
+
+The [integration test](../control/verify_test.go) sends the exact bytes returned by Go to the isolated Linux harness. The harness checks the approved fixture, then injects a missing chain into the final command of a test-only batch. The rejected batch must leave the old table and handles intact. A valid replacement must pass kernel readback. Restoring the saved default-deny batch must recover the previous ACL semantics. Counters and kernel handles can change on successful replacement.
 
 These tests cover a disposable table. No HOP NOS installation, host policy change or production rollback is performed.

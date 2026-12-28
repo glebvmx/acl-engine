@@ -6,18 +6,22 @@ if (( $# > 1 )) || [[ $# == 1 && $1 != --netns ]]; then
     echo "Usage: scripts/verify.sh [--netns]" >&2
     exit 2
 fi
-source scripts/toolchain.sh
 mkdir -p .work
+# The live Go verifier takes verify.lock itself. Serialize the full suite
+# separately so another run cannot publish results during that handoff.
+exec 8>.work/e2e.lock
+flock -n 8 || { echo "Test suite is already running" >&2; exit 73; }
 exec 9>.work/verify.lock
 flock -n 9 || { echo "Verification is already running" >&2; exit 73; }
+if [[ ${1:-} == --netns ]]; then
+    rm -f -- .work/full-e2e.sha256 .work/e2e.sha256
+fi
+source scripts/toolchain.sh
 inputs() {
     LC_ALL=C find . -mindepth 1 \( -path './.git' -o -path './.work' -o -path './bazel-*' -o -path './MODULE.bazel.lock' \) -prune -o -type f -print0 |
         LC_ALL=C sort -z | xargs -0 sha256sum
 }
 inputs >.work/inputs.before
-if [[ ${1:-} == --netns ]]; then
-    rm -f -- .work/e2e.sha256
-fi
 build //:rattle_net_acl //checks:check_acl //wire:wire_probe
 for part in contracts theorem typing; do
     test -s "bazel-bin/rattle_net_acl.$part"
@@ -82,13 +86,23 @@ python3 -BEs scripts/test_nft.py -v
 
 if [[ ${1:-} == --netns ]]; then
     python3 -BEs scripts/test_acl_diff.py -v
-    # The live Go test runs separately because it acquires the same proof lock.
-    (cd control && CGO_ENABLED=0 GOTOOLCHAIN=local GOPROXY=off GOWORK=off go test -short -count=1 ./...)
     unshare --user --map-root-user --net -- python3 -BEs scripts/netns.py "$(readlink /proc/self/ns/net)"
+    flock -u 9
+    (
+        cd control
+        export CGO_ENABLED=0 GOTOOLCHAIN=local GOPROXY=off GOWORK=off GOFLAGS= GOENV=off
+        go vet ./...
+        go test -count=1 -v ./...
+    ) 2>&1 | tee .work/control-go.log
+    flock -n 9 || { echo "Verification workspace busy after Go checks" >&2; exit 73; }
+    grep -q '^--- PASS: TestLocalVerifier (' .work/control-go.log
+    grep -qx PASS .work/control-go.log
     inputs >.work/inputs.after
     cmp .work/inputs.before .work/inputs.after
     sha256sum bazel-bin/rattle_net_acl.{contracts,theorem,typing} \
         bazel-bin/checks/check_acl{.theorem,.verdict} \
         bazel-bin/wire/wire_probe{.theorem,.verdict} >.work/proofs.sha256
     mv .work/inputs.after .work/e2e.sha256
+    sha256sum .work/e2e.sha256 .work/proofs.sha256 .work/control-go.log >.work/full-e2e.tmp
+    mv .work/full-e2e.tmp .work/full-e2e.sha256
 fi

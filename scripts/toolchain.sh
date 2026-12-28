@@ -16,6 +16,6 @@ printf '%s  %s\n' "$compiler" "$RATTLE_ROOT/build/rattle" | sha256sum --check
 export USE_BAZEL_VERSION="$(cat .bazelversion)"
 # Do not let the persistent Bazel server inherit the verification lock.
 build() {
-    bazel build 9>&- --override_module="rattle=$RATTLE_ROOT" --repository_disable_download \
+    bazel build 8>&- 9>&- --override_module="rattle=$RATTLE_ROOT" --repository_disable_download \
         --color=no --curses=no --show_progress_rate_limit=20 "$@"
 }

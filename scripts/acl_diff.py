@@ -6,7 +6,9 @@ from ipaddress import IPv4Address, IPv4Network
 from itertools import pairwise
 import json
 from math import prod
+import os
 from pathlib import Path
+import stat
 import sys
 
 PROTOCOLS = ("tcp", "udp", "icmp")
@@ -189,7 +191,10 @@ def unique(pairs):
 
 
 def read_input(path):
-    with path.open("rb") as stream:
+    # A FIFO can block on open, before a check on the descriptor is possible.
+    with open(path, "rb", opener=lambda name, flags: os.open(name, flags | os.O_NONBLOCK | os.O_NOCTTY)) as stream:
+        if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+            raise ValueError("ACL input must be a regular file")
         data = stream.read(MAX_BYTES + 1)
     if len(data) > MAX_BYTES:
         raise ValueError("file exceeds 1 MiB")

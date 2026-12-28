@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """Project the original JSON values into AnTT without using the ACL normalizer."""
+from ipaddress import IPv4Address
 import json
 import re
 
@@ -45,6 +46,45 @@ def list_term(rows):
     return " ∷\n    ".join([row_term(row) for row in rows] + ["[]"])
 
 
+def witness_equalities(name, packet):
+    """Bind the diagnostic fields independently of the certificate generator."""
+    if type(packet) is not dict or set(packet) != {
+            "src", "dst", "protocol", "sport", "dport", "previous", "candidate"}:
+        raise ValueError("invalid witness")
+    protocols = {"tcp": 6, "udp": 17, "icmp": 1}
+    proto = packet["protocol"]
+    if type(proto) is not str or proto not in protocols:
+        raise ValueError("invalid witness protocol")
+    if any(type(packet[k]) is not str for k in ("src", "dst")):
+        raise ValueError("invalid witness address")
+    src, dst = (int(IPv4Address(packet[k])) for k in ("src", "dst"))
+    sport, dport = packet["sport"], packet["dport"]
+    if not all(type(p) is int and 0 <= p <= 65535 for p in (sport, dport)):
+        raise ValueError("invalid witness port")
+    point = f"{name}_packet"
+    audit = f"(report policies {point})"
+    lines = [
+        f"pub submitted_{point} : {point} ≡ record {{ src = {src}; dst = {dst}; "
+        f"protocol = {protocols[proto]}; sport = {sport}; dport = {dport} }}",
+        f"submitted_{point} = refl",
+        f"pub submitted_{name}_found : {audit}.{name} ≡ true",
+        f"submitted_{name}_found = refl",
+    ]
+    for side in ("previous", "candidate"):
+        d = packet[side]
+        if type(d) is not dict or set(d) != {"action", "index"} or d["action"] not in ("permit", "deny"):
+            raise ValueError("invalid witness decision")
+        i = d["index"]
+        if i is not None and (type(i) is not int or not 0 <= i < 1024):
+            raise ValueError("invalid witness index")
+        index = "none" if i is None else f"some {i}"
+        permit = "true" if d["action"] == "permit" else "false"
+        lines.extend([f"pub submitted_{name}_{side} : {audit}.{side} ≡ "
+                      f"record {{ valid = true; permit = {permit}; index = {index} }}",
+                      f"submitted_{name}_{side} = refl"])
+    return lines
+
+
 def binding(raw, report, module="Certificate", *, equivalent=False):
     """Require the claim and a proof of equality to an independent decoding."""
     if module not in ("Certificate", "Counterexample"):
@@ -60,6 +100,8 @@ def binding(raw, report, module="Certificate", *, equivalent=False):
         guard = docs["operator"]
     if type(guard) is not dict or set(guard) != set(OPERATOR):
         raise ValueError("invalid operator document")
+    if type(report) is not dict or set(report) != {"status", "violations"} or type(report["violations"]) is not dict:
+        raise ValueError("invalid certificate report")
     if report["status"] == "PASS" and not report["violations"]:
         claims = ["safe"]
     elif report["status"] == "FAIL" and report["violations"] and set(report["violations"]) <= set(FAILURES):
@@ -74,8 +116,13 @@ def binding(raw, report, module="Certificate", *, equivalent=False):
     ]
     if equivalent:
         lines.append("from Rattle.check_acl.crate.proofs.PacketSets use Equivalent, same_access, both_ways")
+    witnesses = [name for name in FAILURES if name in report["violations"]]
+    imports = claims + [f"{name}_packet" for name in witnesses]
+    if witnesses:
+        lines.extend(["from Rattle.check_acl.crate.proofs.Coverage use report",
+                      "from std.Bool use true, false", "from std.Path use ◌≡◌"])
     lines.extend([
-        f"from Rattle.check_acl.crate.proofs.{module} use policies, " + ", ".join(claims),
+        f"from Rattle.check_acl.crate.proofs.{module} use policies, " + ", ".join(imports),
         "from std.List use [], ◌∷◌",
         "from std.Option use none, some",
         "from std.Path use refl, subst, sym",
@@ -87,6 +134,8 @@ def binding(raw, report, module="Certificate", *, equivalent=False):
     ])
     lines.extend(f"  {name} = {list_term(guard[name])};" for name in OPERATOR)
     lines.extend(["}", "", "pub bound : ReadAs submitted policies", "bound = (refl, refl)"])
+    for name in witnesses:
+        lines.extend(["", *witness_equalities(name, report["violations"][name])])
     for claim in claims:
         if claim == "safe":
             lines.extend(["", "pub submitted_safe : Preserved (normalized submitted)",
