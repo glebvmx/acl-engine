@@ -109,7 +109,7 @@ Use [`control.CheckShadows(ctx, root, path, budget)`](../control/shadow.go) or r
 
 The `ipv4-shadows/v1` report binds `input_sha256.acl` to the original bytes. Its `rules` array contains a [checked result](verification.md#check-one-rule-for-shadowing) for every zero-based position in order. The example yields NONE, PARTIAL, FULL, NONE. The separate `candidate_shadowing` list contains only indices 1 and 2, with labels `partial` and `full`. Go compares this diagnostic list against every AnTT-checked row. Both lists are empty for an empty ACL.
 
-[One certificate](../checks/proofs/Shadow.antt) can cover consecutive rules, including a rule with the same protocol and address blocks as an earlier rule whose ports contain its ranges. Either action can shadow the later rule. For ICMP the checker ignores ports. PARTIAL requires a blocked packet and a live one that wins at this index.
+[One certificate](../checks/proofs/Shadow.antt) can cover consecutive rules. A rule is FULL if a single earlier rule matches the same protocol and contains both its address blocks and both port ranges. For example, a deny for `0.0.0.0/0` covers later `/32` sources when the other fields also match. Either action can shadow the later rule. ICMP ignores ports. PARTIAL requires a blocked packet and a live one that wins at this index.
 
 Where those tests are inconclusive, the engine can prove one position separately and resume grouping on the next. Each group binds its start and length and retains the original prefix and suffix. A union of two earlier subnets can therefore cover a rule without forcing every other row through the partition prover. See the [mixed-list checks](review-v0.0.7.md#mixed-shadow-lists).
 

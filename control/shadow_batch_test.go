@@ -5,6 +5,7 @@ package control
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -250,10 +251,108 @@ func TestShadowBatch(t *testing.T) {
 	rejectProof(t, p, strings.Replace(p.claim, terms[1], "clear", 1), p.binding, "checked")
 }
 
+func scanAndRecheckShadows(t *testing.T, name, path string, budget int) []object {
+	t.Helper()
+	ctx := context.Background()
+	start := time.Now()
+	result, err := CheckShadows(ctx, "..", path, budget)
+	first := time.Since(start)
+	if err != nil {
+		t.Fatal(err)
+	}
+	report := filepath.Join(filepath.Dir(path), "report")
+	if err := os.WriteFile(report, encodeTest(t, result), 0600); err != nil {
+		t.Fatal(err)
+	}
+	start = time.Now()
+	status, err := Recheck(ctx, "..", "shadows", []string{path}, report, budget)
+	second := time.Since(start)
+	if err != nil || status != "MATCH" || first > 90*time.Second || second > 90*time.Second {
+		t.Fatal("recheck", status, err, first, second)
+	}
+	t.Logf("elapsed %s scan %v recheck %v", name, first, second)
+	return result["rules"].([]object)
+}
+
+// One deny covers all 127 later hosts. Every row must belong to a single
+// checked group, even though the source prefix lengths differ.
+func checkManyContainedShadows(t *testing.T) {
+	t.Helper()
+	ctx := context.Background()
+	input := make([]object, 128)
+	input[0] = fixtureRule("tcp", "0.0.0.0/0", "192.0.2.8/32", 8443)
+	input[0]["action"] = "deny"
+	for i := 1; i < len(input); i++ {
+		input[i] = fixtureRule("tcp", fmt.Sprintf("203.0.113.%d/32", i), "192.0.2.8/32", 8443)
+	}
+	data := append(encodeTest(t, input), '\n')
+	if digest(data) != "9ad7152ea0fa1bf71a08d0a2304725c5d3951668fcddd5b06cc525e9e1cd8421" {
+		t.Fatal("changed many-contained input", digest(data))
+	}
+	all, err := parsePolicies(snapshot{current: []byte("[]"), candidate: data}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var meter traversalMeter
+	diff, err := compareTracked(ctx, all, DefaultBudget, &meter)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cost := work{ctx, DefaultBudget - meter.spent}
+	rows, terms, err := batchLabels(&cost, all[1])
+	if err != nil || !sameShadowLabels(rows, len(input), diff.Shadowing) {
+		t.Fatal("incomplete nested group", err)
+	}
+	for i, row := range rows {
+		want, label := "FULL", "hidden"
+		if i == 0 {
+			want, label = "NONE", "clear"
+		}
+		ref, err := shadowProof(ctx, data, i, DefaultBudget)
+		if err != nil || row["status"] != want || terms[i] != label || !sameJSON(row, ref.report) {
+			t.Fatal("nested rule", i, row, ref.report, err)
+		}
+	}
+	group, err := batchShadowProof(data, all[1], 0, terms)
+	if err != nil || len(group.claim) > 4<<20 || len(group.binding) > 4<<20 {
+		t.Fatal("nested certificate", err)
+	}
+	path := filepath.Join(t.TempDir(), "acl")
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	// Charge one complete prefix scan per label and a single group binding.
+	labels := len(input) * (len(input) + 1) / 2
+	needed := meter.spent + labels + len(input)
+	if cost.left != DefaultBudget-meter.spent-labels || needed > DefaultBudget {
+		t.Fatal("incorrect nested scan charges", cost.left, needed)
+	}
+	t.Logf("many-contained sweep=%d labels=%d group=%d total=%d claim=%d binding=%d", meter.spent, labels, len(input), needed, len(group.claim), len(group.binding))
+	// Leave one unit too little to bind the complete group after the sweep.
+	if result, err := CheckShadows(ctx, "..", path, needed-1); result != nil || err == nil || err.Error() != "budget exhausted" {
+		t.Fatal("expected exhaustion without a partial report", needed, err)
+	}
+	if testing.Short() {
+		return
+	}
+	got := scanAndRecheckShadows(t, "many-contained", path, needed)
+	if !sameShadowLabels(got, len(input), diff.Shadowing) {
+		t.Fatal("incorrect nested result")
+	}
+	certificate := ".work/" + digest([]byte(group.claim)) + ".antt"
+	binding := ".work/" + digest([]byte(group.binding)) + ".antt"
+	for i, row := range got {
+		if row["certificate"] != certificate || row["binding"] != binding || !sameJSON(row["witnesses"], rows[i]["witnesses"]) {
+			t.Fatal("nested group evidence", i)
+		}
+	}
+}
+
 // A single full shadow must not send all easy rows through the partition
 // prover. In the union cases neither /25 alone contains the /24, and the
 // next run must retain both /25s in the original order.
 func TestMixedShadows(t *testing.T) {
+	checkManyContainedShadows(t)
 	ctx := context.Background()
 	for _, name := range []string{"duplicate-128", "union-128", "union-131"} {
 		t.Run(name, func(t *testing.T) {
@@ -313,18 +412,11 @@ func TestMixedShadows(t *testing.T) {
 			if testing.Short() {
 				return
 			}
-			dir := t.TempDir()
-			path, report := filepath.Join(dir, "acl"), filepath.Join(dir, "report")
+			path := filepath.Join(t.TempDir(), "acl")
 			if err := os.WriteFile(path, data, 0600); err != nil {
 				t.Fatal(err)
 			}
-			start := time.Now()
-			result, err := CheckShadows(ctx, "..", path, DefaultBudget)
-			first := time.Since(start)
-			if err != nil {
-				t.Fatal(err)
-			}
-			got := result["rules"].([]object)
+			got := scanAndRecheckShadows(t, name, path, DefaultBudget)
 			if !sameShadowLabels(got, len(input), diff.Shadowing) {
 				t.Fatal("missing labels")
 			}
@@ -338,21 +430,84 @@ func TestMixedShadows(t *testing.T) {
 				}
 			}
 			checkEdgeWitnesses(t, data, got, partials)
-			if err := os.WriteFile(report, encodeTest(t, result), 0600); err != nil {
-				t.Fatal(err)
-			}
-			start = time.Now()
-			status, err := Recheck(ctx, "..", "shadows", []string{path}, report, DefaultBudget)
-			second := time.Since(start)
-			if err != nil || status != "MATCH" || first > 90*time.Second || second > 90*time.Second {
-				t.Fatal("recheck", status, err, first, second)
-			}
-			t.Logf("elapsed %s scan %v recheck %v", name, first, second)
 		})
 	}
 }
 
+func checkNestedCIDRBounds(t *testing.T) {
+	t.Helper()
+	// At the upper endpoint the exclusive end is 2^32. Containment
+	// then depends only on the two prefix lengths, in either dimension.
+	for axis := 0; axis < 2; axis++ {
+		var rules [33]rule
+		for bits := range rules {
+			b, err := block(fmt.Sprintf("255.255.255.255/%d", bits))
+			if err != nil {
+				t.Fatal(err)
+			}
+			rules[bits] = rule{protocol: "tcp", bounds: domain("tcp")}
+			rules[bits].bounds[axis] = b
+		}
+		for outer, s := range rules {
+			for inner, r := range rules {
+				if directlyCovered(r, s) != (outer <= inner) {
+					t.Fatal("prefix containment", axis, outer, inner)
+				}
+			}
+		}
+	}
+
+	// Try to prove the same hidden label with each field just outside
+	// the matching region. Use a valid input binding even for false claims.
+	first := fixtureRule("udp", "128.0.0.0/1", "192.0.2.128/26", 0)
+	first["sport"], first["dport"] = []int{1, 65535}, []int{0, 65534}
+	const src, dst = "255.255.255.255/32", "192.0.2.190/31"
+	var valid proposal
+	for _, c := range []struct {
+		proto, src, dst string
+		sport, dport    int
+		hidden          bool
+	}{
+		{"udp", src, dst, 65535, 0, true},
+		{"udp", "127.255.255.255/32", dst, 65535, 0, false},
+		{"udp", src, "192.0.2.127/32", 65535, 0, false},
+		// Same network base as the earlier /26, but twice as wide.
+		{"udp", src, "192.0.2.128/25", 65535, 0, false},
+		{"tcp", src, dst, 65535, 0, false},
+		{"udp", src, dst, 0, 0, false},
+		{"udp", src, dst, 65535, 65535, false},
+	} {
+		target := fixtureRule(c.proto, c.src, c.dst, c.dport)
+		target["action"], target["sport"] = "deny", []int{c.sport, c.sport}
+		data := encodeTest(t, []object{first, target})
+		all, err := parsePolicies(snapshot{current: data, candidate: []byte("[]")}, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rules := all[0]
+		if directlyCovered(rules[1], rules[0]) != c.hidden {
+			t.Fatal("coverage", c)
+		}
+		if testing.Short() {
+			continue
+		}
+		p, err := batchShadowProof(data, rules, 0, []string{"clear", "hidden"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.hidden {
+			if _, err := p.check(context.Background(), "..", documents{"acl": data}); err != nil {
+				t.Fatal(err)
+			}
+			valid = p
+		} else {
+			rejectProof(t, valid, p.claim, p.binding, "checked")
+		}
+	}
+}
+
 func TestHiddenLabels(t *testing.T) {
+	checkNestedCIDRBounds(t)
 	ctx := context.Background()
 	deny := fixtureRule("tcp", "0.0.0.0/0", "255.255.255.255/32", 0)
 	deny["action"] = "deny"
@@ -360,7 +515,9 @@ func TestHiddenLabels(t *testing.T) {
 	last := fixtureRule("tcp", "0.0.0.0/0", "255.255.255.255/32", 65535)
 	last["sport"] = []int{65535, 65535}
 	pingRule := document([]byte(ping)).(object)
-	data := encodeTest(t, []object{deny, last, pingRule, pingRule})
+	pingHost := document([]byte(ping)).(object)
+	pingHost["src"], pingHost["dst"] = "0.0.0.0/32", "255.255.255.255/32"
+	data := encodeTest(t, []object{deny, last, pingRule, pingHost})
 	all, err := parsePolicies(snapshot{current: data, candidate: []byte("[]")}, true)
 	if err != nil {
 		t.Fatal(err)

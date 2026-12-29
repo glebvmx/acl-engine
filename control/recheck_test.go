@@ -106,8 +106,8 @@ func TestShadowList(t *testing.T) {
 	if testing.Short() {
 		return
 	}
-	// Leave just enough work for the sweep and first proof. The next
-	// position must fail without leaking the first checked row.
+	// Only the first row fits in the initial group. The /24 at index
+	// one needs an individual proof since its lower corner is blocked.
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -121,10 +121,14 @@ func TestShadowList(t *testing.T) {
 		t.Fatal(err)
 	}
 	cost := work{ctx, DefaultBudget - sweep.spent}
-	if _, err := proveShadow(&cost, data, all[1], 0); err != nil {
-		t.Fatal(err)
+	grouped, _, err := batchLabels(&cost, all[1])
+	if err != nil || len(grouped) < 2 || grouped[0] == nil || grouped[1] != nil {
+		t.Fatal("expected a group followed by an individual proof", err)
 	}
-	if r, err := CheckShadows(ctx, "..", path, DefaultBudget-cost.left); r != nil || err == nil || err.Error() != "budget exhausted" {
+	// Pay for the sweep, label selection and the first group only.
+	// Exhaustion at index one must not return the first checked row.
+	budget := DefaultBudget - cost.left + len(all[1])
+	if r, err := CheckShadows(ctx, "..", path, budget); r != nil || err == nil || err.Error() != "budget exhausted" {
 		t.Fatal("partial shadow list", r, err)
 	}
 }

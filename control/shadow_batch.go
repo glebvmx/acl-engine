@@ -43,18 +43,10 @@ func directlyApart(r, s rule) bool {
 	return false
 }
 
-// This is the sufficient test from encloses in Shadow.antt. Bounds
-// are half-open and ICMP has one canonical port pair.
+// Mirror encloses in Shadow.antt. Parsed CIDRs and port ranges are
+// half-open intervals. ICMP has a single canonical port pair.
 func directlyCovered(r, s rule) bool {
-	if r.protocol != s.protocol || r.bounds[0] != s.bounds[0] || r.bounds[1] != s.bounds[1] {
-		return false
-	}
-	for k := 2; k < 4; k++ {
-		if s.bounds[k].lo > r.bounds[k].lo || s.bounds[k].end < r.bounds[k].end {
-			return false
-		}
-	}
-	return true
+	return r.protocol == s.protocol && covers(s.bounds, r.bounds)
 }
 
 // Charge a complete prefix scan per search. A nil row requires an
