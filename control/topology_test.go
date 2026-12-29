@@ -255,8 +255,11 @@ func TestNetworkModels(t *testing.T) {
 	if testing.Short() {
 		t.Skip("requires Linux network namespaces")
 	}
-	for _, mode := range []string{"profile", "execution", "tracking", "dnat42000", "dnat42001", "dnat-reply", "routing", "routing6", "forwarding", "wire"} {
+	for _, mode := range []string{"profile", "execution", "tracking", "tracking-tcp", "dnat42000", "dnat42001", "dnat-reply", "routing", "routing6", "forwarding", "wire"} {
 		t.Run(mode, func(t *testing.T) {
+			if mode == "tracking-tcp" {
+				modelCase(t, "tracking", trackingTCPDocs(t), "PASS")
+			}
 			ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 			defer cancel()
 			runIsolated(t, ctx, kernelCase{Mode: mode}, "Completed isolated network checks "+mode)
@@ -281,6 +284,9 @@ func testNetwork(t *testing.T, ctx context.Context, run command, mode string) {
 	switch mode {
 	case "profile":
 		probeProfile(t, run)
+		return
+	case "tracking-tcp":
+		probeTrackingTCP(t, ctx, run)
 		return
 	case "wire":
 		probeWire(t, ctx, run)

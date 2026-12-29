@@ -34,6 +34,8 @@ For each declared choice the verifier requires a unique active route in both dir
 
 Go validates the input grammar, inventory, link state and pins. The proof uses the normalized policies, active routes and declared choices. For both legs of each choice, AnTT checks the selected row against its [position before sorting](routing.md#checking-the-selected-path). [TestForwarding](../control/forwarding_test.go) substitutes incorrect route indices for the original and reply legs.
 
+`optimal_legs` also checks both winners against the original normalized table for every choice. [The route tests](../control/route_origin_test.go) combine 32 destination ports on one IPv4 address with 128 routes, reject a missing best match on either leg and check stale evidence after tunnel withdrawal. Changing the generation alone cannot repair an inconsistent declared path.
+
 The [isolated router checks](../control/forwarding_test.go) compare UDP delivery, reverse translation and counters with Linux. `TestSplitForwarding/split0` and `TestSplitForwarding/split1` each start a fresh router. The first DNAT choice leaves on `wan0`, the second on `wan1`. Both replies enter on `wan0` and leave on `lan1`. After the NAT rule is removed and the filter changes, only the second allocation loses its reply.
 
 ## Limits

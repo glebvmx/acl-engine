@@ -24,19 +24,54 @@ func shadowModels(ctx context.Context, root string) (map[string]string, error) {
 	return models, nil
 }
 
-// This sufficient disjointness test mirrors separated in Shadow.antt.
-// In particular we do not use ports to separate ICMP matches.
+// Check the same four modules for a single result and every row of a
+// complete report. Read each file only once per pass. An empty ACL has
+// no proof rows and carries only the separately checked specification.
+func checkShadowModels(ctx context.Context, root, mode string, report object) error {
+	rows := []any{report}
+	if mode == "shadows" {
+		var ok bool
+		rows, ok = report["rules"].([]any)
+		if !ok || len(rows) > MaxRules {
+			return errors.New("expected shadow rows")
+		}
+		if len(rows) == 0 {
+			return nil
+		}
+	}
+	models, err := shadowModels(ctx, root)
+	if err != nil {
+		return err
+	}
+	for _, raw := range rows {
+		row, ok := raw.(object)
+		spec, _ := row["spec_sha256"].(string)
+		if !ok || spec != report["spec_sha256"] {
+			return errors.New("inconsistent shadow specifications")
+		}
+		for _, name := range shadowModules {
+			key := modelKey(name)
+			got, _ := row[key].(string)
+			if !validProofIDs(got) {
+				return errors.New("missing or invalid proof model digest: " + name)
+			}
+			if got != models[key] {
+				return errors.New("proof model changed: " + name)
+			}
+		}
+	}
+	return ctx.Err()
+}
+
+// Comparing half-open CIDR intervals is equivalent to checking for
+// disagreement on the shorter prefix in Shadow.antt.
 func directlyApart(r, s rule) bool {
 	if r.protocol != s.protocol {
 		return true
 	}
 	for i := range r.bounds {
 		a, b := r.bounds[i], s.bounds[i]
-		if i < 2 {
-			if a.end-a.lo == b.end-b.lo && a.lo != b.lo {
-				return true
-			}
-		} else if r.protocol != "icmp" && (a.end <= b.lo || b.end <= a.lo) {
+		if (i < 2 || r.protocol != "icmp") && (a.end <= b.lo || b.end <= a.lo) {
 			return true
 		}
 	}
@@ -51,7 +86,7 @@ func directlyCovered(r, s rule) bool {
 
 // Charge a complete prefix scan per search. A nil row requires an
 // individual proof at this position against the same ordered input.
-func batchLabel(cost *work, prefix []rule, r rule) (object, string, error) {
+func batchLabel(cost *work, prefix []rule, r rule, live point) (object, string, error) {
 	i := len(prefix)
 	if err := cost.spend(i + 1); err != nil {
 		return nil, "", err
@@ -70,27 +105,33 @@ func batchLabel(cost *work, prefix []rule, r rule) (object, string, error) {
 			return nil, "", err
 		}
 		b := overlapWitness(prefix, r)
-		if b == nil {
+		// The sweep supplies only a hint. Verify both membership and
+		// first-match order before asking AnTT to certify the packet.
+		// A rule hidden by a union has no winning cell. Even when the
+		// all-zero point lies inside that rule, a prior rule matches it.
+		if b == nil || !r.bounds.contains(live) {
 			return nil, "", nil
 		}
-		corner := r.bounds.corner()
 		for _, prior := range prefix {
-			if prior.protocol == r.protocol && prior.bounds.contains(corner) {
+			if prior.protocol == r.protocol && prior.bounds.contains(live) {
 				return nil, "", nil
 			}
 		}
-		l := witness(r.protocol, corner, winners{})
+		l := witness(r.protocol, live, winners{})
 		row := object{"index": i, "status": "PARTIAL", "witnesses": object{"blocked": barePacket(*b), "live": barePacket(l)}}
 		return row, format("(mixed %s %s)", packetTerm(*b), packetTerm(l)), nil
 	}
 	return object{"index": i, "status": "NONE", "witnesses": object{}}, "clear", nil
 }
 
-func batchLabels(cost *work, rules []rule) ([]object, []string, error) {
+func batchLabels(cost *work, rules []rule, live []point) ([]object, []string, error) {
+	if len(live) != len(rules) {
+		return nil, nil, errors.New("incomplete shadow sweep")
+	}
 	rows := make([]object, len(rules))
 	terms := make([]string, len(rules))
 	for i, r := range rules {
-		row, term, err := batchLabel(cost, rules[:i], r)
+		row, term, err := batchLabel(cost, rules[:i], r, live[i])
 		if err != nil {
 			return nil, nil, err
 		}
@@ -148,7 +189,7 @@ verified = checked
 	return proposal{object{}, claim, link, shadowModules[1:]}, nil
 }
 
-func checkedPositions(ctx context.Context, root string, data []byte, rules []rule, cost *work) ([]object, error) {
+func checkedPositions(ctx context.Context, root string, data []byte, rules []rule, live []point, cost *work) ([]object, error) {
 	if len(rules) == 0 {
 		return []object{}, nil
 	}
@@ -156,7 +197,7 @@ func checkedPositions(ctx context.Context, root string, data []byte, rules []rul
 	if err != nil {
 		return nil, err
 	}
-	rows, terms, err := batchLabels(cost, rules)
+	rows, terms, err := batchLabels(cost, rules, live)
 	if err != nil {
 		return nil, err
 	}

@@ -182,7 +182,8 @@ func CheckShadows(ctx context.Context, root, path string, budget int) (object, e
 		return nil, err
 	}
 	var meter traversalMeter
-	diff, err := compareTracked(ctx, all, budget, &meter)
+	live := make([]point, len(all[1]))
+	diff, err := compareCells(ctx, all, budget, &meter, live)
 	if err != nil {
 		return nil, err
 	}
@@ -193,7 +194,7 @@ func CheckShadows(ctx context.Context, root, path string, budget int) (object, e
 	if err != nil {
 		return nil, err
 	}
-	rows, err := checkedPositions(ctx, root, data, all[1], &cost)
+	rows, err := checkedPositions(ctx, root, data, all[1], live, &cost)
 	if err != nil {
 		return nil, err
 	}

@@ -152,24 +152,14 @@ func checkReportSpec(ctx context.Context, root string, report object) error {
 // Reject stale models before building. Compare the checked snapshot once
 // more after the proof to catch persistent changes during the build.
 func checkAnalysisModels(ctx context.Context, root, mode string, report object) error {
-	if mode != "equivalent" && mode != "remove" {
+	if mode != "verify" && mode != "equivalent" && mode != "remove" {
 		if err := checkReportSpec(ctx, root, report); err != nil {
 			return err
 		}
-		if mode == "shadows" {
-			rows, ok := report["rules"].([]any)
-			if !ok {
-				return errors.New("expected shadow rows")
-			}
-			for _, raw := range rows {
-				row, ok := raw.(object)
-				spec, _ := row["spec_sha256"].(string)
-				if !ok || spec != report["spec_sha256"] {
-					return errors.New("inconsistent shadow specifications")
-				}
-			}
+		if mode == "shadow" || mode == "shadows" {
+			return checkShadowModels(ctx, root, mode, report)
 		}
-		return nil
+		return checkOtherModels(ctx, root, mode, report)
 	}
 	spec, _ := report["spec_sha256"].(string)
 	var models proofModels

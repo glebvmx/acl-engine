@@ -153,5 +153,5 @@ outer:
 		proof += "pub approved : All policy policy_choices\napproved = cover policy policy_choices refl\n"
 	}
 	link := natImports + "from Rattle.check_acl.crate.proofs.Certificate use policy, policy_links, policy_zones, policy_choices, policy_hashes, " + claim + "\n" + model("submitted") + equalities("submitted", "policy", "", "_links", "_zones", "_choices", "_hashes") + modelConclusion(bad, "All submitted submitted_choices")
-	return proposal{info, proof, link, []string{"Network", "Interfaces", "Profile", "Translation"}}
+	return proposal{info, proof, link, analysisDeps["translation"]}
 }

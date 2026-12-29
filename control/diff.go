@@ -150,6 +150,12 @@ func compare(ctx context.Context, all policies, budget int) (Diff, error) {
 }
 
 func compareTracked(ctx context.Context, all policies, budget int, m *traversalMeter) (Diff, error) {
+	return compareCells(ctx, all, budget, m, nil)
+}
+
+// Only the whole-list shadow checker asks for a candidate packet per
+// winning rule. Keep the first cell in deterministic traversal order.
+func compareCells(ctx context.Context, all policies, budget int, m *traversalMeter, live []point) (Diff, error) {
 	cost := work{ctx, budget}
 	if m != nil {
 		defer func() { m.spent = budget - cost.left }()
@@ -199,6 +205,9 @@ func compareTracked(ctx context.Context, all policies, budget int, m *traversalM
 			covered.Add(&covered, vol)
 			w := g.first()
 			if r := w[1]; r != nil {
+				if live != nil && effective[r.index].Sign() == 0 {
+					live[r.index] = b.corner()
+				}
 				effective[r.index].Add(&effective[r.index], vol)
 			}
 			record := func(m map[string]Witness, key string) error {

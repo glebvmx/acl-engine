@@ -4,6 +4,8 @@
 
 The version labels below identify development milestones. The new commands are available from this checkout. Historical release archives and tags keep their original contents.
 
+The [0.0.8 review](review-v0.0.8.md) relates the new checks to all nine bounded milestones. It records the cost of the diagnostic sweep, label generation and group binding of a 1,024-rule fixture.
+
 The [0.0.7 review](review-v0.0.7.md) maps the new shadow, report and rejection checks to the limits below. See the [0.0.6 verification review](review-v0.0.6.md) for the cardinality theorem, ordered shadow proof, report versioning, five interruption points and new network checks. See the [0.0.5 evidence review](review-v0.0.5.md) for the new route, volume and backend proofs, report compatibility and recovery experiments.
 
 ## What to test
@@ -29,7 +31,7 @@ The [0.0.7 review](review-v0.0.7.md) maps the new shadow, report and rejection c
 | v0.8.0 and v0.9.0 | [Compile the IPv6 example](execution.md#compile-a-dual-stack-acl) | The result identifies rule 2. Altering an earlier IPv4 branch in both generated modules fails the structural check even when the query cannot reach it. The profile fixture compares Go execution with Linux counters. |
 | v0.10.0 through v0.12.0 | [TestSplitForwarding](../control/topology_test.go) and [TestForwarding](../control/forwarding_test.go) | Each DNAT destination uses its own output. The two established replies follow the same asymmetric return path. A changed filter blocks only the second reply. The proof identifies allocation 1 and the missing management permit. |
 
-The compiler proof covers every normalized entry list. The Linux observations cover the tested packets. The lost-response case keeps the writer alive. Separate runs interrupt both the writer and the guest before submission, before readback and after readback. They check the service removed by the candidate on TCP port 2223 alongside the protected service on port 2222. The [four recovery checks](backend.md#recovery-tests) also cover the public API, writer death, TCP return-path failure and an abrupt guest power cut. To extend these results to an installation, repeat the [platform tests](gateway.md#remaining-platform-tests) against an authenticated snapshot with a separate management endpoint.
+The compiler proof covers every normalized entry list. The Linux observations cover the tested packets. The lost-response case keeps the writer alive. Separate runs interrupt both the writer and the guest before submission, before readback and after readback. They check the service removed by the candidate on TCP port 2223 alongside the protected service on port 2222. The [five recovery checks](backend.md#recovery-tests) also cover the public API, writer death, TCP return-path failure, interrupted rollback and an abrupt guest power cut. To extend these results to an installation, repeat the [platform tests](gateway.md#remaining-platform-tests) against an authenticated snapshot with a separate management endpoint.
 
 ## Tracked forwarding
 

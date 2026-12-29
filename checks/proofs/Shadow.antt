@@ -129,34 +129,6 @@ removal f valid full p h =
   let eq = removal_index f valid full p h in
   (grind_qf (h.4), grind_qf (h.4), grind_qf)
 
--- Direct certificates for consecutive positions in the original list.
--- These are sufficient tests. Inconclusive cases use the individual proofs.
-
-abbrev different : ℕ → ℕ → ℕ → ℕ → Bool
-different a k b j = eqb k j && not (eqb (a / 2 ^ (32 - k)) (b / 2 ^ (32 - j)))
-
-abbrev separated : Rule → Rule → Bool
-separated r s = not (eqb r.protocol s.protocol) ||
-  (not (eqb r.protocol 1) &&
-    (ltb r.dport_hi s.dport_lo || ltb s.dport_hi r.dport_lo ||
-     ltb r.sport_hi s.sport_lo || ltb s.sport_hi r.sport_lo)) ||
-  different r.src r.src_prefix s.src s.src_prefix ||
-  different r.dst r.dst_prefix s.dst s.dst_prefix
-
-no_hit : (p : Packet) (r s : Rule) → matches p r ≡ true →
-    separated r s ≡ true → matches p s ≡ false
-no_hit p r s h apart = grind_qf
-
-abbrev apart : Rule → List Rule → Bool
-apart r [] = true
-apart r (s ∷ ss) = separated r s && apart r ss
-
-no_earlier : (p : Packet) (r : Rule) (rs : List Rule) → matches p r ≡ true →
-    apart r rs ≡ true → earlier p rs ≡ false
-no_earlier p r [] hit ok = refl
-no_earlier p r (s ∷ ss) hit ok =
-  grind_qf (no_hit p r s hit grind_qf, no_earlier p r ss hit grind_qf)
-
 -- The same quotient argument as shorter in proofs/Indexed.antt.
 -- Removing b - a address bits from the finer block number gives
 -- the coarser block number, including the endpoints /0 and /32.
@@ -169,6 +141,45 @@ nested x inner outer a b le hit inside =
         div-div-eq-div-mul v (2 ^ (32 - b)) (2 ^ (b - a))
         ∙ ap (λ z. v / z) (sym (pow-add 2 (32 - b) (b - a)) ∙ ap (λ z. 2 ^ z) widths) in
   grind_qf (sym (shrink x) ∙ ap (λ v. v / 2 ^ (b - a)) fine ∙ shrink inner)
+
+-- CIDRs with a common address agree on the shorter prefix. Use the
+-- shared packet address as the intermediate address in nested.
+abbrev different : ℕ → ℕ → ℕ → ℕ → Bool
+different a k b j = cond (leb k j) (not (same_block b a k)) (not (same_block a b j))
+
+common : (x a k b j : ℕ) → same_block x a k ≡ true → same_block x b j ≡ true →
+    different a k b j ≡ false
+common x a k b j left right =
+  choose (leb k j)
+    (λ le. grind_qf (nested b x a k j grind_qf grind_qf left))
+    (λ gt. grind_qf (nested a x b j k grind_qf grind_qf right))
+
+abbrev separated : Rule → Rule → Bool
+separated r s = not (eqb r.protocol s.protocol) ||
+  (not (eqb r.protocol 1) &&
+    (ltb r.dport_hi s.dport_lo || ltb s.dport_hi r.dport_lo ||
+     ltb r.sport_hi s.sport_lo || ltb s.sport_hi r.sport_lo)) ||
+  different r.src r.src_prefix s.src s.src_prefix ||
+  different r.dst r.dst_prefix s.dst s.dst_prefix
+
+no_hit : (p : Packet) (r s : Rule) → matches p r ≡ true →
+    separated r s ≡ true → matches p s ≡ false
+no_hit p r s h apart =
+  choose (matches p s)
+    (λ hit. grind_qf (
+      common p.src r.src r.src_prefix s.src s.src_prefix grind_qf grind_qf,
+      common p.dst r.dst r.dst_prefix s.dst s.dst_prefix grind_qf grind_qf))
+    (λ miss. miss)
+
+abbrev apart : Rule → List Rule → Bool
+apart r [] = true
+apart r (s ∷ ss) = separated r s && apart r ss
+
+no_earlier : (p : Packet) (r : Rule) (rs : List Rule) → matches p r ≡ true →
+    apart r rs ≡ true → earlier p rs ≡ false
+no_earlier p r [] hit ok = refl
+no_earlier p r (s ∷ ss) hit ok =
+  grind_qf (no_hit p r s hit grind_qf, no_earlier p r ss hit grind_qf)
 
 -- An earlier rule with enclosing address blocks and port ranges
 -- covers the target regardless of either action. ICMP ignores ports.

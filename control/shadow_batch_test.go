@@ -88,12 +88,13 @@ func TestShadowScale(t *testing.T) {
 				}
 				ctx := context.Background()
 				var meter traversalMeter
-				diff, err := compareTracked(ctx, all, DefaultBudget, &meter)
+				live := make([]point, len(all[1]))
+				diff, err := compareCells(ctx, all, DefaultBudget, &meter, live)
 				if err != nil {
 					t.Fatal(err)
 				}
 				cost := work{ctx, DefaultBudget - meter.spent}
-				rows, terms, err := batchLabels(&cost, all[1])
+				rows, terms, err := batchLabels(&cost, all[1], live)
 				if err != nil || rows == nil || !sameShadowLabels(rows, len(all[1]), diff.Shadowing) {
 					t.Fatal("incomplete generation", err)
 				}
@@ -110,7 +111,7 @@ func TestShadowScale(t *testing.T) {
 				charges := make([]int, len(rows))
 				for i, r := range all[1] {
 					start := probe.left
-					row, term, err := batchLabel(&probe, all[1][:i], r)
+					row, term, err := batchLabel(&probe, all[1][:i], r, live[i])
 					charges[i] = start - probe.left
 					if err != nil || charges[i] <= 0 || !sameJSON(row, rows[i]) || term != terms[i] {
 						t.Fatal("position", i, err)
@@ -169,7 +170,7 @@ func TestShadowScale(t *testing.T) {
 						if err := os.WriteFile(report, encodeTest(t, result), 0600); err != nil {
 							t.Fatal(err)
 						}
-						if status, err := Recheck(ctx, "..", "shadows", []string{path}, report, DefaultBudget); status != "" || err == nil || err.Error() != "report differs from fresh verification" {
+						if status, err := Recheck(ctx, "..", "shadows", []string{path}, report, DefaultBudget); status != "" || err == nil || err.Error() != "proof model changed: Shadow" {
 							t.Fatal("stale row", status, err)
 						}
 					}
@@ -198,7 +199,11 @@ func TestShadowBatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	cost := work{ctx, DefaultBudget}
-	rows, terms, err := batchLabels(&cost, all[0])
+	live := make([]point, len(all[0]))
+	if _, err := compareCells(ctx, policies{nil, all[0]}, DefaultBudget, nil, live); err != nil {
+		t.Fatal(err)
+	}
+	rows, terms, err := batchLabels(&cost, all[0], live)
 	if err != nil || len(rows) != 6 {
 		t.Fatal(err, rows)
 	}
@@ -206,6 +211,14 @@ func TestShadowBatch(t *testing.T) {
 		ref, err := shadowProof(ctx, data, i, DefaultBudget)
 		if err != nil || !sameJSON(row, ref.report) {
 			t.Fatal(i, row, ref.report, err)
+		}
+	}
+	// A stale winning cell must not become a mixed label. Check both
+	// another rule's winning cell and an out-of-domain candidate.
+	for _, bad := range []point{live[0], {ipEnd, 0, 0, 0}} {
+		row, term, err := batchLabel(&cost, all[0][:1], all[0][1], bad)
+		if err != nil || row != nil || term != "" {
+			t.Fatal("invalid live witness", bad, row, err)
 		}
 	}
 	dir := t.TempDir()
@@ -249,6 +262,9 @@ func TestShadowBatch(t *testing.T) {
 	}
 	rejectProof(t, p, strings.Replace(p.claim, list(terms), list(terms[:len(terms)-1]), 1), p.binding, "checked")
 	rejectProof(t, p, strings.Replace(p.claim, terms[1], "clear", 1), p.binding, "checked")
+	bad := packetTerm(witness("tcp", live[0], winners{}))
+	good := packetTerm(witness("tcp", live[1], winners{}))
+	rejectProof(t, p, strings.Replace(p.claim, good, bad, 1), p.binding, "checked")
 }
 
 func scanAndRecheckShadows(t *testing.T, name, path string, budget int) []object {
@@ -294,12 +310,13 @@ func checkManyContainedShadows(t *testing.T) {
 		t.Fatal(err)
 	}
 	var meter traversalMeter
-	diff, err := compareTracked(ctx, all, DefaultBudget, &meter)
+	live := make([]point, len(all[1]))
+	diff, err := compareCells(ctx, all, DefaultBudget, &meter, live)
 	if err != nil {
 		t.Fatal(err)
 	}
 	cost := work{ctx, DefaultBudget - meter.spent}
-	rows, terms, err := batchLabels(&cost, all[1])
+	rows, terms, err := batchLabels(&cost, all[1], live)
 	if err != nil || !sameShadowLabels(rows, len(input), diff.Shadowing) {
 		t.Fatal("incomplete nested group", err)
 	}
@@ -324,18 +341,19 @@ func checkManyContainedShadows(t *testing.T) {
 	// Charge one complete prefix scan per label and a single group binding.
 	labels := len(input) * (len(input) + 1) / 2
 	needed := meter.spent + labels + len(input)
-	if cost.left != DefaultBudget-meter.spent-labels || needed > DefaultBudget {
+	const exact = 30439
+	if meter.spent != 22055 || labels != 8256 || needed != exact || cost.left != DefaultBudget-meter.spent-labels || needed > DefaultBudget {
 		t.Fatal("incorrect nested scan charges", cost.left, needed)
 	}
 	t.Logf("many-contained sweep=%d labels=%d group=%d total=%d claim=%d binding=%d", meter.spent, labels, len(input), needed, len(group.claim), len(group.binding))
 	// Leave one unit too little to bind the complete group after the sweep.
-	if result, err := CheckShadows(ctx, "..", path, needed-1); result != nil || err == nil || err.Error() != "budget exhausted" {
+	if result, err := CheckShadows(ctx, "..", path, exact-1); result != nil || err == nil || err.Error() != "budget exhausted" {
 		t.Fatal("expected exhaustion without a partial report", needed, err)
 	}
 	if testing.Short() {
 		return
 	}
-	got := scanAndRecheckShadows(t, "many-contained", path, needed)
+	got := scanAndRecheckShadows(t, "many-contained", path, exact)
 	if !sameShadowLabels(got, len(input), diff.Shadowing) {
 		t.Fatal("incorrect nested result")
 	}
@@ -382,12 +400,13 @@ func TestMixedShadows(t *testing.T) {
 			}
 			rules := all[1]
 			var meter traversalMeter
-			diff, err := compareTracked(ctx, all, DefaultBudget, &meter)
+			live := make([]point, len(rules))
+			diff, err := compareCells(ctx, all, DefaultBudget, &meter, live)
 			if err != nil {
 				t.Fatal(err)
 			}
 			budget := work{ctx, DefaultBudget - meter.spent}
-			rows, terms, err := batchLabels(&budget, rules)
+			rows, terms, err := batchLabels(&budget, rules, live)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -449,9 +468,15 @@ func checkNestedCIDRBounds(t *testing.T) {
 			rules[bits].bounds[axis] = b
 		}
 		for outer, s := range rules {
+			low := s
+			low.bounds[axis] = interval{0, s.bounds[axis].end - s.bounds[axis].lo}
 			for inner, r := range rules {
-				if directlyCovered(r, s) != (outer <= inner) {
+				if directlyCovered(r, s) != (outer <= inner) || directlyApart(r, s) {
 					t.Fatal("prefix containment", axis, outer, inner)
+				}
+				apart := outer > 0 && inner > 0
+				if directlyApart(r, low) != apart || directlyApart(low, r) != apart {
+					t.Fatal("disjoint prefixes", axis, outer, inner)
 				}
 			}
 		}
@@ -499,6 +524,7 @@ func checkNestedCIDRBounds(t *testing.T) {
 			if _, err := p.check(context.Background(), "..", documents{"acl": data}); err != nil {
 				t.Fatal(err)
 			}
+			rejectProof(t, p, strings.Replace(p.claim, list([]string{"clear", "hidden"}), list([]string{"clear", "clear"}), 1), p.binding, "checked")
 			valid = p
 		} else {
 			rejectProof(t, valid, p.claim, p.binding, "checked")
@@ -524,7 +550,7 @@ func TestHiddenLabels(t *testing.T) {
 	}
 	rules := all[0]
 	cost := work{ctx, DefaultBudget}
-	rows, terms, err := batchLabels(&cost, rules)
+	rows, terms, err := batchLabels(&cost, rules, make([]point, len(rules)))
 	if err != nil || strings.Join(terms, ",") != "clear,hidden,clear,hidden" {
 		t.Fatal(terms, err)
 	}

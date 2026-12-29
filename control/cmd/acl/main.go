@@ -22,6 +22,8 @@ const help = `Rattle ACL Engine
 Usage: acl COMMAND [options] FILES...
 
   recheck      MODEL INPUTS... REPORT        Repeat a check and compare the full report
+  recheck      -generation N [-namespace ID] backend CURRENT CANDIDATE OPERATOR RUNNING REPORT
+                                             Reproduce the original exact or counter report
   measure      CURRENT CANDIDATE OPERATOR    Check exact IPv4 volumes with AnTT
   diff         CURRENT CANDIDATE OPERATOR    Diagnostic changes and witnesses
   verify       CURRENT CANDIDATE OPERATOR    Check a policy change with AnTT (v2)
@@ -34,6 +36,7 @@ Usage: acl COMMAND [options] FILES...
 
 Other models: profile, replay, execution, tracking, translation, routing, forwarding.
 For recheck use the original operands, including any indices, then the report.
+Use positive decimal IDs without leading zeros. Omit -namespace for exact reports.
 Use -root DIR and -budget N after the command and before input paths.
 Use acl version for component versions. See docs/go.md for formats and exits.
 A diagnostic diff never authorizes a change. No command installs rules.
@@ -72,9 +75,23 @@ func run(ctx context.Context, args []string, out io.Writer) int {
 	fs.SetOutput(io.Discard)
 	root := fs.String("root", ".", "repository root")
 	budget := fs.Int("budget", acl.DefaultBudget, "work units")
-	var generation uint64
-	if args[0] == "backend" {
-		fs.Uint64Var(&generation, "generation", 0, "running configuration generation")
+	var generation, namespace uint64
+	if args[0] == "backend" || args[0] == "recheck" {
+		// Preserve the backend flag's base-0 generation syntax on recheck.
+		positive := func(dst *uint64, base int) func(string) error {
+			return func(value string) error {
+				n, err := strconv.ParseUint(value, base, 64)
+				if err != nil || n == 0 || *dst != 0 {
+					return usage
+				}
+				*dst = n
+				return nil
+			}
+		}
+		fs.Func("generation", "original configuration generation", positive(&generation, 0))
+		if args[0] == "recheck" {
+			fs.Func("namespace", "original namespace for a counter report", positive(&namespace, 10))
+		}
 	}
 	if fs.Parse(args[1:]) != nil {
 		return unknown(usage)
@@ -85,7 +102,20 @@ func run(ctx context.Context, args []string, out io.Writer) int {
 			return unknown(usage)
 		}
 		n := fs.NArg() - 1
-		status, err := acl.Recheck(ctx, *root, fs.Arg(0), fs.Args()[1:n], fs.Arg(n), *budget)
+		var status string
+		var err error
+		if fs.Arg(0) == "backend" {
+			if n != 5 || generation == 0 {
+				return unknown(usage)
+			}
+			live := acl.LiveFiles{Files: acl.Files{Current: fs.Arg(1), Candidate: fs.Arg(2), Operator: fs.Arg(3)}, Running: fs.Arg(4), Generation: generation}
+			status, err = acl.RecheckLive(ctx, *root, live, namespace, fs.Arg(n), *budget)
+		} else {
+			if generation != 0 || namespace != 0 {
+				return unknown(usage)
+			}
+			status, err = acl.Recheck(ctx, *root, fs.Arg(0), fs.Args()[1:n], fs.Arg(n), *budget)
+		}
 		if err != nil {
 			return unknown(err)
 		}

@@ -30,6 +30,23 @@ On a checked policy violation both live APIs return a `*control.Rejection` with 
 
 The checker validates the policy witness. The caller must authenticate the snapshot and keep the toolchain stable. The [rejection tests](../control/backend_test.go) distinguish two generations and two namespaces and check for changed proof inputs. FAIL carries no transaction or transaction digest. Missing evidence or component drift prevents a checked rejection. UNKNOWN has no witness.
 
+## Recheck a backend report
+
+Save the original four files and the complete approval or rejection JSON. Supply the trusted generation independently. For the exact comparison use
+
+```sh
+.work/acl backend -generation 1 examples/current.json examples/approved.json \
+    examples/operator.json examples/backend-running.json >.work/decision.json
+.work/acl recheck -generation 1 backend examples/current.json examples/approved.json \
+    examples/operator.json examples/backend-running.json .work/decision.json
+```
+
+For a counter report, add `-namespace ID` before `backend` using the original positive decimal namespace ID. Both commands read generations using Go integer syntax. Use decimal without leading zeros to avoid octal interpretation. Each flag may appear only once. In Go call [`control.RecheckLive(ctx, root, files, namespace, reportPath, budget)`](../control/live_recheck.go) with `LiveFiles.Generation` set. Zero namespace in Go selects exact mode. The CLI requires omitting the flag for that mode.
+
+A match returns PASS (exit 0) or FAIL (exit 1). Any error, mismatch or limit returns an error in Go and UNKNOWN (exit 2) in the CLI. Each policy or operator file is limited to 1 MiB. The report and running listing are each limited to 4 MiB. Preserve the exact input bytes, including counter values. Only `CounterApproval.Consume` can accept a refreshed listing with increasing counters.
+
+Keep the inputs, report and toolchain stable during verification. A recheck repeats the decision and compares the entire JSON object. It issues no transaction or grant. A historical PASS can still be reproduced after rollback. It says nothing about the current namespace or whether the caller consumed the original approval.
+
 ## Exact profile
 
 The caller must supply the entire output of `nft -nj list ruleset` for an exclusively controlled namespace, plus a trusted positive generation number. Supplying an excerpt cannot establish exclusivity. The permitted configuration has exactly one IPv4 table, one input filter chain at priority zero with a drop policy, an initial visible-fragment drop, ordered TCP, UDP or ICMP rules, and an unmatched-packet counter. Each ACL rule has the comparisons, counter and terminal verdict in the [documented order](linux.md#supported-transaction).

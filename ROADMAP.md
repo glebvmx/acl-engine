@@ -2,6 +2,8 @@
 
 [Project](README.md) · [Verification guide](docs/verification.md) · [Contributing](CONTRIBUTING.md)
 
+[**Engine 0.0.8**](docs/roadmap-v0.0.8.md) · [Evidence and limits](docs/review-v0.0.8.md). The 15 checks cover mixed-prefix shadow proofs, route selection against the original table and [backend report verification](docs/backend.md#recheck-a-backend-report). The nine bounded milestones retain their scope.
+
 [**Engine 0.0.7**](docs/release-v0.0.7.md) · [15 verification criteria](docs/roadmap-v0.0.7.md) · [Evidence and limits](docs/review-v0.0.7.md). The engine groups proofs for nested IPv4 rules, checks the shared specification on every report recheck and identifies rejected backend attempts. The nine bounded milestones retain their scope.
 
 [**Engine 0.0.6**](docs/roadmap-v0.0.6.md) · [Evidence and limits](docs/review-v0.0.6.md). The 15 checks cover grouped shadow proofs, analytical report identity, interrupted checkpoint creation and the nine bounded milestones.
@@ -44,7 +46,7 @@ The [Go control plane](docs/go.md) handles policy comparison, proof generation, 
 | v0.7.1 | Verification hardening | Checked | [Snapshot and rollback tests](control/verify_test.go), [full-size equivalence](control/certificate_test.go) and [measurements](docs/scaling.md). |
 | v0.8.0 | Extended packet model | Checked within limits | [Dual-stack proofs, replay and interface tests](docs/profile.md) cover stateless decisions. [ACL compilation](docs/execution.md#compile-a-dual-stack-acl) preserves the winning index and verdict. Live integration remains outside this profile. |
 | v0.9.0 | nftables execution model | Checked within limits | [Hook semantics, checked traces and router tests](docs/execution.md) cover finite filter programs. A generated ACL chain is checked against every source entry. |
-| v0.10.0 | Stateful verification | Checked within limits | [Observation coverage and session continuity](docs/tracking.md) include asymmetric replies and filter changes on established UDP entries in isolation. |
+| v0.10.0 | Stateful verification | Checked within limits | [Observation coverage and session continuity](docs/tracking.md) include asymmetric replies and filter changes on established UDP and TCP connections in isolation. |
 | v0.11.0 | NAT verification | Checked within limits | [Fixed IPv4 bindings, reverse proofs and namespace tests](docs/translation.md) cover distinct DNAT outputs and asymmetric reply paths. |
 | v0.12.0 | Routing-aware verification | Checked within limits | [Route coverage, IPIP withdrawal and fallback](docs/routing.md) use independently pinned route generations. Each forwarding choice checks both route outputs. |
 | v1.0.0 | Verified nftables backend | Checked within limits | [Standalone library](docs/library.md) and [versioned IPv4 input backend](docs/backend.md) with composed proofs, snapshot binding, single-use approvals and [recovery after a virtual power cut](docs/backend.md#recovery-tests). |

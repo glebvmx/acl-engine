@@ -28,6 +28,8 @@ Use a canonical destination CIDR and unsigned 32-bit metric. A local route has a
 
 The second module binds the normalized table, packet, inventory, policies and input hashes. Go reads the documents again and retains the rows in source order. AnTT checks that `picked` on the ranked table equals the row at the reported zero-based index in the original order, including its source index, prefix, metric and active outputs. [TestRouteOrigin](../control/paths_test.go) swaps two routes with the same output and different metrics and checks that a stale index fails.
 
+`source_best` independently compares that row with every other eligible row of the original normalized list, skipping just the selected position. [TestRouteOmission](../control/route_origin_test.go) removes the best route from both ranked copies and substitutes a real row with the same output. The source list stays fixed. Both the IPv4 and IPv6 proofs must fail. Parsing and normalization of raw input remain in Go.
+
 Route collection, parsing, hashing and projection of link availability remain trusted. [TestRouteSelection and TestRouteValidation](../control/paths_test.go) cover local delivery, IPv6, stale generations, missing paths, ties and a forbidden multipath alternative. The [isolated IPv4 router fixture](../control/topology_test.go) checks a local route and compares kernel forwarding lookups as two IPIP links are withdrawn.
 
 ## IPv6 fallback and multipath

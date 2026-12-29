@@ -54,7 +54,7 @@ func TestEngineCLI(t *testing.T) {
 		var out bytes.Buffer
 		var meta map[string]string
 		if run(ctx, []string{flag}, &out) != 0 || json.Unmarshal(out.Bytes(), &meta) != nil ||
-			meta["name"] != "Rattle ACL Engine" || meta["version"] != "0.0.7" ||
+			meta["name"] != "Rattle ACL Engine" || meta["version"] != "0.0.8" ||
 			meta["kind"] != "version" || len(meta) != 5 {
 			t.Fatal(flag, out.String())
 		}

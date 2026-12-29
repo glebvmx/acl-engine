@@ -47,7 +47,7 @@ type proofModels struct {
 // Analytical reports expose the same model fields as verify. Translate the
 // public packet_sets_sha256 spelling to the checker's module key here.
 func (p proofModels) requireCurrent(ctx context.Context, root, spec string, removal *string) error {
-	names := []string{"Coverage", "Input", "PacketSets", "Spec"}
+	names := []string{"Spec", "Coverage", "Input", "PacketSets"}
 	pins := map[string]string{
 		modelKey("Coverage"):   p.Coverage,
 		modelKey("Input"):      p.Model,

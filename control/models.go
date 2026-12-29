@@ -110,6 +110,36 @@ type proposal struct {
 	deps           []string
 }
 
+// Use the same dependencies to construct a proof and to reject stale
+// reports before rebuilding it. The checker always includes Coverage.
+var analysisDeps = map[string][]string{
+	"measure":     {"Input", "Measure"},
+	"profile":     {"Network", "Interfaces", "Profile"},
+	"tracking":    {"Network", "Interfaces", "Profile", "Tracking"},
+	"execution":   {"Network", "Interfaces", "Profile", "Execution"},
+	"translation": {"Network", "Interfaces", "Profile", "Translation"},
+	"routing":     {"Network", "Interfaces", "Profile", "Routing"},
+	"forwarding":  {"Network", "Interfaces", "Profile", "Tracking", "Routing", "Translation", "Forwarding"},
+}
+
+func checkOtherModels(ctx context.Context, root, mode string, report object) error {
+	deps, ok := analysisDeps[mode]
+	if !ok {
+		return errors.New("unsupported recheck mode")
+	}
+	names := append([]string{"Coverage"}, deps...)
+	pins := make(map[string]string, len(names))
+	for _, name := range names {
+		key := modelKey(name)
+		pin, _ := report[key].(string)
+		if !validProofIDs(pin) {
+			return errors.New("missing or invalid proof model digest: " + name)
+		}
+		pins[key] = pin
+	}
+	return requireModels(ctx, root, pins, names...)
+}
+
 func (p proposal) check(ctx context.Context, root string, d documents) (object, error) {
 	ids, err := checkModel(ctx, root, []byte(p.claim), []byte(p.binding), p.deps...)
 	if err != nil {
@@ -190,14 +220,15 @@ func Inspect(ctx context.Context, root, mode string, paths []string, budget int)
 		if err := json.Unmarshal(prior, &report); err != nil {
 			return nil, err
 		}
-		if err := checkReportSpec(ctx, root, report); err != nil {
+		if err := checkAnalysisModels(ctx, root, "profile", report); err != nil {
 			return nil, err
 		}
 		out, err := p.check(ctx, root, d)
 		if err != nil {
 			return nil, err
 		}
-		for _, key := range []string{"spec_sha256", "coverage_sha256", "network_sha256", "interfaces_sha256", "profile_sha256"} {
+		for _, name := range append([]string{"Spec", "Coverage"}, p.deps...) {
+			key := modelKey(name)
 			if v, ok := report[key]; !ok || v != out[key] {
 				return nil, errors.New("stale model digest")
 			}

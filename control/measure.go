@@ -112,5 +112,5 @@ size_%[1]s = sym (checked_cardinality %[1]s (normalized submitted) tcp udp icmp 
 `, pred, value)
 	}
 	info := object{"schema": "ipv4-volumes/v1", "counts": counts, "impact": impact, "leaves": p.leaves}
-	return proposal{info, proof.String(), link.String(), []string{"Input", "Measure"}}, nil
+	return proposal{info, proof.String(), link.String(), analysisDeps["measure"]}, nil
 }

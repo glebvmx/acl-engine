@@ -5,7 +5,7 @@ package control
 const forwardingImports = trackingImports + `from Rattle.check_acl.crate.proofs.Translation use Choice, dnat, snat, masquerade
 from Rattle.check_acl.crate.proofs.Routing use Route, picked, at_position
 from Rattle.check_acl.crate.proofs.Forwarding use
-  original_leg, return_leg, aligned, Protected, approve_forward, deny_forward
+  original_leg, return_leg, aligned, optimal_legs, Protected, approve_forward, deny_forward
 `
 
 // FORWARD runs after destination translation and before source translation.
@@ -28,7 +28,7 @@ func forwardModel(d documents, name string) string {
 	source := sourceRoutes(v, d["routes"])
 	table := source.ranked()
 	term += format("abbrev pub %s_table : List Route\n%s_table = %s\n", name, name, table.term())
-	term += format("abbrev %s_source : List Route\n%s_source = %s\n", name, name, source.term())
+	term += format("abbrev pub %s_source : List Route\n%s_source = %s\n", name, name, source.term())
 	var refs []string
 	for i, c := range mappings(v, d["bindings"]) {
 		k := format("%s_choice_%d", name, i)
@@ -108,7 +108,12 @@ denied = deny_forward snapshot snapshot_table snapshot_choices refl
 		symbols = "denied, witness, context"
 		conclusion = bad.refute("submitted_"+label, true) + "pub refused : Protected submitted submitted_table submitted_choices → ⊥\nrefused = denied\n"
 	}
-	link := forwardingImports + "from Rattle.check_acl.crate.proofs.Certificate use snapshot, snapshot_hashes, snapshot_new_links, snapshot_new_zones, snapshot_choices, snapshot_table, snapshot_network_hashes, " + symbols + "\n"
-	link += forwardModel(d, "submitted") + equalities("submitted", "snapshot", "", "_hashes", "_new_links", "_new_zones", "_choices", "_table", "_network_hashes") + conclusion
-	return proposal{info, claim, link, []string{"Network", "Interfaces", "Profile", "Tracking", "Routing", "Translation", "Forwarding"}}
+	link := forwardingImports + "from Rattle.check_acl.crate.proofs.Certificate use snapshot, snapshot_hashes, snapshot_new_links, snapshot_new_zones, snapshot_choices, snapshot_table, snapshot_source, snapshot_network_hashes, " + symbols + "\n"
+	link += forwardModel(d, "submitted") + equalities("submitted", "snapshot", "", "_hashes", "_new_links", "_new_zones", "_choices", "_table", "_source", "_network_hashes")
+	link += `pub forward_optimal : optimal_legs original_leg submitted_table submitted_source submitted_choices ≡ true
+forward_optimal = refl
+pub return_optimal : optimal_legs return_leg submitted_table submitted_source submitted_choices ≡ true
+return_optimal = refl
+` + conclusion
+	return proposal{info, claim, link, analysisDeps["forwarding"]}
 }

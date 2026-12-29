@@ -39,9 +39,10 @@ func checkLiveEvents(t *testing.T, ctx context.Context, mode string, live LiveFi
 	old, next := []byte("[]"), eventPolicy(t)
 	write(live.Current, old)
 	write(live.Candidate, next)
-	write(live.Operator, encodeTest(t, object{
+	authorized := encodeTest(t, object{
 		"exceptions": json.RawMessage(next), "management": []object{}, "forbidden": []object{},
-	}))
+	})
+	write(live.Operator, authorized)
 	before := listing()
 	bad := bytes.Replace(before.Listing, []byte(`"input"`), []byte(`"forward"`), 1)
 	if bytes.Equal(bad, before.Listing) {
@@ -67,9 +68,25 @@ func checkLiveEvents(t *testing.T, ctx context.Context, mode string, live LiveFi
 		t.Fatal("expected a specific rejection of the forward hook", err)
 	}
 	write(live.Running, before.Listing)
+	var namespace uint64
+	if mode == "counters" {
+		namespace = before.Namespace
+	}
+	write(live.Operator, []byte(`{"exceptions":[],"management":[],"forbidden":[]}`))
+	if err := verify(); !errors.As(err, &rejection) || rejection.Code != 1 ||
+		exact.Report() != nil || counters.Report() != nil {
+		t.Fatal("expected denied change without a grant", err)
+	}
+	checkLiveReplay(t, ctx, live, namespace, rejection.Report, "FAIL")
+	write(live.Operator, authorized)
 	if err := verify(); err != nil {
 		t.Fatal(err)
 	}
+	report := exact.Report()
+	if mode == "counters" {
+		report = counters.Report()
+	}
+	saved := checkLiveReplay(t, ctx, live, namespace, report, "PASS")
 	if err := enc.Encode("refresh"); err != nil {
 		t.Fatal(err)
 	}
@@ -78,6 +95,11 @@ func checkLiveEvents(t *testing.T, ctx context.Context, mode string, live LiveFi
 		t.Fatal("wrong refresh")
 	}
 	write(live.Running, fresh.Listing)
+	if mode == "counters" {
+		if status, err := RecheckLive(ctx, "..", live, namespace, saved, DefaultBudget); err == nil || status != "" {
+			t.Fatal("audit accepted a refreshed counter snapshot", status, err)
+		}
+	}
 	var tx []byte
 	var err error
 	if mode == "exact" {
@@ -91,6 +113,13 @@ func checkLiveEvents(t *testing.T, ctx context.Context, mode string, live LiveFi
 	}
 	if err != nil {
 		t.Fatal(err)
+	}
+	if mode == "exact" {
+		if again, e := exact.Consume(ctx, live, report); e == nil || again != nil {
+			t.Fatal("exact grant used twice")
+		}
+	} else if again, _, e := counters.Consume(ctx, live, fresh.Namespace, report); e == nil || again != nil {
+		t.Fatal("counter grant used twice")
 	}
 	rollback, err := expectedBatch(old)
 	if err != nil {

@@ -173,7 +173,7 @@ func TestRecheckCLI(t *testing.T) {
 				original := m["coverage_sha256"]
 				m["coverage_sha256"] = encode(t, fmt.Sprintf("%x", sha256.Sum256([]byte("old model"))))
 				store(t, encode(t, m))
-				if !bytes.Contains(check(t, args, 2), []byte("report differs")) {
+				if !bytes.Contains(check(t, args, 2), []byte("proof model changed: Coverage")) {
 					t.Fatal("wrong stale model diagnostic")
 				}
 				m["coverage_sha256"] = original
@@ -184,7 +184,11 @@ func TestRecheckCLI(t *testing.T) {
 				t.Fatal(err)
 			}
 			store(t, raw)
-			if !bytes.Contains(check(t, args, 2), []byte("report differs")) {
+			reason := "report differs"
+			if c.field == "profile_sha256" || c.field == "tracking_sha256" {
+				reason = "missing or invalid proof model digest"
+			}
+			if !bytes.Contains(check(t, args, 2), []byte(reason)) {
 				t.Fatal("wrong rejection")
 			}
 		})

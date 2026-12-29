@@ -161,7 +161,9 @@ func TestSingleWriter(t *testing.T) {
 		if err := json.NewDecoder(os.Stdin).Decode(&obs); err != nil {
 			t.Fatal(err)
 		}
-		rollback := checkSavedState(t, ".", obs, "candidate")
+		dir := os.Getenv("ACL_TEST_CHECKPOINT")
+		rollback := checkSavedState(t, dir, obs, "candidate")
+		checkSavedLiveReport(t, context.Background(), dir, obs)
 		if err := json.NewEncoder(os.Stdout).Encode(rollback); err != nil {
 			t.Fatal(err)
 		}
@@ -268,10 +270,10 @@ func runWriter(t *testing.T, mode writerSetup) {
 	write(live.Candidate, candidate)
 	before := listing()
 	write(live.Running, before.Listing)
-	operator := func(exceptions []byte) {
-		write(live.Operator, encodeTest(t, object{"exceptions": json.RawMessage(exceptions), "management": []object{}, "forbidden": []object{}}))
+	operator := func(exceptions []byte) []byte {
+		return encodeTest(t, object{"exceptions": json.RawMessage(exceptions), "management": []object{}, "forbidden": []object{}})
 	}
-	operator([]byte("[]"))
+	write(live.Operator, operator([]byte("[]")))
 	denied, e := VerifyLive(ctx, "..", live, DefaultBudget)
 	var rejection *Rejection
 	var report struct{ Violations map[string]Witness }
@@ -291,7 +293,8 @@ func runWriter(t *testing.T, mode writerSetup) {
 		t.Fatal("witness mismatch", w)
 	}
 	// The fixture operator now grants exactly the exception under test.
-	operator(candidate)
+	authorized := operator(candidate)
+	write(live.Operator, authorized)
 	exact, err := VerifyLive(ctx, "..", live, DefaultBudget)
 	if err != nil {
 		t.Fatal(err)
@@ -354,6 +357,13 @@ func runWriter(t *testing.T, mode writerSetup) {
 	write(dir+"/previous", after.Listing)
 	write(dir+"/transaction", a.tx)
 	write(dir+"/rollback", old)
+	// The historical report belongs to the original listing, not the
+	// refreshed counter snapshot that fences recovery.
+	write(dir+"/current", previous)
+	write(dir+"/candidate", candidate)
+	write(dir+"/operator", authorized)
+	write(dir+"/verified", before.Listing)
+	write(dir+"/report", grant.Report())
 	checkSavedState(t, dir, recoveryObservation{after, fresh.Generation}, "previous")
 	if err := enc.Encode(a.tx); err != nil {
 		t.Fatal(err)
@@ -363,7 +373,7 @@ func runWriter(t *testing.T, mode writerSetup) {
 	}
 	installed := listing()
 	reader := exec.CommandContext(ctx, exe, "-test.run=^TestSingleWriter$")
-	reader.Dir, reader.Env = dir, []string{"ACL_TEST_RECOVER=1"}
+	reader.Env = append(os.Environ(), "ACL_TEST_RECOVER=1", "ACL_TEST_CHECKPOINT="+dir)
 	reader.Stdin = bytes.NewReader(encodeTest(t, recoveryObservation{installed, fresh.Generation}))
 	data, err := reader.CombinedOutput()
 	var rollback []byte
@@ -385,6 +395,10 @@ func runWriter(t *testing.T, mode writerSetup) {
 	}
 	restored := listing()
 	checkSavedState(t, dir, recoveryObservation{restored, fresh.Generation}, "previous")
+	checkSavedLiveReport(t, ctx, dir, recoveryObservation{restored, fresh.Generation})
+	if tx, _, err := grant.Consume(ctx, fresh, after.Namespace, grant.Report()); err == nil || tx != nil {
+		t.Fatal("historical recheck revived the spent grant")
+	}
 	if restored.Namespace != before.Namespace || CheckReadback(old, restored.Listing) != nil {
 		t.Fatal("rollback")
 	}

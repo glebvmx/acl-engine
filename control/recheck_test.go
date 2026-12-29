@@ -106,10 +106,16 @@ func TestShadowList(t *testing.T) {
 	if testing.Short() {
 		return
 	}
-	// Only the first row fits in the initial group. The /24 at index
-	// one needs an individual proof since its lower corner is blocked.
-	data, err := os.ReadFile(path)
-	if err != nil {
+	// Each /25 is clear. The /24 needs the union of both prior
+	// rules, so it still requires an individual proof.
+	input := []object{
+		fixtureRule("tcp", "0.0.0.0/25", "0.0.0.0/32", 0),
+		fixtureRule("tcp", "0.0.0.128/25", "0.0.0.0/32", 0),
+		fixtureRule("tcp", "0.0.0.0/24", "0.0.0.0/32", 0),
+	}
+	data := encodeTest(t, input)
+	union := filepath.Join(t.TempDir(), "union")
+	if err := os.WriteFile(union, data, 0600); err != nil {
 		t.Fatal(err)
 	}
 	all, err := parsePolicies(snapshot{current: []byte("[]"), candidate: data}, true)
@@ -117,18 +123,19 @@ func TestShadowList(t *testing.T) {
 		t.Fatal(err)
 	}
 	var sweep traversalMeter
-	if _, err := compareTracked(ctx, all, DefaultBudget, &sweep); err != nil {
+	live := make([]point, len(input))
+	if _, err := compareCells(ctx, all, DefaultBudget, &sweep, live); err != nil {
 		t.Fatal(err)
 	}
 	cost := work{ctx, DefaultBudget - sweep.spent}
-	grouped, _, err := batchLabels(&cost, all[1])
-	if err != nil || len(grouped) < 2 || grouped[0] == nil || grouped[1] != nil {
+	grouped, _, err := batchLabels(&cost, all[1], live)
+	if err != nil || len(grouped) != 3 || grouped[0] == nil || grouped[1] == nil || grouped[2] != nil {
 		t.Fatal("expected a group followed by an individual proof", err)
 	}
 	// Pay for the sweep, label selection and the first group only.
-	// Exhaustion at index one must not return the first checked row.
+	// Exhaustion at index two must not return the first two checked rows.
 	budget := DefaultBudget - cost.left + len(all[1])
-	if r, err := CheckShadows(ctx, "..", path, budget); r != nil || err == nil || err.Error() != "budget exhausted" {
+	if r, err := CheckShadows(ctx, "..", union, budget); r != nil || err == nil || err.Error() != "budget exhausted" {
 		t.Fatal("partial shadow list", r, err)
 	}
 }

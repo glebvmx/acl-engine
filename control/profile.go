@@ -203,10 +203,10 @@ func profileProposal(ctx context.Context, d documents, tracking bool, budget int
 	v2, copyViews := networkPolicies(d, tracking)
 	require(budget >= len(views), "insufficient budget")
 	claim := profileImports + views[0].policy(v, "policy") + "pub well_formed : valid policy ≡ true\nwell_formed = refl\n"
-	deps := []string{"Network", "Interfaces", "Profile"}
+	deps := analysisDeps["profile"]
 	info := object{"schema": "dual-stack/v1", "status": "PASS", "violations": object{}}
 	if tracking {
-		deps = append(deps, "Tracking")
+		deps = analysisDeps["tracking"]
 		claim = trackingImports + trackingDoc(d, v, views, "snapshot")
 		info["schema"] = "tracking/v1"
 		info["view"] = nil

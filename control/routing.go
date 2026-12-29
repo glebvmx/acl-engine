@@ -9,7 +9,7 @@ import (
 )
 
 const routeImports = profileImports + `from Rattle.check_acl.crate.proofs.Routing use
-  Ingress, Route, ranked, lookup, picked, at_position, occurs, Preserves, certify_path, reject_path
+  Ingress, Route, ranked, lookup, picked, at_position, source_best, occurs, Preserves, certify_path, reject_path
 `
 
 type route struct {
@@ -183,9 +183,10 @@ denied = reject_path policy policy_flow policy_table context.outgoing on_route r
 	link += routingModel(d, "submitted", inv, views[0], source.ranked(), submitted)
 	link += equalities("submitted", "policy", "", "_links", "_zones", "_table", "_flow", "_hashes")
 	link += format("abbrev source_rows : List Route\nsource_rows = %s\npub original_row : picked submitted_flow submitted_table ≡ at_position %d source_rows\noriginal_row = refl\n", source.term(), selected.index)
+	link += "pub source_optimal : source_best submitted_flow (picked submitted_flow submitted_table) source_rows ≡ true\nsource_optimal = refl\n"
 	link += modelConclusion(bad, "Preserves submitted submitted_flow submitted_table")
 	result := object{"schema": "routing/v1", "status": failed(bad != nil), "violations": badDetails(bad), "generation": generation, "skipped_down": skipped, "route_index": selected.index, "prefix": selected.net.String(), "metric": selected.metric, "ingress": v.label(f.i), "paths": paths, "violating_output": violating}
-	return proposal{result, proof, link, []string{"Network", "Interfaces", "Profile", "Routing"}}
+	return proposal{result, proof, link, analysisDeps["routing"]}
 }
 func modelPrefix(g groups, v inventory, name string) string {
 	return g.policy(v, name) + format("pub valid_%s : valid %s ≡ true\nvalid_%s = refl\n", name, name, name)

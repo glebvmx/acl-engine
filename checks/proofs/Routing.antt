@@ -58,6 +58,20 @@ abbrev pub ranked : Ingress → List Route → Bool
 ranked q [] = false
 ranked q (r ∷ rs) = cond (eligible q r) (ahead q r rs) (ranked q rs)
 
+-- The ranked projection could omit a better route. In the source list
+-- compare every eligible row before the winner and use ahead on the suffix.
+-- Skip exactly one position, never all rows sharing an output or metric.
+abbrev beats_others : Ingress → Route → ℕ → List Route → Bool
+beats_others q r i [] = false
+beats_others q r i (s ∷ ss) =
+  cond (eqb i 0) (ahead q r ss)
+    (cond (eligible q s) (better r s) true && beats_others q r (i - 1) ss)
+
+-- The binding also identifies the picked row with at_position in source.
+abbrev pub source_best : Ingress → List Route → List Route → Bool
+source_best q (r ∷ []) source = eligible q r && beats_others q r r.source_index source
+source_best q _ _ = false
+
 abbrev pub safe : Policy → Ingress → ℕ → Bool
 safe p q o = clean (audit p (pair q.input o) q.header.family q.header.packet)
 

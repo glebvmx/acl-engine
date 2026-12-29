@@ -23,7 +23,7 @@ An operator authorizes HTTPS from `198.51.100.0/24` to **one server**. The candi
 
 Use Go 1.22 or newer on Linux from a repository checkout. The [Go command](docs/go.md) and engine use the standard library. The diagnostic command needs only the compiled Go executable.
 
-**Rattle ACL Engine 0.0.7** uses **rattle_net_acl 0.0.2**. For checked decisions, use the [pinned Rattle compiler](docs/verification.md#verify-locally). Upgrade the CLI and proof sources together, regenerate reports from the original files and refresh live approvals. See the [release notes and upgrade steps](docs/release-v0.0.7.md) and [verification scope](docs/review-v0.0.7.md).
+**Rattle ACL Engine 0.0.8** on `main` uses **rattle_net_acl 0.0.2**. Upgrade the CLI and proof sources together, use the [pinned compiler](docs/verification.md#verify-locally), regenerate reports from the original files and refresh live approvals. See the [0.0.8 verification scope](docs/review-v0.0.8.md) and the [0.0.7 release notes](docs/release-v0.0.7.md).
 
 ```sh
 mkdir -p .work

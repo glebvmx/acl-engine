@@ -353,5 +353,5 @@ confirmed = matches_query
 	if actual != f.expected {
 		status = "FAIL"
 	}
-	return proposal{object{"schema": "execution/v1", "status": status, "query": document(d["query"]), "verdict": actual, "trace": details, "path": slices.Clone(hookPaths[path(f.i, f.o)])}, claim, link, []string{"Network", "Interfaces", "Profile", "Execution"}}
+	return proposal{object{"schema": "execution/v1", "status": status, "query": document(d["query"]), "verdict": actual, "trace": details, "path": slices.Clone(hookPaths[path(f.i, f.o)])}, claim, link, analysisDeps["execution"]}
 }
