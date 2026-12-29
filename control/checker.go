@@ -87,6 +87,26 @@ func checkTerms(ctx context.Context, root string, term, binding []byte) (proofID
 	return checkModel(ctx, root, term, binding, "Input", "PacketSets")
 }
 
+// Unlike the local modules, the dependency providing classify is read
+// by Bazel from the core target. Pin it across the proof call. Callers
+// must keep the trusted checkout stable for the duration of the check.
+func checkAnalysisTerms(ctx context.Context, root string, term, binding []byte, extra ...string) (proofIDs, error) {
+	data, err := readRegular(ctx, modelPath(root, "Spec"), 4<<20)
+	if err != nil {
+		return proofIDs{}, err
+	}
+	names := append([]string{"Input", "PacketSets"}, extra...)
+	ids, err := checkModel(ctx, root, term, binding, names...)
+	if err != nil {
+		return proofIDs{}, err
+	}
+	ids.components[modelKey("Spec")] = digest(data)
+	if err := requireModels(ctx, root, ids.components, append([]string{"Spec", "Coverage"}, names...)...); err != nil {
+		return proofIDs{}, err
+	}
+	return ids, nil
+}
+
 func checkModel(ctx context.Context, root string, term, binding []byte, deps ...string) (proofIDs, error) {
 	return checkModelAt(ctx, root, "", term, binding, deps...)
 }
@@ -177,9 +197,16 @@ func modelKey(name string) string {
 	return strings.ToLower(name) + "_sha256"
 }
 
+func modelPath(root, name string) string {
+	if name == "Spec" {
+		return filepath.Join(root, "specs", "Lib.antt")
+	}
+	return filepath.Join(root, "checks", "proofs", name+".antt")
+}
+
 func requireModels(ctx context.Context, root string, models map[string]string, names ...string) error {
 	for _, name := range names {
-		data, err := readRegular(ctx, filepath.Join(root, "checks", "proofs", name+".antt"), 4<<20)
+		data, err := readRegular(ctx, modelPath(root, name), 4<<20)
 		if err != nil {
 			return err
 		}

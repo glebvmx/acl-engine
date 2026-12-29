@@ -19,13 +19,15 @@ At [0.0.5](https://github.com/glebvmx/rattle-acl-engine/tree/e67f224196c59941c4b
 
 In a serial development run with Go 1.24.4, the 128-rule disjoint scan and recheck took 3.01 and 2.31 seconds. The repeat took 2.35 and 2.44 seconds. All six pairs returned complete lists and MATCH. The test logs per-position charges and times for each run. The baseline used 1,828,407 units to generate individual proposals including the sweep in a separate enlarged-budget experiment. Generation alone does not verify a policy.
 
+The regression compares all 780 positions against the single-rule generator outside the measured calls. A separate first-match evaluator reads the original JSON and uses Go's `netip.Prefix.Contains` and inclusive port ranges. It replays the 378 blocked/live pairs and checks that swapping the two packets fails. The three disjoint cases require zero such pairs.
+
 [Shadow.antt](../checks/proofs/Shadow.antt) checks the ordered labels against the original prefix at each position. Partial overlaps need two concrete packets and the live packet's first winning position. A list with a missing label or a false clear claim fails. [The generator](../control/shadow_batch.go) falls back to individual proofs for full shadows and other inconclusive cases, charging the failed attempt as well. Complex lists can still yield UNKNOWN. Limits remain 1,000,000 default work units, 90 seconds per scan and 4 MiB per generated document.
 
 ## Reproduction and limits
 
 | ID | What the check establishes |
 | --- | --- |
-| A3, A4 | [CLI](../control/cmd/acl/recheck_test.go) checks both outcomes of both [v2 reports](go.md#analytical-reports). Missing, null or forged model digests, a change to model bytes alone and source whitespace drift invalidate evidence. [Recommendation tests](../control/removal_test.go) change each dependency in a disposable copy. |
+| A3, A4 | [CLI](../control/cmd/acl/recheck_test.go) checks both outcomes of both [v2 reports](go.md#analytical-reports). Missing, null or forged model digests, a change to model bytes alone and source whitespace drift invalidate evidence. [Recommendation tests](../control/removal_test.go) change each dependency in a disposable copy, including the imported `specs/Lib.antt` definition of `classify`. |
 | A5, A6 | [Writer and guest](backend.md#recovery-tests) stop before rename, before directory sync, after sync, before readback and after readback. The [supervisor](../control/recovery006_test.go) checks ambiguous records, re-entry, both TCP services and the need for new authority. These tests cover virtual storage and an isolated namespace. |
 | B1 | [Measure.antt](../checks/proofs/Measure.antt) proves equality to an independent indicator sum over TCP, UDP and canonical ICMP. Each of eight totals instantiates the theorem. [Enumeration and mutation tests](../control/measure_test.go) separately check the Go projection and reject altered totals. |
 | B2 | [Profile tests](../control/models_test.go) verify six regenerated proof pairs across PASS and FAIL. Each of twelve cross-pairs must fail at `bound_hashes`. Changing a zone also exercises a semantic failure. |

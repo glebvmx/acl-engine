@@ -46,12 +46,13 @@ type proofModels struct {
 
 // Analytical reports expose the same model fields as verify. Translate the
 // public packet_sets_sha256 spelling to the checker's module key here.
-func (p proofModels) requireCurrent(ctx context.Context, root string, removal *string) error {
-	names := []string{"Coverage", "Input", "PacketSets"}
+func (p proofModels) requireCurrent(ctx context.Context, root, spec string, removal *string) error {
+	names := []string{"Coverage", "Input", "PacketSets", "Spec"}
 	pins := map[string]string{
 		modelKey("Coverage"):   p.Coverage,
 		modelKey("Input"):      p.Model,
 		modelKey("PacketSets"): p.Sets,
+		modelKey("Spec"):       spec,
 	}
 	if removal != nil {
 		names = append(names, "Removal")
@@ -239,7 +240,13 @@ func certify(ctx context.Context, root string, s snapshot, budget int, equiv boo
 	if err != nil {
 		return policies{}, nil, proofIDs{}, err
 	}
-	ids, err := checkTerms(ctx, root, certificateTerm(all, hits, trees), binding)
+	term := certificateTerm(all, hits, trees)
+	var ids proofIDs
+	if equiv {
+		ids, err = checkAnalysisTerms(ctx, root, term, binding)
+	} else {
+		ids, err = checkTerms(ctx, root, term, binding)
+	}
 	if err != nil {
 		return policies{}, nil, proofIDs{}, err
 	}
@@ -250,9 +257,10 @@ const equivalenceSchema = "ipv4-equivalence/v2"
 
 // Equivalence reports equality of permit sets. Coverage, Model and Sets
 // identify the checked Coverage, Input and PacketSets modules respectively.
-// It never authorizes a batch.
+// Spec identifies the imported core specification. This report cannot authorize a batch.
 type Equivalence struct {
 	proofModels
+	Spec        string             `json:"spec_sha256"`
 	Schema      string             `json:"schema"`
 	Status      string             `json:"status"`
 	Changes     map[string]Witness `json:"changes"`
@@ -286,7 +294,7 @@ func CheckEquivalent(ctx context.Context, root, current, candidate string, budge
 func equivalenceResult(s snapshot, hits map[string]Witness, ids proofIDs) (Equivalence, error) {
 	result := Equivalence{
 		proofModels: proofModels{Coverage: ids.coverage, Model: ids.model, Sets: ids.sets},
-		Schema:      equivalenceSchema, Status: "EQUIVALENT", Changes: map[string]Witness{},
+		Spec:        ids.components[modelKey("Spec")], Schema: equivalenceSchema, Status: "EQUIVALENT", Changes: map[string]Witness{},
 		Certificate: ids.certificate, Binding: ids.binding,
 		Current: digest(s.current), Candidate: digest(s.candidate),
 	}

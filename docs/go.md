@@ -112,15 +112,15 @@ The scan and all per-rule checks share a work budget and a 90-second deadline. A
 
 ## Analytical reports
 
-Both EQUIVALENT and DIFFERENT identify the exact proof sources. The schema is `ipv4-equivalence/v2` for `equivalent` and `ipv4-removal/v2` for `remove`. Alongside input, certificate and binding hashes, look for `coverage_sha256`, `input_model_sha256` and `packet_sets_sha256`. Removal also includes `removal_sha256`. A difference retains its checked witness.
+Both EQUIVALENT and DIFFERENT identify the exact proof sources. The schema is `ipv4-equivalence/v2` for `equivalent` and `ipv4-removal/v2` for `remove`. Alongside input, certificate and binding hashes, look for `coverage_sha256`, `input_model_sha256`, `packet_sets_sha256` and `spec_sha256`. The last field identifies the [core classification specification](../specs/Lib.antt). The checker verifies the core digest before and after building. Keep the entire trusted checkout stable throughout verification and use. Removal also includes `removal_sha256`. A difference retains its checked witness.
 
 ```go
 eq, err := control.CheckEquivalent(ctx, root, current, candidate, control.DefaultBudget)
 if err != nil { return err }
-fmt.Println(eq.Schema, eq.Status, eq.Coverage, eq.Model, eq.Sets)
+fmt.Println(eq.Schema, eq.Status, eq.Coverage, eq.Model, eq.Sets, eq.Spec)
 rm, err := control.CheckRemoval(ctx, root, current, positions, control.DefaultBudget)
 if err != nil { return err }
-fmt.Println(rm.Schema, rm.Status, rm.Coverage, rm.Model, rm.Sets, rm.RemovalModel)
+fmt.Println(rm.Schema, rm.Status, rm.Coverage, rm.Model, rm.Sets, rm.Spec, rm.RemovalModel)
 ```
 
 For unversioned reports, use the original engine revision and matching sources for historical reproduction. To migrate, run [the CLI commands below](#recheck-a-report) with the original files and removal positions, keeping new and historical reports separate. Adding hash fields by hand cannot attest to an earlier run. A missing, stale or invalid digest makes recheck exit 2. Reproduced equality exits 0 and a reproduced difference exits 1.

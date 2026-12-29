@@ -147,15 +147,16 @@ func checkAnalysisModels(ctx context.Context, root, mode string, report object) 
 	if mode != "equivalent" && mode != "remove" {
 		return nil
 	}
+	spec, _ := report["spec_sha256"].(string)
 	var models proofModels
 	models.Coverage, _ = report["coverage_sha256"].(string)
 	models.Model, _ = report["input_model_sha256"].(string)
 	models.Sets, _ = report["packet_sets_sha256"].(string)
 	if mode == "remove" {
 		removal, _ := report["removal_sha256"].(string)
-		return models.requireCurrent(ctx, root, &removal)
+		return models.requireCurrent(ctx, root, spec, &removal)
 	}
-	return models.requireCurrent(ctx, root, nil)
+	return models.requireCurrent(ctx, root, spec, nil)
 }
 
 // A proof can take seconds. Detect persistent drift before returning its

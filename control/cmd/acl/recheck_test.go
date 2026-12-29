@@ -242,6 +242,7 @@ func checkAnalysisIdentity(t *testing.T, args []string, report record) {
 	t.Helper()
 	schema := "ipv4-equivalence/v2"
 	files := map[string]string{
+		"spec_sha256":     "Spec",
 		"coverage_sha256": "Coverage", "input_model_sha256": "Input", "packet_sets_sha256": "PacketSets",
 	}
 	if args[0] == "remove" {
@@ -270,16 +271,22 @@ func checkAnalysisIdentity(t *testing.T, args []string, report record) {
 	reject(wrong, "recheck requires "+schema+", rerun "+args[0]+" on the original inputs")
 
 	dir := t.TempDir()
-	proofs := filepath.Join(dir, "checks", "proofs")
-	if err := os.MkdirAll(proofs, 0700); err != nil {
-		t.Fatal(err)
+	pathFor := func(root, name string) string {
+		if name == "Spec" {
+			return filepath.Join(root, "specs", "Lib.antt")
+		}
+		return filepath.Join(root, "checks", "proofs", name+".antt")
 	}
 	for key, name := range files {
-		data, err := os.ReadFile("../../../checks/proofs/" + name + ".antt")
+		data, err := os.ReadFile(pathFor("../../..", name))
 		if err != nil || report[key] != fmt.Sprintf("%x", sha256.Sum256(data)) {
 			t.Fatal("wrong model identity", key, err)
 		}
-		if err := os.WriteFile(filepath.Join(proofs, name+".antt"), data, 0600); err != nil {
+		path := pathFor(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, data, 0600); err != nil {
 			t.Fatal(err)
 		}
 		bad := maps.Clone(report)
@@ -297,7 +304,7 @@ func checkAnalysisIdentity(t *testing.T, args []string, report record) {
 	a := append([]string{"recheck", "-root", dir}, args...)
 	a = append(a, saved)
 	for _, name := range files {
-		file := filepath.Join(proofs, name+".antt")
+		file := pathFor(dir, name)
 		raw, err := os.ReadFile(file)
 		if err != nil {
 			t.Fatal(err)

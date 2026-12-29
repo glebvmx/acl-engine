@@ -4,12 +4,69 @@ package control
 
 import (
 	"context"
+	"encoding/json"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 )
+
+// Decode the original EDGE-IN documents independently of the engine's
+// interval parser. A deny stops the scan just as a permit does.
+func checkEdgeWitnesses(t *testing.T, data []byte, rows []object, overlap bool) {
+	t.Helper()
+	var rules []struct {
+		Protocol     string
+		Src, Dst     netip.Prefix
+		Sport, Dport [2]uint16
+	}
+	if err := json.Unmarshal(data, &rules); err != nil || len(rules) != len(rows) {
+		t.Fatal("original rules", err)
+	}
+	type packet struct {
+		Protocol     string
+		Src, Dst     netip.Addr
+		Sport, Dport uint16
+	}
+	matches := func(i int, p packet) bool {
+		r := rules[i]
+		return p.Protocol == r.Protocol && r.Src.Contains(p.Src) && r.Dst.Contains(p.Dst) &&
+			r.Sport[0] <= p.Sport && p.Sport <= r.Sport[1] && r.Dport[0] <= p.Dport && p.Dport <= r.Dport[1]
+	}
+	first := func(p packet) int {
+		for i := range rules {
+			if matches(i, p) {
+				return i
+			}
+		}
+		return -1
+	}
+	partials := 0
+	for i, row := range rows {
+		if row["status"] != "PARTIAL" {
+			continue
+		}
+		partials++
+		var pair struct{ Blocked, Live packet }
+		if err := json.Unmarshal(encodeTest(t, row["witnesses"]), &pair); err != nil {
+			t.Fatal(err)
+		}
+		valid := func(blocked, live packet) bool {
+			earlier := first(blocked)
+			return matches(i, blocked) && matches(i, live) && earlier >= 0 && earlier < i && first(live) == i
+		}
+		if !valid(pair.Blocked, pair.Live) || valid(pair.Live, pair.Blocked) {
+			t.Fatal("wrong witness roles", i, pair)
+		}
+	}
+	// With overlap, all but the first of the 127 UDP ranges extend
+	// the previous range by one port. The extra DNS rule is disjoint.
+	if overlap && partials != 126 || !overlap && partials != 0 {
+		t.Fatal("partial positions", partials)
+	}
+}
 
 func TestShadowScale(t *testing.T) {
 	for _, mode := range []string{"disjoint", "overlap"} {
@@ -35,6 +92,15 @@ func TestShadowScale(t *testing.T) {
 				rows, terms, err := batchLabels(&cost, all[1])
 				if err != nil || rows == nil || !sameShadowLabels(rows, len(all[1]), diff.Shadowing) {
 					t.Fatal("incomplete generation", err)
+				}
+				checkEdgeWitnesses(t, data, rows, mode == "overlap")
+				// Separate reference calls never contribute to the measured
+				// scan's available work or its elapsed time.
+				for i, row := range rows {
+					ref, err := shadowProof(ctx, data, i, DefaultBudget)
+					if err != nil || !sameJSON(row, ref.report) {
+						t.Fatal("single-rule reference", i, row, ref.report, err)
+					}
 				}
 				probe := work{ctx, DefaultBudget - meter.spent}
 				charges := make([]int, len(rows))
@@ -73,10 +139,12 @@ func TestShadowScale(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
+					first := time.Since(start)
 					got := result["rules"].([]object)
 					if !sameShadowLabels(got, len(rows), diff.Shadowing) {
 						t.Fatal("incorrect status")
 					}
+					checkEdgeWitnesses(t, data, got, mode == "overlap")
 					for j, row := range got {
 						if row["binding"] == nil || row["certificate"] == nil || !sameJSON(row["witnesses"], rows[j]["witnesses"]) {
 							t.Fatal("missing evidence", j)
@@ -85,7 +153,6 @@ func TestShadowScale(t *testing.T) {
 					if err := os.WriteFile(report, encodeTest(t, result), 0600); err != nil {
 						t.Fatal(err)
 					}
-					first := time.Since(start)
 					start = time.Now()
 					status, err := Recheck(ctx, "..", "shadows", []string{path}, report, DefaultBudget)
 					second := time.Since(start)

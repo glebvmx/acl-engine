@@ -123,7 +123,7 @@ func CheckRemoval(ctx context.Context, root, current string, positions []int, bu
 	if err != nil {
 		return Removal{}, err
 	}
-	ids, err := checkModel(ctx, root, certificateTerm(all, hits, trees), attachRemoval(link, r), "Input", "PacketSets", "Removal")
+	ids, err := checkAnalysisTerms(ctx, root, certificateTerm(all, hits, trees), attachRemoval(link, r), "Removal")
 	if err != nil {
 		return Removal{}, inconclusive(ctx, err)
 	}
@@ -173,7 +173,7 @@ func (r Removal) Recommend(ctx context.Context, current string, positions []int)
 	if err := evidenceOK(ctx, r.root, proofIDs{binding: r.Binding, certificate: r.Certificate}); err != nil {
 		return nil, err
 	}
-	if err := r.proofModels.requireCurrent(ctx, r.root, &r.RemovalModel); err != nil {
+	if err := r.proofModels.requireCurrent(ctx, r.root, r.Spec, &r.RemovalModel); err != nil {
 		return nil, err
 	}
 	return r.Final, nil
