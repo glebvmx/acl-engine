@@ -2,7 +2,7 @@
 
 [Project](README.md) · [Verification guide](docs/verification.md) · [Contributing](CONTRIBUTING.md)
 
-[**Engine 0.0.7 development**](docs/roadmap-v0.0.7.md) · [Evidence and limits](docs/review-v0.0.7.md). This cycle covers mixed shadow lists, the specification used by each checked report and the identity of rejected backend attempts. The nine bounded milestones retain their scope.
+[**Engine 0.0.7**](docs/release-v0.0.7.md) · [15 verification criteria](docs/roadmap-v0.0.7.md) · [Evidence and limits](docs/review-v0.0.7.md). The engine groups proofs for nested IPv4 rules, checks the shared specification on every report recheck and identifies rejected backend attempts. The nine bounded milestones retain their scope.
 
 [**Engine 0.0.6**](docs/roadmap-v0.0.6.md) · [Evidence and limits](docs/review-v0.0.6.md). The 15 checks cover grouped shadow proofs, analytical report identity, interrupted checkpoint creation and the nine bounded milestones.
 
