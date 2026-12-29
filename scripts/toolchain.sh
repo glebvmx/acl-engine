@@ -9,7 +9,8 @@ if [[ "$RATTLE_ROOT" == *$'\n'* || "$RATTLE_ROOT" == *$'\r'* ]]; then
     exit 1
 fi
 source_rev=3237c1496bb7566637d2bacf51c67d8c984d4e56
-compiler=f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0
+# Offline control A, pinned independently of the source revision.
+compiler=d1f3a4fe775e090cf5aea9930d5a35e694679372661772f3e90e0321d9f6937f
 test "$(git -C "$RATTLE_ROOT" rev-parse HEAD)" = "$source_rev"
 changes=$(git --no-optional-locks -C "$RATTLE_ROOT" status --porcelain --untracked-files=all -- \
     compiler logic antt library bazel ../antt ../x86-model)

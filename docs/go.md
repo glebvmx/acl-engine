@@ -88,12 +88,15 @@ AnTT checks the modeled claims and their input bindings. The host, parser, proje
 | Fields | SHA-256 covers |
 | --- | --- |
 | `input_sha256` | Original file bytes under `current`, `candidate` and `operator` |
+| `spec_sha256` | Exact bytes of the shared [core specification](../specs/Lib.antt) |
 | `coverage_sha256`, `input_model_sha256`, `packet_sets_sha256` | `Coverage.antt`, `Input.antt` and `PacketSets.antt`, respectively |
 | `certificate_sha256`, `binding_sha256` | Generated certificate and input binding |
 
 PASS also includes the base64-encoded `ruleset` and `ruleset_sha256` over its decoded bytes. FAIL includes `violations` and the two proof paths. A change to any model digest alone makes [recheck](#recheck-a-report) return UNKNOWN.
 
-**Migration.** Go callers serving legacy PASS readers can keep using `approval.Receipt()` for `rattle-acl-engine/v1`. To reproduce historical reports use the revision that generated them. Current `recheck verify` requires v2. Run `verify` again on the original three files to produce it. Relabeling an old report cannot establish the missing model identities. Serialized reports never grant permission to write.
+**Migration to 0.0.7.** Every mode of `recheck` and profile `replay` requires `spec_sha256`, even when the schema name is unchanged. For `shadows` the digest appears on the report and each row, including the report for an empty ACL. Regenerate reports that lack this field from the original documents. Keep a trusted, stable checkout throughout the operation. The checker compares file digests across the build, which detects persistent edits. These digests do not authenticate the source.
+
+Go callers serving legacy PASS readers can keep using `approval.Receipt()` for `rattle-acl-engine/v1`. To reproduce historical reports use the revision that generated them. Current `recheck verify` requires v2. Run `verify` again on the original three files to produce it. Relabeling an old report cannot establish the missing model identities. Serialized reports never grant permission to write.
 
 ## Check every rule
 
@@ -106,7 +109,9 @@ Use [`control.CheckShadows(ctx, root, path, budget)`](../control/shadow.go) or r
 
 The `ipv4-shadows/v1` report binds `input_sha256.acl` to the original bytes. Its `rules` array contains a [checked result](verification.md#check-one-rule-for-shadowing) for every zero-based position in order. The example yields NONE, PARTIAL, FULL, NONE. The separate `candidate_shadowing` list contains only indices 1 and 2, with labels `partial` and `full`. Go compares this diagnostic list against every AnTT-checked row. Both lists are empty for an empty ACL.
 
-For provably disjoint prefixes and partial overlaps with a live lower corner, [one certificate](../checks/proofs/Shadow.antt) covers the whole ordered list. Rows share the certificate and input binding. The proof pairs every rule with one label and checks both witnesses for partial overlaps. If any row needs a more general argument, the engine uses individual partition proofs for the list. Work already spent still counts. See [measured limits](review-v0.0.6.md#shadow-scans).
+[One certificate](../checks/proofs/Shadow.antt) can cover consecutive rules, including a rule with the same protocol and address blocks as an earlier rule whose ports contain its ranges. Either action can shadow the later rule. For ICMP the checker ignores ports. PARTIAL requires a blocked packet and a live one that wins at this index.
+
+Where those tests are inconclusive, the engine can prove one position separately and resume grouping on the next. Each group binds its start and length and retains the original prefix and suffix. A union of two earlier subnets can therefore cover a rule without forcing every other row through the partition prover. See the [mixed-list checks](review-v0.0.7.md#mixed-shadow-lists).
 
 The scan and all per-rule checks share a work budget and a 90-second deadline. Any disagreement, unavailable proof or exhausted limit returns UNKNOWN with no partial list. To assess several deletions together, check the final policy with `remove`.
 

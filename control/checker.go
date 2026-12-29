@@ -83,28 +83,19 @@ func saveProof(ctx context.Context, work string, data []byte) (string, error) {
 
 // The lock is shared with the standalone suite. Only a generated directory
 // name reaches the shell. Both AnTT terms are checked in one fresh package.
-func checkTerms(ctx context.Context, root string, term, binding []byte) (proofIDs, error) {
-	return checkModel(ctx, root, term, binding, "Input", "PacketSets")
+func checkTerms(ctx context.Context, root string, term, binding []byte, extra ...string) (proofIDs, error) {
+	names := append([]string{"Input", "PacketSets"}, extra...)
+	return checkModel(ctx, root, term, binding, names...)
 }
 
-// Unlike the local modules, the dependency providing classify is read
-// by Bazel from the core target. Pin it across the proof call. Callers
-// must keep the trusted checkout stable for the duration of the check.
-func checkAnalysisTerms(ctx context.Context, root string, term, binding []byte, extra ...string) (proofIDs, error) {
+// Bazel reads the shared dependency from the core target, outside the
+// generated proof directory. Callers must keep the trusted checkout stable.
+func specDigest(ctx context.Context, root string) (string, error) {
 	data, err := readRegular(ctx, modelPath(root, "Spec"), 4<<20)
 	if err != nil {
-		return proofIDs{}, err
+		return "", err
 	}
-	names := append([]string{"Input", "PacketSets"}, extra...)
-	ids, err := checkModel(ctx, root, term, binding, names...)
-	if err != nil {
-		return proofIDs{}, err
-	}
-	ids.components[modelKey("Spec")] = digest(data)
-	if err := requireModels(ctx, root, ids.components, append([]string{"Spec", "Coverage"}, names...)...); err != nil {
-		return proofIDs{}, err
-	}
-	return ids, nil
+	return digest(data), nil
 }
 
 func checkModel(ctx context.Context, root string, term, binding []byte, deps ...string) (proofIDs, error) {
@@ -131,6 +122,10 @@ func checkModelAt(ctx context.Context, root, compilerRoot string, term, binding 
 	defer lock.Close()
 	if err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		return ids, errors.New("verification workspace busy")
+	}
+	ids.components[modelKey("Spec")], err = specDigest(ctx, root)
+	if err != nil {
+		return ids, err
 	}
 	dir, err := os.MkdirTemp(workDir, "proof_")
 	if err != nil {
@@ -168,15 +163,18 @@ func checkModelAt(ctx context.Context, root, compilerRoot string, term, binding 
 			return ids, errors.New("proof inputs changed while checking")
 		}
 	}
+	for _, name := range mods {
+		key := modelKey(name)
+		ids.components[key] = digest(files["proofs/"+name+".antt"])
+	}
+	if err := requireModels(ctx, root, ids.components, append([]string{"Spec"}, mods...)...); err != nil {
+		return ids, err
+	}
 	for _, part := range []string{"theorem", "typing"} {
 		info, err := os.Stat(filepath.Join(root, "bazel-bin", pkg, "check_acl."+part))
 		if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
 			return ids, fmt.Errorf("missing %s evidence", part)
 		}
-	}
-	for _, name := range mods {
-		key := modelKey(name)
-		ids.components[key] = digest(files["proofs/"+name+".antt"])
 	}
 	ids.coverage = digest(files["proofs/Coverage.antt"])
 	ids.model = digest(files["proofs/Input.antt"])

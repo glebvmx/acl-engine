@@ -12,6 +12,7 @@ TestAnalysisRecheck/shadow-NONE
 TestAnalysisRecheck/shadow-PARTIAL
 TestAnalysisRecheck/shadows-MATCH
 TestBackendEvents
+TestBackendRejectionCLI
 TestBackendRoundtrip
 TestBatchProjection
 TestBatchRemoval
@@ -64,6 +65,7 @@ TestForwarding
 TestForwardingLimits
 TestFullSizeEquivalence
 TestGatewayBoundary
+TestHiddenLabels
 TestHookMatrix
 TestHookVisibility
 TestIPv6RoutePolicy
@@ -79,6 +81,7 @@ TestLiveComponents/Indexed
 TestLiveComponents/Invariants
 TestLiveComponents/Lib
 TestLiveComponents/compiler
+TestLiveRejection
 TestLocalVerifier
 TestLookupCosts
 TestMappingBounds
@@ -98,6 +101,10 @@ TestMeasuredChanges/unauthorized
 TestMeasuredChanges/unauthorized_and_forbidden
 TestMeasuredChanges/violating
 TestMeasuredRecheck
+TestMixedShadows
+TestMixedShadows/duplicate-128
+TestMixedShadows/union-128
+TestMixedShadows/union-131
 TestNATChoices
 TestNATReplyFilter
 TestNATValidation
@@ -212,6 +219,7 @@ TestReplayCLI/missing_coverage_sha256
 TestReplayCLI/missing_interfaces_sha256
 TestReplayCLI/missing_network_sha256
 TestReplayCLI/missing_profile_sha256
+TestReplayCLI/missing_spec_sha256
 TestReverseTupleCollision
 TestRouteOrigin
 TestRouteSelection
@@ -230,6 +238,7 @@ TestShadowScale/overlap-rejected
 TestSharedClassifier
 TestSingleWriter
 TestSmallEnumeration
+TestSpecDriftDuringProof
 TestSplitForwarding
 TestSplitForwarding/split0
 TestSplitForwarding/split1

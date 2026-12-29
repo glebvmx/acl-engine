@@ -16,7 +16,7 @@ pub record Focus : Type 0 where
   pub target : Rule
   pub suffix : List Rule
 
-abbrev append : List Rule → List Rule → List Rule
+abbrev pub append : List Rule → List Rule → List Rule
 append [] b = b
 append (r ∷ rs) b = r ∷ append rs b
 
@@ -128,7 +128,7 @@ removal f valid full p h =
   let eq = removal_index f valid full p h in
   (grind_qf (h.4), grind_qf (h.4), grind_qf)
 
--- Direct certificates for a list of disjoint rules and partial overlaps.
+-- Direct certificates for consecutive positions in the original list.
 -- These are sufficient tests. Inconclusive cases use the individual proofs.
 
 abbrev different : ℕ → ℕ → ℕ → ℕ → Bool
@@ -156,6 +156,28 @@ no_earlier p r [] hit ok = refl
 no_earlier p r (s ∷ ss) hit ok =
   grind_qf (no_hit p r s hit grind_qf, no_earlier p r ss hit grind_qf)
 
+-- An earlier rule with the same address blocks and enclosing ports
+-- covers the target regardless of either action. ICMP ignores ports.
+abbrev encloses : Rule → Rule → Bool
+encloses s r = eqb s.protocol r.protocol &&
+  eqb s.src r.src && eqb s.src_prefix r.src_prefix &&
+  eqb s.dst r.dst && eqb s.dst_prefix r.dst_prefix &&
+  (eqb r.protocol 1 ||
+    (leb s.sport_lo r.sport_lo && leb r.sport_hi s.sport_hi &&
+     leb s.dport_lo r.dport_lo && leb r.dport_hi s.dport_hi))
+
+abbrev covered : Rule → List Rule → Bool
+covered r [] = false
+covered r (s ∷ ss) = encloses s r || covered r ss
+
+has_earlier : (p : Packet) (r : Rule) (rs : List Rule) → matches p r ≡ true →
+    covered r rs ≡ true → earlier p rs ≡ true
+has_earlier p r [] hit ok = grind_qf
+has_earlier p r (s ∷ ss) hit ok =
+  choose (encloses s r)
+    (λ yes. grind_qf)
+    (λ no. grind_qf (has_earlier p r ss hit grind_qf))
+
 abbrev bounded : Packet → Bool
 bounded p = leb p.src 4294967295 && leb p.dst 4294967295 &&
     leb p.sport 65535 && leb p.dport 65535 && packet_ok p
@@ -172,20 +194,24 @@ wins p i (s ∷ ss) t tail miss hit =
 
 pub data Label : Type 0 where
   clear : Label
+  hidden : Label
   mixed : Packet → Packet → Label
 
 abbrev check_label : Focus → Label → Bool
+check_label f hidden = covered f.target f.prefix
 check_label f clear = apart f.target f.prefix
 check_label f (mixed b l) =
   bounded b && bounded l && matches b f.target && matches l f.target &&
   earlier b f.prefix && not (earlier l f.prefix)
 
 abbrev meaning : Focus → Label → Type 0
+meaning f hidden = Full f
 meaning f clear = Clear f
 meaning f (mixed b l) = Partial f b l
 
 label_ok : (f : Focus) (s : Label) → check_label f s ≡ true →
     policy_ok (original f) ≡ true → meaning f s
+label_ok f hidden h ok = λ p v hit. has_earlier p f.target f.prefix hit h
 label_ok f clear h ok = λ p v hit. no_earlier p f.target f.prefix hit h
 label_ok f (mixed b l) h ok =
   (in_domain b grind_qf, grind_qf, grind_qf, in_domain l grind_qf, grind_qf,
@@ -202,23 +228,25 @@ scan a (_ ∷ _) [] = false
 scan a (r ∷ rs) (l ∷ ls) =
   check_label (focus a r rs) l && scan (append a (r ∷ [])) rs ls
 
-abbrev pub Correct : List Rule → List Rule → List Label → Type 0
-Correct a [] [] = true ≡ true
-Correct a [] (_ ∷ _) = ⊥
-Correct a (_ ∷ _) [] = ⊥
-Correct a (r ∷ rs) (l ∷ ls) =
-  meaning (focus a r rs) l × Correct (append a (r ∷ [])) rs ls
+-- Only the middle run is labelled. The unlabelled suffix stays in
+-- every Focus, so the first-match claim names the entire submitted ACL.
+abbrev pub Correct : List Rule → List Rule → List Rule → List Label → Type 0
+Correct a [] tail [] = true ≡ true
+Correct a [] tail (_ ∷ _) = ⊥
+Correct a (_ ∷ _) tail [] = ⊥
+Correct a (r ∷ rs) tail (l ∷ ls) =
+  meaning (focus a r (append rs tail)) l × Correct (append a (r ∷ [])) rs tail ls
 
 snoc : (a : List Rule) (r : Rule) (rs : List Rule) →
     append (append a (r ∷ [])) rs ≡ append a (r ∷ rs)
 snoc [] r rs = refl
 snoc (x ∷ xs) r rs = grind_qf (snoc xs r rs)
 
-pub certify_list : (a rs : List Rule) (ls : List Label) →
-    policy_ok (append a rs) ≡ true → scan a rs ls ≡ true → Correct a rs ls
-certify_list a [] [] ok h = refl
-certify_list a [] (_ ∷ _) ok h = grind_qf
-certify_list a (_ ∷ _) [] ok h = grind_qf
-certify_list a (r ∷ rs) (l ∷ ls) ok h =
-  (label_ok (focus a r rs) l grind_qf ok,
-   certify_list (append a (r ∷ [])) rs ls (grind_qf (snoc a r rs)) grind_qf)
+pub certify_list : (a rs tail : List Rule) (ls : List Label) →
+    policy_ok (append a (append rs tail)) ≡ true → scan a rs ls ≡ true → Correct a rs tail ls
+certify_list a [] tail [] ok h = refl
+certify_list a [] tail (_ ∷ _) ok h = grind_qf
+certify_list a (_ ∷ _) tail [] ok h = grind_qf
+certify_list a (r ∷ rs) tail (l ∷ ls) ok h =
+  (label_ok (focus a r (append rs tail)) l grind_qf ok,
+   certify_list (append a (r ∷ [])) rs tail ls (grind_qf (snoc a r (append rs tail))) grind_qf)

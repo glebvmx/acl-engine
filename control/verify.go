@@ -70,6 +70,7 @@ func (p proofModels) requireCurrent(ctx context.Context, root, spec string, remo
 type Approval struct {
 	result receipt
 	models proofModels
+	spec   string
 }
 
 // Rejection retains the verifier's diagnostic JSON for the calling agent.
@@ -190,7 +191,7 @@ func verifySnapshot(ctx context.Context, root string, before snapshot, budget in
 			"binding": ".work/" + ids.binding + ".antt", "certificate": ".work/" + ids.certificate + ".antt",
 			"binding_sha256": ids.binding, "certificate_sha256": ids.certificate, "schema": proofSchema,
 			"coverage_sha256": ids.coverage, "input_model_sha256": ids.model, "input_sha256": before.hashes,
-			"packet_sets_sha256": ids.sets, "status": "FAIL", "violations": hits,
+			"packet_sets_sha256": ids.sets, "spec_sha256": ids.components[modelKey("Spec")], "status": "FAIL", "violations": hits,
 		})
 		if err != nil {
 			return Approval{}, err
@@ -214,6 +215,7 @@ func verifySnapshot(ctx context.Context, root string, before snapshot, budget in
 		return Approval{}, err
 	}
 	a.models = proofModels{Coverage: ids.coverage, Model: ids.model, Sets: ids.sets}
+	a.spec = ids.components[modelKey("Spec")]
 	return a, nil
 }
 
@@ -241,12 +243,7 @@ func certify(ctx context.Context, root string, s snapshot, budget int, equiv boo
 		return policies{}, nil, proofIDs{}, err
 	}
 	term := certificateTerm(all, hits, trees)
-	var ids proofIDs
-	if equiv {
-		ids, err = checkAnalysisTerms(ctx, root, term, binding)
-	} else {
-		ids, err = checkTerms(ctx, root, term, binding)
-	}
+	ids, err := checkTerms(ctx, root, term, binding)
 	if err != nil {
 		return policies{}, nil, proofIDs{}, err
 	}
@@ -319,18 +316,19 @@ func (a Approval) Receipt() ([]byte, error) {
 	return json.Marshal(a.result)
 }
 
-// ReceiptV2 includes the digests of the three models used by the checker.
+// ReceiptV2 includes the digests of the core specification and three models.
 // As with Receipt, serialized evidence cannot authorize a transaction.
 func (a Approval) ReceiptV2() ([]byte, error) {
 	if a.result.Status != "PASS" || digest(a.result.Ruleset) != a.result.Digest ||
-		!validProofIDs(a.models.Coverage, a.models.Model, a.models.Sets) {
+		!validProofIDs(a.models.Coverage, a.models.Model, a.models.Sets, a.spec) {
 		return nil, errors.New("invalid approval or missing model digests")
 	}
 	a.result.Schema = proofSchema
 	return json.Marshal(struct {
 		receipt
 		proofModels
-	}{a.result, a.models})
+		Spec string `json:"spec_sha256"`
+	}{a.result, a.models, a.spec})
 }
 
 // A FAIL describes a specific checked input. UNKNOWN may precede input
@@ -356,7 +354,7 @@ func rejection(code int, data []byte, expected inputs) error {
 		return &Rejection{code, append(body, '\n')}
 	}
 	// Require the canonical report, including exact key spellings and
-	// all three hashes. This also rejects duplicates and extra fields.
+	// all input and proof hashes. This also rejects duplicates and extra fields.
 	var report struct {
 		Binding       string         `json:"binding"`
 		BindingID     string         `json:"binding_sha256"`
@@ -367,12 +365,13 @@ func rejection(code int, data []byte, expected inputs) error {
 		Input         inputs         `json:"input_sha256"`
 		Sets          string         `json:"packet_sets_sha256"`
 		Schema        string         `json:"schema"`
+		Spec          string         `json:"spec_sha256"`
 		Status        string         `json:"status"`
 		Violations    map[string]any `json:"violations"`
 	}
 	if code != 1 || json.Unmarshal(data, &report) != nil || report.Status != "FAIL" ||
 		report.Schema != proofSchema || report.Input != expected || len(report.Violations) == 0 ||
-		!validProofIDs(report.BindingID, report.CertificateID, report.Coverage, report.Model, report.Sets) ||
+		!validProofIDs(report.BindingID, report.CertificateID, report.Coverage, report.Model, report.Sets, report.Spec) ||
 		report.Binding != ".work/"+report.BindingID+".antt" || report.Certificate != ".work/"+report.CertificateID+".antt" {
 		return bad
 	}

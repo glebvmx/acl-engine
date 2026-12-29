@@ -2,7 +2,7 @@
 
 **Check a firewall change before applying it.** Rattle ACL Engine compares ordered IPv4 policies, finds newly permitted traffic and checks the candidate against constraints controlled by the operator. The Go API and CLI use Rattle and AnTT for checked decisions and counterexamples.
 
-[Try the CLI](#try-the-example) · [Go API](docs/go.md#one-snapshot-for-two-checks) · [Rattle core](#use-the-library) · [Proofs](docs/verification.md) · [Linux integration](docs/linux.md) · [Release notes](docs/release-v0.0.5.md) · [Roadmap](ROADMAP.md)
+[Try the CLI](#try-the-example) · [Go API](docs/go.md#one-snapshot-for-two-checks) · [Rattle core](#use-the-library) · [Proofs](docs/verification.md) · [Linux integration](docs/linux.md) · [Latest release](https://github.com/glebvmx/rattle-acl-engine/releases/tag/v0.0.6) · [Roadmap](ROADMAP.md)
 
 ![HTTPS policy change with 256 proposed destinations. Only 192.0.2.10 is authorized. The other 255 addresses violate the policy.](docs/https.svg)
 
@@ -23,7 +23,7 @@ An operator authorizes HTTPS from `198.51.100.0/24` to **one server**. The candi
 
 Use Go 1.22 or newer on Linux from a repository checkout. The [Go command](docs/go.md) and engine use the standard library. The diagnostic command needs only the compiled Go executable.
 
-The 0.0.6 development sources use **rattle_net_acl 0.0.2**. Upgrade the CLI and proof sources together. Refresh live approvals and regenerate [equivalence and removal reports](docs/go.md#analytical-reports) from the original files. See [verification results and limits](docs/review-v0.0.6.md) and the [0.0.5 release notes](docs/release-v0.0.5.md).
+The **0.0.7 development sources** use **rattle_net_acl 0.0.2**. Use the [pinned Rattle compiler](docs/verification.md#verify-locally) for this revision. Upgrade the CLI and proof sources together. Regenerate reports from the original files before rechecking them and refresh live approvals. See [report compatibility](docs/go.md#verification-reports), [verification scope](docs/review-v0.0.7.md) and the [0.0.6 release](https://github.com/glebvmx/rattle-acl-engine/releases/tag/v0.0.6).
 
 ```sh
 mkdir -p .work

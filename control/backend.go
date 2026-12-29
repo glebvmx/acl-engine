@@ -462,9 +462,45 @@ func checkLive(ctx context.Context, root string, live LiveFiles, budget int, nam
 	if e != nil {
 		return nil, e
 	}
+	deps := []string{"Input", "PacketSets"}
+	var batch []byte
+	if len(hits) == 0 {
+		batch, e = render(all[1])
+		if e != nil {
+			return nil, e
+		}
+		expected, e := expectedBatch(s.candidate)
+		if e != nil || !bytes.Equal(expected, batch) {
+			return nil, errors.New("candidate projection mismatch")
+		}
+		candidate, e := decodeTable(batch, false)
+		if e != nil {
+			return nil, e
+		}
+		binding = attachBackend(binding, running, candidate)
+		deps = backendModules
+	}
+	ids, e := checkModelAt(ctx, root, base, term, binding, deps...)
+	if e != nil {
+		return nil, e
+	}
+	if e = liveEvidenceOK(ctx, root, parts, ids, deps); e != nil {
+		return nil, e
+	}
 	if len(hits) > 0 {
-		p := proposal{object{"status": "FAIL", "violations": hits}, string(term), string(binding), []string{"Input", "PacketSets"}}
-		result, e := p.check(ctx, root, documents{"current": s.current, "candidate": s.candidate, "operator": s.operator, "running": listing})
+		result := object{
+			"schema": "rattle-nft-rejection/v1", "status": "FAIL", "violations": hits,
+			"snapshot": state, "components": parts, "comparison": "exact/v1",
+			"proof_sha256": object{"binding": ids.binding, "certificate": ids.certificate},
+		}
+		if namespace != 0 {
+			result["comparison"] = "monotone-counters/v1"
+			state["namespace"] = namespace
+		}
+		// Preserve the original diagnostic fields alongside the live snapshot.
+		p := proposal{report: result}
+		d := documents{"current": s.current, "candidate": s.candidate, "operator": s.operator, "running": listing}
+		result, e = p.finish(ctx, d, ids)
 		if e != nil {
 			return nil, e
 		}
@@ -474,34 +510,28 @@ func checkLive(ctx context.Context, root string, live LiveFiles, budget int, nam
 		}
 		return nil, &Rejection{1, report}
 	}
-	batch, e := render(all[1])
-	if e != nil {
-		return nil, e
-	}
-	expected, e := expectedBatch(s.candidate)
-	if e != nil || !bytes.Equal(expected, batch) {
-		return nil, errors.New("candidate projection mismatch")
-	}
-	candidate, e := decodeTable(batch, false)
-	if e != nil {
-		return nil, e
-	}
-	ids, e := checkModelAt(ctx, root, base, term, attachBackend(binding, running, candidate), backendModules...)
-	if e != nil {
-		return nil, e
-	}
-	after, e := components(ctx, root)
-	if e != nil || !sameJSON(parts, after) {
-		return nil, errors.New("verification components changed")
-	}
-	if e = evidenceOK(ctx, root, ids); e != nil {
-		return nil, e
-	}
 	report, e := backendReport(ids, state, parts, batch, namespace)
 	if e != nil {
 		return nil, e
 	}
 	return &grant{root: root, batch: batch, report: report, ids: ids, counters: counters}, nil
+}
+
+// Both outcomes must describe the captured components and the actual proof
+// inputs. A policy rejection has no transaction or backend lowering proof.
+func liveEvidenceOK(ctx context.Context, root string, parts object, ids proofIDs, deps []string) error {
+	after, err := components(ctx, root)
+	if err != nil || !sameJSON(parts, after) {
+		return errors.New("verification components changed")
+	}
+	hashes := after["model_sha256"].(map[string]string)
+	for _, name := range append([]string{"Spec", "Coverage"}, deps...) {
+		path := filepath.ToSlash(modelPath("", name))
+		if hashes[path] == "" || hashes[path] != ids.components[modelKey(name)] {
+			return errors.New("live proof model mismatch: " + name)
+		}
+	}
+	return evidenceOK(ctx, root, ids)
 }
 
 // ReadbackFence identifies both sides of one attempted replacement. Store

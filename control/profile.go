@@ -177,7 +177,7 @@ func sameJSON(a, b any) bool {
 	return e == nil && f == nil && string(x) == string(y)
 }
 func (p *forest) replay(data []byte, d documents) {
-	m := fields(document(data), "schema status input_sha256 violations", "certificate binding coverage_sha256 network_sha256 interfaces_sha256 profile_sha256")
+	m := fields(document(data), "schema status input_sha256 violations", "certificate binding spec_sha256 coverage_sha256 network_sha256 interfaces_sha256 profile_sha256")
 	require(m["schema"] == "dual-stack/v1" && m["status"] == "FAIL" && sameJSON(m["input_sha256"], d.hashes()), "stale report")
 	for _, key := range []string{"certificate", "binding"} {
 		if v, ok := m[key]; ok {

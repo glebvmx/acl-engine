@@ -123,7 +123,7 @@ func CheckRemoval(ctx context.Context, root, current string, positions []int, bu
 	if err != nil {
 		return Removal{}, err
 	}
-	ids, err := checkAnalysisTerms(ctx, root, certificateTerm(all, hits, trees), attachRemoval(link, r), "Removal")
+	ids, err := checkTerms(ctx, root, certificateTerm(all, hits, trees), attachRemoval(link, r), "Removal")
 	if err != nil {
 		return Removal{}, inconclusive(ctx, err)
 	}

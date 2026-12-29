@@ -259,6 +259,101 @@ func TestLiveApproval(t *testing.T) {
 	}
 }
 
+func TestLiveRejection(t *testing.T) {
+	if testing.Short() {
+		t.Skip("requires the local Rattle checker")
+	}
+	ctx := context.Background()
+	live := LiveFiles{exampleFiles(t), "../examples/backend-running.json", 1}
+	live.Candidate = "../examples/candidate.json"
+	parts, err := components(ctx, "..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{}
+	for key, path := range map[string]string{"current": live.Current, "candidate": live.Candidate, "operator": live.Operator, "running": live.Running} {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want[key] = digest(b)
+	}
+	seen := map[string]bool{}
+	for _, tc := range []struct{ generation, namespace uint64 }{{1, 0}, {2, 0}, {1, 10}, {1, 20}} {
+		live.Generation = tc.generation
+		var exact LiveApproval
+		var counters CounterApproval
+		var r *Rejection
+		if tc.namespace == 0 {
+			exact, err = VerifyLive(ctx, "..", live, DefaultBudget)
+		} else {
+			counters, err = VerifyLiveCounters(ctx, "..", live, tc.namespace, DefaultBudget)
+		}
+		if !errors.As(err, &r) || r.Code != 1 || exact.g != nil || counters.approval != nil {
+			t.Fatal(tc, "expected rejection without approval", err)
+		}
+		if tx, e := exact.Consume(ctx, live, r.Report); e == nil || tx != nil {
+			t.Fatal("rejection authorized an exact transaction")
+		}
+		if tx, _, e := counters.Consume(ctx, live, max(1, tc.namespace), r.Report); e == nil || tx != nil {
+			t.Fatal("rejection authorized a counter transaction")
+		}
+		doc := document(r.Report).(object)
+		if seen[digest(r.Report)] || doc["schema"] != "rattle-nft-rejection/v1" || doc["status"] != "FAIL" ||
+			doc["violations"].(object)["unauthorized"] == nil || !sameJSON(doc["components"], parts) || !sameJSON(doc["input_sha256"], want) {
+			t.Fatal(tc, "ambiguous or incomplete rejection")
+		}
+		seen[digest(r.Report)] = true
+		for _, key := range []string{"transaction_sha256", "transaction", "ruleset", "batch", "approval"} {
+			if _, ok := doc[key]; ok {
+				t.Fatal(tc, key)
+			}
+		}
+		s := doc["snapshot"].(object)
+		if !sameJSON(s["input_sha256"], want) || unsigned(s["generation"]) != tc.generation {
+			t.Fatal(tc, s)
+		}
+		if tc.namespace == 0 {
+			if _, ok := s["namespace"]; ok || doc["comparison"] != "exact/v1" {
+				t.Fatal("unexpected exact-mode identity")
+			}
+		} else if unsigned(s["namespace"]) != tc.namespace || doc["comparison"] != "monotone-counters/v1" {
+			t.Fatal("missing counter-mode identity")
+		}
+		proof := doc["proof_sha256"].(object)
+		ids := proofIDs{binding: str(proof["binding"]), certificate: str(proof["certificate"]), components: map[string]string{}}
+		if !validProofIDs(ids.binding, ids.certificate) || doc["binding"] != ".work/"+ids.binding+".antt" ||
+			doc["certificate"] != ".work/"+ids.certificate+".antt" {
+			t.Fatal("proof path mismatch")
+		}
+		deps := []string{"Input", "PacketSets"}
+		for _, name := range []string{"Spec", "Coverage", "Input", "PacketSets"} {
+			key := modelKey(name)
+			ids.components[key] = str(doc[key])
+		}
+		if e := liveEvidenceOK(ctx, "..", parts, ids, deps); e != nil {
+			t.Fatal(e)
+		}
+		if len(seen) == 1 {
+			// Drift only in private copies. No shared evidence files are changed.
+			for path, reason := range map[string]string{
+				"control/backend.go":    "verification components changed",
+				str(doc["binding"]):     "proof evidence changed",
+				str(doc["certificate"]): "proof evidence changed",
+			} {
+				root := damagedReportEvidence(t, "..", r.Report, ids, path)
+				if e := liveEvidenceOK(ctx, root, parts, ids, deps); e == nil || e.Error() != reason {
+					t.Fatal("unexpected evidence result", path, e)
+				}
+			}
+			delete(ids.components, "spec_sha256")
+			if e := liveEvidenceOK(ctx, "..", parts, ids, deps); e == nil {
+				t.Fatal("accepted unbound proof")
+			}
+		}
+	}
+}
+
 func TestStrictReadback(t *testing.T) {
 	data, e := os.ReadFile("../examples/backend-running.json")
 	if e != nil {

@@ -58,6 +58,7 @@ func TestReplayCLI(t *testing.T) {
 	}
 	second := replay(1, input, encode(t, first))
 	raw := encode(t, second)
+	checkSpecIdentity(t, append([]string{"replay"}, input...), raw)
 	third := replay(1, input, raw)
 	// Both source ports are genuine violations on this wider fixture.
 	// A replay must still identify the first witness in the prior report.
@@ -83,7 +84,7 @@ func TestReplayCLI(t *testing.T) {
 	t.Run("different_valid_packet", func(t *testing.T) {
 		command(t, 2, "replay", wide[0], wide[1], wide[2], tempJSON(t, encode(t, next)))
 	})
-	for _, field := range []string{"coverage_sha256", "interfaces_sha256", "network_sha256", "profile_sha256"} {
+	for _, field := range []string{"spec_sha256", "coverage_sha256", "interfaces_sha256", "network_sha256", "profile_sha256"} {
 		t.Run("missing_"+field, func(t *testing.T) {
 			var incomplete record
 			if err := json.Unmarshal(raw, &incomplete); err != nil {

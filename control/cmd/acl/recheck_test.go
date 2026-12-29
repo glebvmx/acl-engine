@@ -16,6 +16,51 @@ import (
 	"testing"
 )
 
+// Keep the submitted inputs and proof references. Mutate only the recorded
+// digest or the source file in an isolated root with no build tools.
+func checkSpecIdentity(t *testing.T, args []string, raw []byte) {
+	t.Helper()
+	var report map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &report); err != nil {
+		t.Fatal(err)
+	}
+	spec, err := os.ReadFile("../../../specs/Lib.antt")
+	if err != nil || string(report["spec_sha256"]) != fmt.Sprintf(`"%x"`, sha256.Sum256(spec)) {
+		t.Fatal("wrong specification digest", err)
+	}
+	dir := t.TempDir()
+	target := filepath.Join(dir, "specs", "Lib.antt")
+	if err := os.MkdirAll(filepath.Dir(target), 0700); err != nil {
+		t.Fatal(err)
+	}
+	reject := func(data []byte, reason string) {
+		t.Helper()
+		argv := append([]string{"recheck", "-root", dir}, args...)
+		if args[0] == "replay" {
+			argv = append([]string{"replay", "-root", dir}, args[1:]...)
+		}
+		var out bytes.Buffer
+		var got record
+		if run(context.Background(), append(argv, tempJSON(t, data)), &out) != 2 ||
+			json.Unmarshal(out.Bytes(), &got) != nil || len(got) != 2 ||
+			got["status"] != "UNKNOWN" || got["reason"] != reason {
+			t.Fatalf("%v: expected UNKNOWN %q, got %s", args, reason, out.String())
+		}
+	}
+	changed := append(spec, '\n')
+	if err := os.WriteFile(target, changed, 0600); err != nil {
+		t.Fatal(err)
+	}
+	reject(raw, "proof model changed: Spec")
+	if err := os.WriteFile(target, spec, 0600); err != nil {
+		t.Fatal(err)
+	}
+	delete(report, "spec_sha256")
+	reject(encode(t, report), "missing or invalid proof model digest: Spec")
+	report["spec_sha256"] = encode(t, fmt.Sprintf("%x", sha256.Sum256(changed)))
+	reject(encode(t, report), "proof model changed: Spec")
+}
+
 func TestRecheckCLI(t *testing.T) {
 	ctx := context.Background()
 	report := filepath.Join(t.TempDir(), "result.json")
@@ -83,6 +128,7 @@ func TestRecheckCLI(t *testing.T) {
 				code = 1
 			}
 			data := check(t, append([]string{c.mode, "-root", "../../.."}, files...), code)
+			checkSpecIdentity(t, append([]string{c.mode}, files...), data)
 			store(t, data)
 			args := append(append([]string{"recheck", "-root", "../../..", c.mode}, files...), report)
 			out := check(t, args, code)
@@ -196,6 +242,8 @@ func TestAnalysisRecheck(t *testing.T) {
 				t.Run("identity", func(t *testing.T) {
 					checkAnalysisIdentity(t, args, report)
 				})
+			} else {
+				checkSpecIdentity(t, args, raw)
 			}
 			switch tc.mode {
 			case "shadows":
@@ -206,10 +254,15 @@ func TestAnalysisRecheck(t *testing.T) {
 				}
 				for i, want := range []string{"NONE", "PARTIAL", "FULL", "NONE"} {
 					row := rows[i].(record)
-					if row["index"] != float64(i) || row["status"] != want || row["binding"] == nil || row["certificate"] == nil {
+					if row["index"] != float64(i) || row["status"] != want || row["binding"] == nil || row["certificate"] == nil || row["spec_sha256"] != report["spec_sha256"] {
 						t.Fatal(row)
 					}
 				}
+				delete(rows[2].(record), "spec_sha256")
+				if got := recheck(2, encode(t, report)); got["reason"] != "inconsistent shadow specifications" {
+					t.Fatal("row omitted its specification", got)
+				}
+				rows[2].(record)["spec_sha256"] = report["spec_sha256"]
 				report["rules"] = rows[:3]
 			case "shadow":
 				if tc.status == "PARTIAL" {
@@ -420,6 +473,7 @@ func TestMeasuredRecheck(t *testing.T) {
 		t.Fatal(out.String())
 	}
 	raw := out.Bytes()
+	checkSpecIdentity(t, append([]string{"measure"}, inputs...), raw)
 	var pins struct {
 		Files map[string]string `json:"input_sha256"`
 		Model string            `json:"input_model_sha256"`

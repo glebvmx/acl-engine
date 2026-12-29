@@ -19,7 +19,7 @@ The exit codes are 0 for PASS, 1 for FAIL and 2 for UNKNOWN. Only the first is a
 
 Each replay emits the same three policy digests in `input_sha256`. Use its output as the report for the next replay. An extra digest, including `report` in older replay outputs, is rejected. Restart those chains from the original FAIL or rerun `profile` on the original three files. A prior path never selects the proof to check.
 
-Replay uses the same deterministic traversal and budget as the profile. It rejects a different valid witness for the same inputs, as well as a missing or changed model digest. A smaller replay budget can yield UNKNOWN even for an authentic report. Rerun the original profile if the model has changed.
+Use `recheck profile` to compare either a PASS or a FAIL. `replay` accepts only a FAIL and requires `spec_sha256` for the shared core specification. Replay uses the same deterministic traversal and budget as the profile. It rejects a different valid witness for the same inputs, as well as a missing or changed model digest. A smaller replay budget can yield UNKNOWN even for an authentic report. Rerun the original profile if the model has changed.
 
 ## Inspect a winning rule
 

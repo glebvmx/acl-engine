@@ -165,7 +165,7 @@ func CheckShadow(ctx context.Context, root, path string, index, budget int) (obj
 }
 
 // CheckShadows checks every ACL position against the original bytes. A
-// diagnostic sweep and all single-rule proofs share one work budget and a
+// diagnostic sweep and all proof calls share one work budget and a
 // 90-second deadline. An incomplete list never escapes on error.
 func CheckShadows(ctx context.Context, root, path string, budget int) (object, error) {
 	if err := validBudget(budget); err != nil {
@@ -188,6 +188,11 @@ func CheckShadows(ctx context.Context, root, path string, budget int) (object, e
 	}
 	cost := work{ctx, budget - meter.spent}
 	d := documents{"acl": data}
+	// Bind the full list, including the empty case that needs no proof.
+	spec, err := specDigest(ctx, root)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := checkedPositions(ctx, root, data, all[1], &cost)
 	if err != nil {
 		return nil, err
@@ -195,11 +200,16 @@ func CheckShadows(ctx context.Context, root, path string, budget int) (object, e
 	if !sameShadowLabels(rows, len(all[1]), diff.Shadowing) {
 		return nil, errors.New("shadow proofs disagree with diagnostic sweep")
 	}
-	if err := ctx.Err(); err != nil {
+	for _, row := range rows {
+		if row["spec_sha256"] != spec {
+			return nil, errors.New("inconsistent shadow specifications")
+		}
+	}
+	if err := requireModels(ctx, root, map[string]string{"spec_sha256": spec}, "Spec"); err != nil {
 		return nil, err
 	}
 	return object{"schema": "ipv4-shadows/v1", "input_sha256": d.hashes(),
-		"rules": rows, "candidate_shadowing": diff.Shadowing}, nil
+		"spec_sha256": spec, "rules": rows, "candidate_shadowing": diff.Shadowing}, nil
 }
 
 // The diagnostic list is sparse. Proof rows must be dense, ordered and

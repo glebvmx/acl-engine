@@ -247,26 +247,13 @@ func TestMappingFlowLimits(t *testing.T) {
 // proof inputs. A deadline that expires during setup must fail this test.
 func checkMappingTimeout(t *testing.T, p proposal, d documents) {
 	t.Helper()
-	root := t.TempDir()
-	checks, err := filepath.Abs("../checks")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(checks, filepath.Join(root, "checks")); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(filepath.Join(root, "scripts"), 0700); err != nil {
-		t.Fatal(err)
-	}
 	const worker = `build() {
     cp .work/proof_*/proofs/{Certificate,Binding}.antt .
     sleep 30
     touch completed
 }
 `
-	if err := os.WriteFile(filepath.Join(root, "scripts", "toolchain.sh"), []byte(worker), 0600); err != nil {
-		t.Fatal(err)
-	}
+	root := isolatedWorker(t, worker)
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	if result, err := p.check(ctx, root, d); err != context.DeadlineExceeded || result != nil {

@@ -118,12 +118,17 @@ func driftListing(t *testing.T, data []byte, kind string) []byte {
 // Copy the verified inputs into a private root. Change only the named file.
 func damagedEvidence(t *testing.T, g *grant, damaged string) string {
 	t.Helper()
+	return damagedReportEvidence(t, g.root, g.report, g.ids, damaged)
+}
+
+func damagedReportEvidence(t *testing.T, source string, report []byte, ids proofIDs, damaged string) string {
+	t.Helper()
 	root := t.TempDir()
-	doc := document(g.report).(object)
+	doc := document(report).(object)
 	changed := false
 	copyFile := func(name string) {
 		dst := filepath.Join(root, name)
-		data, err := os.ReadFile(filepath.Join(g.root, name))
+		data, err := os.ReadFile(filepath.Join(source, name))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -139,8 +144,8 @@ func damagedEvidence(t *testing.T, g *grant, damaged string) string {
 		copyFile(path)
 	}
 	copyFile("profiles/nft-input-ipv4-v1.json")
-	copyFile(".work/" + g.ids.binding + ".antt")
-	copyFile(".work/" + g.ids.certificate + ".antt")
+	copyFile(".work/" + ids.binding + ".antt")
+	copyFile(".work/" + ids.certificate + ".antt")
 	if !changed {
 		t.Fatal("missing verified component", damaged)
 	}

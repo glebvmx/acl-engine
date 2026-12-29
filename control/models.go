@@ -184,17 +184,20 @@ func Inspect(ctx context.Context, root, mode string, paths []string, budget int)
 	if mode == "replay" {
 		prior := d["report"]
 		delete(d, "report")
-		out, err := p.check(ctx, root, d)
-		if err != nil {
-			return nil, err
-		}
-		// Replay already validated the JSON. Require all four component
-		// pins against the fresh check, without reading the old proof paths.
+		// Replay already validated the JSON. Reject an outdated core
+		// before building and compare all pins against the fresh check.
 		var report object
 		if err := json.Unmarshal(prior, &report); err != nil {
 			return nil, err
 		}
-		for _, key := range []string{"coverage_sha256", "network_sha256", "interfaces_sha256", "profile_sha256"} {
+		if err := checkReportSpec(ctx, root, report); err != nil {
+			return nil, err
+		}
+		out, err := p.check(ctx, root, d)
+		if err != nil {
+			return nil, err
+		}
+		for _, key := range []string{"spec_sha256", "coverage_sha256", "network_sha256", "interfaces_sha256", "profile_sha256"} {
 			if v, ok := report[key]; !ok || v != out[key] {
 				return nil, errors.New("stale model digest")
 			}

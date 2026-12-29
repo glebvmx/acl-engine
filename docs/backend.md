@@ -15,6 +15,21 @@ The [running example](../examples/backend-running.json) is a complete numeric JS
 
 Expect PASS (exit 0). Substitute `examples/candidate.json` for the candidate to get FAIL (1). Insert `-budget 1` before the paths for UNKNOWN (2). Any other exit or incomplete output also blocks application. The CLI produces an audit report. It has no installation command and accepts no serialized grant.
 
+### Policy rejections
+
+On a checked policy violation both live APIs return a `*control.Rejection` with code 1 and no grant. The CLI emits the exact-mode report. The `rattle-nft-rejection/v1` JSON keeps the original `violations`, input hashes, proof paths and model digests. Readers that reject unknown fields must accept the additional audit fields before upgrading.
+
+| Field | Meaning |
+| --- | --- |
+| `snapshot.generation` | Trusted positive generation for this attempt |
+| `snapshot.input_sha256` | Digests of current, candidate, operator and the complete raw running listing, identical to the top-level `input_sha256` |
+| `comparison` | `exact/v1` for `VerifyLive` or `monotone-counters/v1` for `VerifyLiveCounters` |
+| `snapshot.namespace` | Trusted namespace identifier, present only for counter comparison |
+| `components` | Profile, compiler and source digests captured for verification |
+| `proof_sha256` | Binding and certificate digests for the policy violation |
+
+The checker validates the policy witness. The caller must authenticate the snapshot and keep the toolchain stable. The [rejection tests](../control/backend_test.go) distinguish two generations and two namespaces and check for changed proof inputs. FAIL carries no transaction or transaction digest. Missing evidence or component drift prevents a checked rejection. UNKNOWN has no witness.
+
 ## Exact profile
 
 The caller must supply the entire output of `nft -nj list ruleset` for an exclusively controlled namespace, plus a trusted positive generation number. Supplying an excerpt cannot establish exclusivity. The permitted configuration has exactly one IPv4 table, one input filter chain at priority zero with a drop policy, an initial visible-fragment drop, ordered TCP, UDP or ICMP rules, and an unmatched-packet counter. Each ACL rule has the comparisons, counter and terminal verdict in the [documented order](linux.md#supported-transaction).

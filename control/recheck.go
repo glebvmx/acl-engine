@@ -141,10 +141,34 @@ func Recheck(ctx context.Context, root, mode string, paths []string, report stri
 	return got["status"].(string), nil
 }
 
+func checkReportSpec(ctx context.Context, root string, report object) error {
+	spec, _ := report["spec_sha256"].(string)
+	if !validProofIDs(spec) {
+		return errors.New("missing or invalid proof model digest: Spec")
+	}
+	return requireModels(ctx, root, map[string]string{"spec_sha256": spec}, "Spec")
+}
+
 // Reject stale models before building. Compare the checked snapshot once
 // more after the proof to catch persistent changes during the build.
 func checkAnalysisModels(ctx context.Context, root, mode string, report object) error {
 	if mode != "equivalent" && mode != "remove" {
+		if err := checkReportSpec(ctx, root, report); err != nil {
+			return err
+		}
+		if mode == "shadows" {
+			rows, ok := report["rules"].([]any)
+			if !ok {
+				return errors.New("expected shadow rows")
+			}
+			for _, raw := range rows {
+				row, ok := raw.(object)
+				spec, _ := row["spec_sha256"].(string)
+				if !ok || spec != report["spec_sha256"] {
+					return errors.New("inconsistent shadow specifications")
+				}
+			}
+		}
 		return nil
 	}
 	spec, _ := report["spec_sha256"].(string)

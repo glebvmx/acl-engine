@@ -62,12 +62,16 @@ func TestReceiptCompatibility(t *testing.T) {
 		t.Fatal("accepted legacy receipt for model-aware comparison")
 	}
 	a.models = proofModels{digest([]byte("coverage")), digest([]byte("input")), digest([]byte("sets"))}
+	if raw, err := a.ReceiptV2(); err == nil || raw != nil {
+		t.Fatal("issued a receipt without the core specification")
+	}
+	a.spec = digest([]byte("spec"))
 	raw, err := a.ReceiptV2()
 	if err != nil {
 		t.Fatal(err)
 	}
 	v2, err := reportObject("verify", raw)
-	if err != nil || v2["schema"] != proofSchema || v2["coverage_sha256"] != a.models.Coverage ||
+	if err != nil || v2["schema"] != proofSchema || v2["spec_sha256"] != a.spec || v2["coverage_sha256"] != a.models.Coverage ||
 		v2["input_model_sha256"] != a.models.Model || v2["packet_sets_sha256"] != a.models.Sets ||
 		v2["binding_sha256"] != r.Binding || v2["certificate_sha256"] != r.Certificate || !sameJSON(v2["input_sha256"], s.hashes) {
 		t.Fatal(v2, err)
@@ -169,15 +173,50 @@ func TestInputDeadline(t *testing.T) {
 	}
 }
 
-func TestCancelBuild(t *testing.T) {
+func isolatedWorker(t *testing.T, worker string) string {
+	t.Helper()
 	root := t.TempDir()
+	checks, err := filepath.Abs("../checks")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(checks, filepath.Join(root, "checks")); err != nil {
+		t.Fatal(err)
+	}
+	spec, err := os.ReadFile("../specs/Lib.antt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(root, "specs"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "specs", "Lib.antt"), spec, 0600); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.Mkdir(filepath.Join(root, "scripts"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	worker := "build() { touch ready; (sleep 0.4; touch late) & wait; }\n"
 	if err := os.WriteFile(filepath.Join(root, "scripts", "toolchain.sh"), []byte(worker), 0600); err != nil {
 		t.Fatal(err)
 	}
+	return root
+}
+
+func TestSpecDriftDuringProof(t *testing.T) {
+	// Simulate a persistent edit after capturing the model. The checker
+	// must reject it before looking for build artifacts or saving evidence.
+	root := isolatedWorker(t, "build() { echo >> specs/Lib.antt; }\n")
+	p := proposal{report: object{}, claim: "test", binding: "test"}
+	if got, err := p.check(context.Background(), root, nil); got != nil || err == nil || err.Error() != "proof model changed: Spec" {
+		t.Fatal(got, err)
+	}
+	if files, err := filepath.Glob(filepath.Join(root, ".work", "*.antt")); err != nil || len(files) != 0 {
+		t.Fatal("unexpected evidence", files, err)
+	}
+}
+
+func TestCancelBuild(t *testing.T) {
+	root := isolatedWorker(t, "build() { touch ready; (sleep 0.4; touch late) & wait; }\n")
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	done := make(chan error, 1)

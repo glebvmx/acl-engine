@@ -116,15 +116,17 @@ func TestCompilerProvenance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	compilerHash := digest(compiler)
 	checkCompiler := func(data []byte) {
 		t.Helper()
 		var r struct{ Components map[string]json.RawMessage }
-		if json.Unmarshal(data, &r) != nil || string(r.Components["compiler_sha256"]) != `"`+digest(compiler)+`"` {
+		if json.Unmarshal(data, &r) != nil || string(r.Components["compiler_sha256"]) != `"`+compilerHash+`"` {
 			t.Error("compiler digest mismatch")
 		}
 	}
 	checkCompiler(a.Report())
 	checkCompiler(b.Report())
+	t.Logf("live compiler_sha256=%s", compilerHash)
 	cwd, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)

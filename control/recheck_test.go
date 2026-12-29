@@ -79,6 +79,17 @@ func TestShadowList(t *testing.T) {
 	if err != nil || !sameJSON(empty["rules"], []object{}) || !sameJSON(empty["candidate_shadowing"], []Shadow{}) {
 		t.Fatal(empty, err)
 	}
+	spec, err := os.ReadFile("../specs/Lib.antt")
+	if err != nil || empty["spec_sha256"] != digest(spec) {
+		t.Fatal("empty list lost its core specification", err)
+	}
+	report := filepath.Join(t.TempDir(), "empty")
+	if err := os.WriteFile(report, encodeTest(t, empty), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if status, err := Recheck(ctx, "..", "shadows", []string{"../examples/current.json"}, report, DefaultBudget); err != nil || status != "MATCH" {
+		t.Fatal(status, err)
+	}
 	rows := []object{{"index": 0, "status": "NONE"}, {"index": 1, "status": "PARTIAL"}, {"index": 2, "status": "FULL"}}
 	labels := []Shadow{{1, "partial"}, {2, "full"}}
 	if !sameShadowLabels(rows, 3, labels) || sameShadowLabels(rows[:2], 3, labels[:1]) ||

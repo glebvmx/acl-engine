@@ -4,7 +4,7 @@
 
 The version labels below identify development milestones. The new commands are available from this checkout. Historical release archives and tags keep their original contents.
 
-See the [0.0.6 verification review](review-v0.0.6.md) for the cardinality theorem, ordered shadow proof, report versioning, five interruption points and new network checks. See the [0.0.5 evidence review](review-v0.0.5.md) for the new route, volume and backend proofs, report compatibility and recovery experiments.
+The [0.0.7 review](review-v0.0.7.md) maps the new shadow, report and rejection checks to the limits below. See the [0.0.6 verification review](review-v0.0.6.md) for the cardinality theorem, ordered shadow proof, report versioning, five interruption points and new network checks. See the [0.0.5 evidence review](review-v0.0.5.md) for the new route, volume and backend proofs, report compatibility and recovery experiments.
 
 ## What to test
 
@@ -13,7 +13,7 @@ See the [0.0.6 verification review](review-v0.0.6.md) for the cardinality theore
 | v0.4.0 | [TestMeasuredChanges](../control/measure_test.go) compares added and removed header counts across independent traversals, including a deny at the maximum endpoint. AnTT rejects a missing partition. | IPv4 with canonical ICMP ports. Check individual shadow labels with the separate shadow proof. |
 | v0.5.0 | The [volume proof](../checks/proofs/Measure.antt) checks unauthorized expansion, missing management access and forbidden permits separately. The [report tests](../control/cmd/acl/recheck_test.go) alter a batch and a rejection. | The operator supplies protected constraints. Counts never grant an approval. |
 | v0.7.0 | [TestSingleWriter](../control/live_test.go) verifies the previous, proposed and restored policies using the same saved checkpoint. | The consuming platform owns the writer lock, persistence and independent reachability checks. |
-| v0.8.0 | [Profile replay](../control/cmd/acl/recheck_test.go) checks both PASS and FAIL. A changed profile digest or binding invalidates the result. | The interface dictionary must describe the intended network. The [namespace fixture](../control/topology_test.go) tests both families on example links. |
+| v0.8.0 | [The profile recheck](../control/cmd/acl/recheck_test.go) checks both PASS and FAIL. A changed profile digest or binding invalidates the result. | The interface dictionary must describe the intended network. The [namespace fixture](../control/topology_test.go) tests both families on example links. |
 | v0.9.0 | [TestExecutionTrace](../control/execution_test.go) checks ordered hook evaluation. Rechecking a changed trace fails even if the verdict is intact. Linux checks two ports at each of input, output and forward. | The execution query specifies one packet and an assumed path. |
 | v0.10.0 | [TestTrackingViews](../control/models_test.go) covers the six state views. A changed observation in a rejection is detected on recheck. | The model trusts connection classification. The live fixture tests UDP continuity and a related ICMP reply. |
 | v0.11.0 | [TestNATChoices](../control/paths_test.go) checks allocation alternatives and reverse tuples. A changed restored tuple fails recheck. A live confirmed binding survives removal of the NAT rules. | A complete finite inventory of IPv4 bindings is supplied externally. |
