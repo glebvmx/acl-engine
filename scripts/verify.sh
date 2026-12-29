@@ -163,10 +163,13 @@ else
         TestProfileLowering TestSplitForwarding TestRecoveryConsumer; do
         grep -q "^--- PASS: $test (" .work/control-go.log || { echo "Missing PASS for $test" >&2; exit 1; }
     done
-    grep -q '^    --- PASS: TestRecoveryConsumer/power-cut (' .work/control-go.log || {
-        echo "Missing guest power-cut check" >&2
-        exit 1
-    }
+    for test in after-sync before-readback after-readback power-cut \
+        power-cut/after-sync power-cut/before-readback power-cut/after-readback; do
+        grep -qE "^ +--- PASS: TestRecoveryConsumer/$test [(]" .work/control-go.log || {
+            echo "Missing PASS for TestRecoveryConsumer/$test" >&2
+            exit 1
+        }
+    done
     for test in profile execution tracking dnat42000 dnat42001 routing forwarding wire; do
         grep -q "^    --- PASS: TestNetworkModels/$test (" .work/control-go.log || {
             echo "Missing PASS for TestNetworkModels/$test" >&2

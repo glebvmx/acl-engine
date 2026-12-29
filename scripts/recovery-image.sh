@@ -1,14 +1,25 @@
 # SPDX-License-Identifier: Apache-2.0
 # Invoked by the recovery test inside its private, disposable directory.
 set -euo pipefail
+export LC_ALL=C
 mkdir root
 mkdir root/{bin,dev,proc,sys,modules,state,tmp}
 cp "$1" root/consumer.test
 cp baseline candidate root/
+: > libraries
 for tool in busybox ip nft unshare; do
     path=$(command -v "$tool")
     cp -L "$path" root/bin/
-    ldd "$path" | awk '/\// {print $(NF-1)}' >> libraries
+    # A static BusyBox has no interpreter and ldd exits nonzero for it.
+    headers=$(readelf -lW "$path")
+    if grep -qE '^[[:space:]]*INTERP[[:space:]]' <<<"$headers"; then
+        deps=$(ldd "$path")
+        if grep -q '=> not found' <<<"$deps"; then
+            echo "Missing shared library for $tool" >&2
+            exit 1
+        fi
+        awk '/\// {print $(NF-1)}' <<<"$deps" >> libraries
+    fi
 done
 sort -u libraries | while read -r lib; do cp -L --parents "$lib" root; done
 for module in virtio_pci virtio_blk ext4 nf_tables veth; do

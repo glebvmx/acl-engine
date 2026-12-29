@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -141,36 +142,70 @@ func listing(t *testing.T, ctx context.Context) []byte {
 	return nft(t, ctx, nil, "-nj", "list", "ruleset")
 }
 
+// CheckRecovery has validated the ordered policies and listing grammar.
+// Keep the table, chain and rule handles, ignoring live traffic counters.
+func handles(t *testing.T, raw []byte) []uint64 {
+	var table struct {
+		Entries []map[string]struct{ Handle uint64 } `json:"nftables"`
+	}
+	must(t, json.Unmarshal(raw, &table))
+	var result []uint64
+	for _, entry := range table.Entries[1:] {
+		for _, object := range entry {
+			result = append(result, object.Handle)
+		}
+	}
+	return result
+}
+
 func install(t *testing.T, ctx context.Context, batch []byte) {
 	nft(t, ctx, batch, "-j", "-f", "-")
 	must(t, acl.CheckReadback(batch, listing(t, ctx)))
 }
 
-// Only the return link changes. A route blackhole on the router could also
-// discard the inbound SYN during source validation, before the ACL sees it.
-func checkReturnPath(t *testing.T, ctx context.Context, tx []byte, probe func(bool)) {
-	packets := func() uint64 {
-		raw := listing(t, ctx)
-		must(t, acl.CheckReadback(tx, raw))
-		var table struct {
-			Ops []struct {
-				Rule struct {
-					Expr []struct{ Counter *struct{ Packets uint64 } }
-				}
-			} `json:"nftables"`
-		}
-		must(t, json.Unmarshal(raw, &table))
-		// Metadata, table, chain, fragment guard, sole management permit.
-		if len(table.Ops) > 4 {
-			for _, expr := range table.Ops[4].Rule.Expr {
-				if expr.Counter != nil {
-					return expr.Counter.Packets
-				}
+// The candidate has exactly one permit, followed by the counter for packets
+// dropped by the chain policy. Check the full ruleset before using positions.
+func candidatePackets(t *testing.T, ctx context.Context, tx []byte, index int) uint64 {
+	raw := listing(t, ctx)
+	must(t, acl.CheckReadback(tx, raw))
+	return rulePackets(t, raw, index)
+}
+
+func rulePackets(t *testing.T, raw []byte, index int) uint64 {
+	var table struct {
+		Ops []struct {
+			Rule struct {
+				Expr []struct{ Counter *struct{ Packets uint64 } }
+			}
+		} `json:"nftables"`
+	}
+	must(t, json.Unmarshal(raw, &table))
+	// The management permit follows metadata, table, chain and fragment guard.
+	if len(table.Ops) > index {
+		for _, expr := range table.Ops[index].Rule.Expr {
+			if expr.Counter != nil {
+				return expr.Counter.Packets
 			}
 		}
-		t.Fatal("missing management counter")
-		return 0
 	}
+	t.Fatal("missing rule counter", index)
+	return 0
+}
+
+func checkServiceDrop(t *testing.T, ctx context.Context, tx []byte, probe tcpProbe) {
+	probe(2222, true)
+	before := candidatePackets(t, ctx, tx, 5)
+	probe(2223, false)
+	if candidatePackets(t, ctx, tx, 5) <= before {
+		t.Fatal("missing default drop for TCP 2223")
+	}
+	probe(2222, true)
+}
+
+// Only the return link changes. A route blackhole on the router could also
+// discard the inbound SYN during source validation, before the ACL sees it.
+func checkReturnPath(t *testing.T, ctx context.Context, tx []byte, probe tcpProbe) {
+	packets := func() uint64 { return candidatePackets(t, ctx, tx, 4) }
 	const peer, sink = "192.0.2.2", "02:00:00:00:00:ff"
 	neighbor := func() string {
 		return managementIP(t, ctx, "neigh", "show", "to", peer, "dev", "mgmt0")
@@ -181,18 +216,18 @@ func checkReturnPath(t *testing.T, ctx context.Context, tx []byte, probe func(bo
 		must(t, err)
 		return len(bytes.TrimSpace(b)) > 0
 	}
-	probe(true)
+	probe(2222, true)
 	if real := neighbor(); !strings.Contains(real, "lladdr ") || strings.Contains(real, sink) || halfOpen() {
 		t.Fatal("unexpected initial peer state", real)
 	}
 	managementIP(t, ctx, "neigh", "replace", peer, "lladdr", sink, "nud", "permanent", "dev", "mgmt0")
 	before := packets()
-	probe(false)
+	probe(2222, false)
 	if !strings.Contains(neighbor(), sink+" PERMANENT") || packets() <= before || !halfOpen() {
 		t.Fatal("missing accepted traffic during return-path failure")
 	}
 	managementIP(t, ctx, "neigh", "del", peer, "dev", "mgmt0")
-	probe(true)
+	probe(2222, true)
 	must(t, acl.CheckReadback(tx, listing(t, ctx)))
 }
 
@@ -274,6 +309,24 @@ func prepare(t *testing.T, ctx context.Context, before snapshot, tx, rollback []
 	return c
 }
 
+var crashPoints = []string{"after-sync", "before-readback", "after-readback"}
+
+// Both the writer and the guest stop at a deterministic boundary. The
+// supervisor gets a test barrier, never an acknowledgement of commit.
+func submitUntil(t *testing.T, ctx context.Context, c checkpoint, point string) {
+	c.save(t)
+	switch point {
+	case "after-sync":
+		return
+	case "before-readback":
+		nft(t, ctx, c.Transaction, "-j", "-f", "-")
+	case "after-readback":
+		install(t, ctx, c.Transaction)
+	default:
+		t.Fatal("unknown crash point", point)
+	}
+}
+
 func interruptedWriter(t *testing.T, ctx context.Context) {
 	parent, err := os.Readlink("/proc/self/fd/3")
 	must(t, err)
@@ -293,12 +346,13 @@ func interruptedWriter(t *testing.T, ctx context.Context) {
 	}
 	before = snapshot{namespace(t), listing(t, ctx)}
 	must(t, enc.Encode(before))
+	var point string
+	must(t, dec.Decode(&point))
 	var batches [2][]byte
 	must(t, dec.Decode(&batches))
 	c := prepare(t, ctx, before, batches[0], batches[1])
-	c.save(t)
-	install(t, ctx, c.Transaction)
-	must(t, enc.Encode("applied"))
+	submitUntil(t, ctx, c, point)
+	must(t, enc.Encode(point))
 	// No commit acknowledgement or generation update before the crash.
 	t.Fatal("unexpected confirmation", dec.Decode(new(string)))
 }
@@ -306,11 +360,14 @@ func interruptedWriter(t *testing.T, ctx context.Context) {
 func supervise(t *testing.T, ctx context.Context) {
 	isolated(t, ctx)
 	enc, dec := json.NewEncoder(os.Stdout), json.NewDecoder(os.Stdin)
+	var point string
+	must(t, dec.Decode(&point))
 	var baseline, tx []byte
 	must(t, dec.Decode(&baseline))
 	install(t, ctx, baseline)
 	probe := startManagement(t, ctx)
-	probe(true)
+	probe(2222, true)
+	probe(2223, true)
 	parent := os.NewFile(3, "original-net")
 	defer parent.Close()
 	writer, in, out := childProcess(t, ctx, "writer", ".", parent)
@@ -320,7 +377,7 @@ func supervise(t *testing.T, ctx context.Context) {
 	must(t, enc.Encode(before))
 	var refresh string
 	must(t, dec.Decode(&refresh))
-	probe(true)
+	probe(2222, true)
 	must(t, in.Encode(refresh))
 	must(t, out.Decode(&before))
 	must(t, enc.Encode(before))
@@ -328,27 +385,49 @@ func supervise(t *testing.T, ctx context.Context) {
 	expected := prepare(t, ctx, before, tx, baseline)
 	data, err := json.Marshal(expected)
 	must(t, err)
+	must(t, in.Encode(point))
 	must(t, in.Encode([2][]byte{tx, baseline}))
 	var marker string
 	must(t, out.Decode(&marker))
-	if marker != "applied" {
+	if marker != point {
 		t.Fatal("writer", marker)
 	}
 	lockWriter(t, false)
 	killed(t, writer)
 	lockWriter(t, true)
 	saved := reload(t, pin(data))
+	if point == "after-sync" {
+		// Force real counter drift while the original policy is still live.
+		probe(2222, true)
+	}
 	now := listing(t, ctx)
 	side, err := saved.observe(bootID(t), namespace(t), generation, now)
-	if err != nil || side != "candidate" {
-		t.Fatal("installed revision", side, err)
+	want := "candidate"
+	if point == "after-sync" {
+		want = "previous"
+	}
+	if err != nil || side != want {
+		t.Fatal("installed revision", side, want, err)
 	}
 	if _, err := saved.observe(bootID(t), namespace(t), generation+1, now); err == nil {
 		t.Fatal("accepted stale generation")
 	}
-	checkReturnPath(t, ctx, tx, probe)
-	install(t, ctx, baseline)
-	probe(true)
+	if side == "candidate" {
+		checkServiceDrop(t, ctx, tx, probe)
+		if point == "after-readback" {
+			checkReturnPath(t, ctx, tx, probe)
+		}
+		install(t, ctx, baseline)
+	} else {
+		if !slices.Equal(handles(t, now), handles(t, before.Listing)) {
+			t.Fatal("pre-submit handles changed")
+		}
+		if rulePackets(t, now, 4) <= rulePackets(t, before.Listing, 4) {
+			t.Fatal("management packet counter did not advance")
+		}
+	}
+	probe(2222, true)
+	probe(2223, true)
 	must(t, enc.Encode(listing(t, ctx)))
 }
 
@@ -394,51 +473,59 @@ func TestRecoveryConsumer(t *testing.T) {
 	baseline, err := a.Transaction(files)
 	must(t, err)
 	files.Candidate = write("candidate", "["+management+"]")
-	parent, err := os.Open("/proc/self/ns/net")
+	offline, err := acl.Verify(ctx, "..", files)
 	must(t, err)
-	defer parent.Close()
-	router, in, out := childProcess(t, ctx, "router", dir, parent)
-	must(t, in.Encode(baseline))
-	var before snapshot
-	must(t, out.Decode(&before))
-	must(t, acl.CheckReadback(baseline, before.Listing))
-	live := acl.LiveFiles{Files: files, Generation: generation, Running: write("running", string(before.Listing))}
-	grant, err := acl.VerifyLiveCounters(ctx, "..", live, before.NS, acl.DefaultBudget)
+	batch, err := offline.Transaction(files)
 	must(t, err)
-	must(t, in.Encode("refresh"))
-	var fresh snapshot
-	must(t, out.Decode(&fresh))
-	if fresh.NS != before.NS {
-		t.Fatal("router namespace changed")
-	}
-	live.Running = write("refresh", string(fresh.Listing))
-	tx, audit, err := grant.Consume(ctx, live, fresh.NS, grant.Report())
-	must(t, err)
-	if audit.VerifiedSHA256 != pin(before.Listing) || audit.RefreshedSHA256 != pin(fresh.Listing) ||
-		bytes.Equal(before.Listing, fresh.Listing) {
-		t.Fatal("missing counter refresh")
-	}
-	if _, _, err := grant.Consume(ctx, live, before.NS, grant.Report()); err == nil {
-		t.Fatal("approval reused")
-	}
-	must(t, in.Encode(tx))
-	var restored []byte
-	must(t, out.Decode(&restored))
-	must(t, router.Wait())
-	must(t, acl.CheckReadback(baseline, restored))
-	t.Log("consumed once, writer killed, independent TCP loss detected, rollback verified")
-	if qemu := os.Getenv("ACL_QEMU"); qemu != "" {
-		t.Run("power-cut", func(t *testing.T) {
-			// The guest gets independently checked offline fixtures. The live
-			// grant was spent by the writer in its own namespace.
-			offline, err := acl.Verify(ctx, "..", files)
+	for _, point := range crashPoints {
+		t.Run(point, func(t *testing.T) {
+			parent, err := os.Open("/proc/self/ns/net")
 			must(t, err)
-			batch, err := offline.Transaction(files)
+			defer parent.Close()
+			router, in, out := childProcess(t, ctx, "router", t.TempDir(), parent)
+			must(t, in.Encode(point))
+			must(t, in.Encode(baseline))
+			var before snapshot
+			must(t, out.Decode(&before))
+			must(t, acl.CheckReadback(baseline, before.Listing))
+			live := acl.LiveFiles{Files: files, Generation: generation, Running: write("running", string(before.Listing))}
+			grant, err := acl.VerifyLiveCounters(ctx, "..", live, before.NS, acl.DefaultBudget)
 			must(t, err)
+			must(t, in.Encode("refresh"))
+			var fresh snapshot
+			must(t, out.Decode(&fresh))
+			if fresh.NS != before.NS {
+				t.Fatal("router namespace changed")
+			}
+			live.Running = write("refresh", string(fresh.Listing))
+			tx, audit, err := grant.Consume(ctx, live, fresh.NS, grant.Report())
+			must(t, err)
+			if audit.VerifiedSHA256 != pin(before.Listing) || audit.RefreshedSHA256 != pin(fresh.Listing) ||
+				bytes.Equal(before.Listing, fresh.Listing) {
+				t.Fatal("missing counter refresh")
+			}
+			if _, _, err := grant.Consume(ctx, live, before.NS, grant.Report()); err == nil {
+				t.Fatal("approval reused")
+			}
 			if !bytes.Equal(batch, tx) {
 				t.Fatal("different cold-start fixture")
 			}
-			powerCut(t, ctx, qemu, baseline, batch)
+			must(t, in.Encode(tx))
+			var restored []byte
+			must(t, out.Decode(&restored))
+			must(t, router.Wait())
+			must(t, acl.CheckReadback(baseline, restored))
+		})
+	}
+	if qemu := os.Getenv("ACL_QEMU"); qemu != "" {
+		t.Run("power-cut", func(t *testing.T) {
+			// Each guest uses independently checked offline fixtures and a
+			// new disk. The namespace-specific live grants are never replayed.
+			for _, point := range crashPoints {
+				t.Run(point, func(t *testing.T) {
+					powerCut(t, ctx, qemu, baseline, batch, point)
+				})
+			}
 		})
 	}
 }

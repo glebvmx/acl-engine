@@ -29,12 +29,18 @@ func guestBoot(t *testing.T, ctx context.Context) {
 	switch os.Getenv("ACL_PHASE") {
 	case "apply":
 		install(t, ctx, base)
+		probe := startManagement(t, ctx)
+		probe(2222, true)
+		probe(2223, true)
 		before := snapshot{namespace(t), listing(t, ctx)}
 		c := prepare(t, ctx, before, read(t, "/candidate"), base)
 		data, err := json.Marshal(c)
 		must(t, err)
-		c.save(t)
-		install(t, ctx, c.Transaction)
+		point := os.Getenv("ACL_POINT")
+		submitUntil(t, ctx, c, point)
+		if point == "after-readback" {
+			checkServiceDrop(t, ctx, c.Transaction, probe)
+		}
 		fmt.Println("CUT", os.Getenv("ACL_RUN"), id, pin(data))
 		<-ctx.Done()
 		t.Fatal("power cut missed")
@@ -53,7 +59,9 @@ func guestBoot(t *testing.T, ctx context.Context) {
 			t.Fatal("old authority survived reboot")
 		}
 		install(t, ctx, base)
-		startManagement(t, ctx)(true)
+		probe := startManagement(t, ctx)
+		probe(2222, true)
+		probe(2223, true)
 		must(t, acl.CheckReadback(base, listing(t, ctx)))
 		fmt.Println("RECOVERED", os.Getenv("ACL_RUN"), id)
 	default:
@@ -61,7 +69,7 @@ func guestBoot(t *testing.T, ctx context.Context) {
 	}
 }
 
-func powerCut(t *testing.T, ctx context.Context, qemu string, baseline, candidate []byte) {
+func powerCut(t *testing.T, ctx context.Context, qemu string, baseline, candidate []byte, point string) {
 	if !filepath.IsAbs(qemu) {
 		t.Fatal("ACL_QEMU must be absolute")
 	}
@@ -92,7 +100,7 @@ func powerCut(t *testing.T, ctx context.Context, qemu string, baseline, candidat
 	token := fmt.Sprintf("%x", nonce)
 	prior, digest := "", ""
 	boot := func(phase string) {
-		args := "console=ttyS0 quiet panic=-1 ACL_RUN=" + token + " ACL_PHASE=" + phase
+		args := "console=ttyS0 quiet panic=-1 ACL_RUN=" + token + " ACL_PHASE=" + phase + " ACL_POINT=" + point
 		if phase == "recover" {
 			args += " ACL_PRIOR=" + prior + " ACL_PIN=" + digest
 		}

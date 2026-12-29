@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-const managementAddress = "192.0.2.1:2222"
+type tcpProbe func(port int, want bool)
 
 func managementIP(t *testing.T, ctx context.Context, args ...string) string {
 	t.Helper()
@@ -29,11 +29,11 @@ func managementIP(t *testing.T, ctx context.Context, args ...string) string {
 	return string(out)
 }
 
-// Each challenge uses a new TCP handshake. Only a connect timeout can
-// demonstrate the loss of the return path. A broken exchange fails the test.
-func managementProbe(t *testing.T, challenge string) string {
+// Each challenge uses a new TCP handshake. A broken exchange or a refused
+// connection must never count as a packet dropped by the ACL.
+func managementProbe(t *testing.T, port int, challenge string) string {
 	t.Helper()
-	conn, err := net.DialTimeout("tcp4", managementAddress, 3*time.Second)
+	conn, err := net.DialTimeout("tcp4", "192.0.2.1:"+strconv.Itoa(port), 3*time.Second)
 	if err != nil {
 		var ne net.Error
 		if errors.As(err, &ne) && ne.Timeout() {
@@ -73,16 +73,17 @@ func runManagementPeer(t *testing.T) {
 	managementIP(t, context.Background(), "link", "set", "peer0", "up")
 	fmt.Fprintln(os.Stdout, "ready")
 	for {
-		if _, err := fmt.Fscanln(os.Stdin, &request); err == io.EOF {
+		var port int
+		if _, err := fmt.Fscanln(os.Stdin, &port, &request); err == io.EOF {
 			return
-		} else if err != nil {
-			t.Fatal(err)
+		} else if err != nil || (port != 2222 && port != 2223) {
+			t.Fatal("invalid probe", port, err)
 		}
-		fmt.Fprintln(os.Stdout, managementProbe(t, request))
+		fmt.Fprintln(os.Stdout, managementProbe(t, port, request))
 	}
 }
 
-func startManagement(t *testing.T, ctx context.Context) func(bool) {
+func startManagement(t *testing.T, ctx context.Context) tcpProbe {
 	t.Helper()
 	exe, err := os.Executable()
 	if err != nil {
@@ -138,19 +139,25 @@ func startManagement(t *testing.T, ctx context.Context) func(bool) {
 	if _, err := fmt.Fprintln(in, "start"); err != nil || next() != "ready" {
 		t.Fatal("management peer setup", err)
 	}
-	listener, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(192, 0, 2, 1), Port: 2222})
-	if err != nil {
-		t.Fatal(err)
+	listeners := make(map[int]*net.TCPListener)
+	for _, port := range []int{2222, 2223} {
+		listener, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(192, 0, 2, 1), Port: port})
+		must(t, err)
+		t.Cleanup(func() { listener.Close() })
+		listeners[port] = listener
 	}
-	t.Cleanup(func() { listener.Close() })
-	return func(want bool) {
+	return func(port int, want bool) {
 		t.Helper()
+		listener := listeners[port]
+		if listener == nil {
+			t.Fatal("unexpected port", port)
+		}
 		var nonce [16]byte
 		if _, err := rand.Read(nonce[:]); err != nil {
 			t.Fatal(err)
 		}
 		challenge := fmt.Sprintf("%x", nonce)
-		if _, err := fmt.Fprintln(in, challenge); err != nil {
+		if _, err := fmt.Fprintln(in, port, challenge); err != nil {
 			t.Fatal(err)
 		}
 		expected := "connect-timeout"
@@ -179,7 +186,7 @@ func startManagement(t *testing.T, ctx context.Context) func(bool) {
 			}
 		}
 		if response := next(); response != expected {
-			t.Fatalf("management peer got %q, want %q", response, expected)
+			t.Fatalf("TCP %d got %q, want %q", port, response, expected)
 		}
 	}
 }

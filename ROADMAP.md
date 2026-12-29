@@ -132,6 +132,6 @@ For each extension, publish the model, AnTT claims and limits, a working verifie
 - [x] Bind model, profile, toolchain, operator inputs, running state, candidate, transaction and proofs to one result. Reject stale, replayed or incomplete evidence.
 - [x] Run the end-to-end matrix with mutation, budget exhaustion, drift, atomic replacement, failed application and rollback. Document the trusted boundary and measured limits.
 
-The [four recovery checks](docs/backend.md#recovery-tests) exercise the consuming API, writer death, independent TCP reachability and a cold boot from a private ext4 disk. They cover the supported IPv4 input table on the test system. A deployment must still validate its own management service, writer and storage.
+The [four recovery checks](docs/backend.md#recovery-tests) exercise the consuming API, writer death, independent TCP reachability and a cold boot from a private ext4 disk. Both interruption tests now cover the points before submission, before readback and before confirmation. The peer checks both the protected and removed TCP services. They cover the supported IPv4 input table on the test system. A deployment must still validate its own management service, writer and storage.
 
 The consuming control plane owns operator authentication, live snapshots, exclusive commit, recovery and the agent interface. The library supplies checked decisions and diagnostics. A profile covers only the semantics it declares.
