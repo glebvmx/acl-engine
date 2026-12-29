@@ -141,6 +141,7 @@ func failed(bad bool) string {
 }
 
 var modelFiles = map[string][]string{
+	"forwarding":  {"current", "candidate", "operator", "bindings", "routes", "pin"},
 	"execution":   {"snapshot", "query"},
 	"routing":     {"current", "candidate", "operator", "routes", "query"},
 	"translation": {"current", "candidate", "operator", "bindings"},
@@ -207,10 +208,12 @@ func generate(ctx context.Context, mode string, d documents, budget int) (p prop
 	if err = validBudget(budget); err != nil {
 		return p, err
 	}
-	if (mode == "execution" || mode == "routing" || mode == "translation") && budget != DefaultBudget {
+	if (mode == "forwarding" || mode == "execution" || mode == "routing" || mode == "translation") && budget != DefaultBudget {
 		return p, errors.New("this model uses fixed structural limits")
 	}
 	switch mode {
+	case "forwarding":
+		return forwardingProposal(d), nil
 	case "execution":
 		return executionProposal(d), nil
 	case "routing":

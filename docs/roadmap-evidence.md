@@ -16,7 +16,11 @@ The version labels below identify development milestones. The new commands are a
 | v0.10.0 | [TestTrackingViews](../control/models_test.go) covers the six state views. A changed observation in a rejection is detected on recheck. | The model trusts connection classification. The live fixture tests UDP continuity and a related ICMP reply. |
 | v0.11.0 | [TestNATChoices](../control/paths_test.go) checks allocation alternatives and reverse tuples. A changed restored tuple fails recheck. A live confirmed binding survives removal of the NAT rules. | A complete finite inventory of IPv4 bindings is supplied externally. |
 | v0.12.0 | [TestRouteSelection](../control/paths_test.go) checks local delivery and egress alternatives. Recheck rejects a changed path list after tunnel withdrawal. | A proof covers one input packet at one pinned generation. |
-| v1.0.0 | [TestReadbackFence](../control/backend_test.go) rejects changed checkpoint bytes, different generation or namespace and ambiguous revisions. [TestCounterApproval](../control/live_test.go) compares actual kernel state across replacement and rollback. | The [backend](backend.md) accepts one IPv4 input profile. This is separate from the five offline models. |
+| v1.0.0 | [TestReadbackFence](../control/backend_test.go) rejects changed checkpoint bytes, different generation or namespace and ambiguous revisions. [TestCounterApproval](../control/live_test.go) compares actual kernel state across replacement and rollback. | The [backend](backend.md) accepts one IPv4 input profile. This is separate from the six offline models. |
+
+## Tracked forwarding
+
+[Forwarding.antt](../checks/proofs/Forwarding.antt) links connection state, NAT and routing for a finite inventory. [TestForwarding](../control/forwarding_test.go) covers successful checks and counterexamples in three views. Negative proofs remove a choice, reverse a leg or change both copies of a route. The namespace scenario checks DNAT and SNAT across rule replacement. See the [profile and exclusions](forwarding.md).
 
 ## Detecting changed evidence
 

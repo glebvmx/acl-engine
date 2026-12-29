@@ -55,7 +55,7 @@ func Recheck(ctx context.Context, root, mode string, paths []string, report stri
 			}
 			fresh = r.Report
 		}
-	case "profile", "execution", "tracking", "translation", "routing":
+	case "profile", "execution", "tracking", "translation", "routing", "forwarding":
 		result, e := Inspect(ctx, root, mode, paths, budget)
 		if e != nil {
 			return "", e

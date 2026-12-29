@@ -25,10 +25,16 @@ func intsTerm(values []int) string {
 	}
 	return list(s)
 }
-func routeProposal(d documents) proposal {
-	v, pol := networkPolicies(d, false)
-	g := pol[0]
-	doc := fields(document(d["routes"]), "complete generation links routes")
+
+type routeTable struct {
+	rows       []route
+	up         map[int]bool
+	kind       map[int]string
+	generation int
+}
+
+func parseRoutes(v inventory, raw []byte) routeTable {
+	doc := fields(document(raw), "complete generation links routes")
 	require(doc["complete"] == true, "incomplete route snapshot")
 	generation := integer(doc["generation"], 1, 1<<63-1)
 	links, ok := doc["links"].(object)
@@ -78,27 +84,43 @@ func routeProposal(d documents) proposal {
 		}
 		return a.metric - b.metric
 	})
+	return routeTable{table, up, kind, generation}
+}
+
+func (table routeTable) term() string {
+	var terms []string
+	for _, r := range table.rows {
+		terms = append(terms, format("record { family = %d; network = %s; length = %d; metric = %d; outputs = %s }", family(r.net.Addr()), addrNumber(r.net.Addr()), r.net.Bits(), r.metric, intsTerm(r.outputs)))
+	}
+	return list(terms)
+}
+
+func (table routeTable) lookup(f flow) (route, []int) {
+	require(f.i >= 2 && table.up[f.i], "inactive ingress")
+	skipped := []int{}
+	for _, r := range table.rows {
+		if r.net.Contains(asAddr(f.f, f.point[1])) {
+			if len(r.outputs) > 0 {
+				return r, skipped
+			}
+			skipped = append(skipped, r.index)
+		}
+	}
+	panic(invalidDocument("no usable route"))
+}
+
+func routeProposal(d documents) proposal {
+	v, pol := networkPolicies(d, false)
+	g := pol[0]
+	table := parseRoutes(v, d["routes"])
+	generation, kind := table.generation, table.kind
 	query := fields(document(d["query"]), "route_sha256 generation packet")
 	require(query["route_sha256"] == digest(d["routes"]) && integer(query["generation"], 1, 1<<63-1) == generation, "stale route evidence")
 	row := fields(query["packet"], "iif src dst protocol sport dport")
 	row["oif"] = "absent"
 	row["expected"] = "accept"
 	f := parseFlow(v, row)
-	require(f.i >= 2 && up[f.i], "inactive ingress")
-	skipped := []int{}
-	var selected route
-	var terms []string
-	for _, r := range table {
-		terms = append(terms, format("record { family = %d; network = %s; length = %d; metric = %d; outputs = %s }", family(r.net.Addr()), addrNumber(r.net.Addr()), r.net.Bits(), r.metric, intsTerm(r.outputs)))
-		if len(selected.outputs) == 0 && r.net.Contains(asAddr(f.f, f.point[1])) {
-			if len(r.outputs) > 0 {
-				selected = r
-			} else {
-				skipped = append(skipped, r.index)
-			}
-		}
-	}
-	require(len(selected.outputs) > 0, "no usable route")
+	selected, skipped := table.lookup(f)
 	paths := []object{}
 	var violating any
 	var bad *forest
@@ -113,7 +135,7 @@ func routeProposal(d documents) proposal {
 	model := func(name string) string {
 		inv, views := networkPolicies(d, false)
 		out := modelPrefix(views[0], inv, name)
-		out += format("abbrev pub %s_table : List Route\n%s_table = %s\nabbrev pub %s_flow : Ingress\n%s_flow = record { input = %d; header = %s }\n", name, name, list(terms), name, name, f.i, f.header())
+		out += format("abbrev pub %s_table : List Route\n%s_table = %s\nabbrev pub %s_flow : Ingress\n%s_flow = record { input = %d; header = %s }\n", name, name, table.term(), name, name, f.i, f.header())
 		return out + modelHashes(d, name, "candidate", "current", "operator", "query", "routes")
 	}
 	proof := routeImports + model("policy") + format("pub selected_path : lookup policy_flow policy_table ≡ %s\nselected_path = refl\npub order : ranked policy_flow policy_table ≡ true\norder = refl\n", intsTerm(selected.outputs))

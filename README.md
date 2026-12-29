@@ -15,6 +15,7 @@ An operator authorizes HTTPS from `198.51.100.0/24` to **one server**. The candi
 | Reproduce a decision or measurement | [`acl recheck`](docs/go.md#recheck-a-report) | Fresh verification and full report comparison |
 | Check the whole modeled policy | [`acl verify`](#check-the-proof) | PASS, FAIL with a witness, or UNKNOWN |
 | Compare and prove the same snapshot from Go | [`control.NewEngine`](control/engine.go) | Independent checks over one capture |
+| Check tracked IPv4 traffic through NAT and routing | [`acl forwarding`](docs/forwarding.md) | Both directions at the FORWARD hook, assuming symmetric ingress |
 | Check a complete live table | [`acl backend`](docs/backend.md) | Evidence for the limited IPv4 input profile |
 | Classify a single packet | [`rattle_net_acl`](docs/library.md#api) | Action, validity and first matching index |
 

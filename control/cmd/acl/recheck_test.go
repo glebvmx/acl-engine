@@ -59,6 +59,8 @@ func TestRecheckCLI(t *testing.T) {
 		{"tracking", "FAIL", "view", []string{"tracking-current", "tracking-rejected", "tracking-operator"}},
 		{"translation", "FAIL", "restored", []string{"current", "nat-rejected", "nat-operator", "nat-bindings"}},
 		{"routing", "FAIL", "paths", []string{"current", "route-candidate", "route-operator", "route-fallback", "query-fallback"}},
+		{"forwarding", "PASS", "paths", []string{"tracking-current", "tracking-approved", "tracking-operator", "forward-bindings", "forward-routes", "forward-pin"}},
+		{"forwarding", "FAIL", "view", []string{"tracking-current", "tracking-rejected", "tracking-operator", "forward-bindings", "forward-routes", "forward-pin"}},
 	} {
 		t.Run(c.mode+"-"+c.status, func(t *testing.T) {
 			var files []string

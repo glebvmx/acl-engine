@@ -152,10 +152,10 @@ else
         TestPartitionStorage TestPartitionMatrix TestSharedClassifier \
         TestRecommendationSnapshot TestCompilerProvenance TestExecutionReportOwnership TestGatewayBoundary \
         TestEngineSnapshot TestEngineBoundary TestEngineCLI TestRecheckCLI TestReadbackFence TestMeasuredChanges \
-        TestReadbackJournal TestMeasuredRecheck TestRecheckDrift; do
+        TestReadbackJournal TestMeasuredRecheck TestRecheckDrift TestForwarding TestForwardingLimits; do
         grep -q "^--- PASS: $test (" .work/control-go.log || { echo "Missing PASS for $test" >&2; exit 1; }
     done
-    for test in profile execution tracking dnat42000 dnat42001 routing wire; do
+    for test in profile execution tracking dnat42000 dnat42001 routing forwarding wire; do
         grep -q "^    --- PASS: TestNetworkModels/$test (" .work/control-go.log || {
             echo "Missing PASS for TestNetworkModels/$test" >&2
             exit 1
@@ -168,7 +168,7 @@ else
             exit 1
         }
     done
-    for test in verify-PASS verify-FAIL profile-PASS profile-FAIL execution-FAIL execution-MATCH tracking-PASS tracking-FAIL translation-PASS translation-FAIL routing-PASS routing-FAIL; do
+    for test in verify-PASS verify-FAIL profile-PASS profile-FAIL execution-FAIL execution-MATCH tracking-PASS tracking-FAIL translation-PASS translation-FAIL routing-PASS routing-FAIL forwarding-PASS forwarding-FAIL; do
         grep -q "^    --- PASS: TestRecheckCLI/$test (" .work/control-go.log || {
             echo "Missing PASS for TestRecheckCLI/$test" >&2
             exit 1

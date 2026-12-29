@@ -11,13 +11,15 @@ import (
 )
 
 func TestRecheckDrift(t *testing.T) {
-	for _, mode := range []string{"measure", "verify", "profile", "execution", "tracking", "translation", "routing"} {
+	for _, mode := range []string{"measure", "verify", "profile", "execution", "tracking", "translation", "routing", "forwarding"} {
 		t.Run(mode, func(t *testing.T) {
 			dir := t.TempDir()
 			keys := strings.Fields("current candidate operator")
 			switch mode {
 			case "execution":
 				keys = []string{"snapshot", "query"}
+			case "forwarding":
+				keys = append(keys, "bindings", "routes", "pin")
 			case "routing":
 				keys = append(keys, "routes", "query")
 			case "translation":

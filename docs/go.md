@@ -115,9 +115,10 @@ Use the same command and place any flags before the inputs. Each extended check 
 | `tracking` | current, candidate, operator | [Connection state](tracking.md) |
 | `translation` | current, candidate, operator, bindings | [NAT choices and replies](translation.md) |
 | `routing` | current, candidate, operator, routes, query | [Forwarding decisions](routing.md) |
+| `forwarding` | current, candidate, operator, bindings, routes, pin | [Tracked IPv4 forwarding](forwarding.md) |
 | `backend -generation N` | current, candidate, operator, running | [Full IPv4 table snapshot](backend.md) |
 
-`execution`, `routing` and `translation` use structural limits and require the default budget. Pass `control.DefaultBudget` when calling them through Go.
+`execution`, `routing`, `forwarding` and `translation` use structural limits and require the default budget. Pass `control.DefaultBudget` when calling them through Go.
 
 Use `control.Inspect` for the offline network models and `control.CheckShadow` for a single rule. A profile result cannot be used as an IPv4 transaction. Use [batch removal](#batch-removal) to check the final ACL for a set of deletions.
 
@@ -167,7 +168,7 @@ Supply the original model, its input files in their original order and the saved
 .work/acl recheck measure examples/current.json examples/candidate.json examples/operator.json .work/volumes.json
 ```
 
-[`control.Recheck`](../control/recheck.go) repeats `measure`, `verify`, `profile`, `execution`, `tracking`, `translation` or `routing` and compares the complete report, including the input hashes, proof identifiers, results and any witness or trace. It never opens proof paths supplied in the report. The limit is 4 MiB. JSON object key order and whitespace may differ. Duplicate keys, changed fields and incomplete reports fail. Use the original input **bytes**, including whitespace. A different generation or model requires a fresh decision.
+[`control.Recheck`](../control/recheck.go) repeats `measure`, `verify`, `profile`, `execution`, `tracking`, `translation`, `forwarding` or `routing` and compares the complete report, including the input hashes, proof identifiers, results and any witness or trace. It never opens proof paths supplied in the report. The limit is 4 MiB. JSON object key order and whitespace may differ. Duplicate keys, changed fields and incomplete reports fail. Use the original input **bytes**, including whitespace. A different generation or model requires a fresh decision.
 
 A reproduced FAIL remains a rejection. For execution, MATCH describes the requested query. For measurements, MATCH confirms all five counts and the complete evidence. The example above returns MATCH despite 4,278,190,080 unauthorized headers. Use `verify` for a policy decision. The output contains the model and status without any transaction. This operation checks reproducibility, without authenticating the original sender. The earlier `replay` command continues to check dual-stack FAIL witnesses and permits obsolete proof paths.
 

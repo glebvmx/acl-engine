@@ -1,0 +1,72 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- IPv4 FORWARD sees the result of prerouting, before postrouting.
+from Prim.Native.Nat use ℕ
+from native.Bool use eqb, ltb
+from std.Bool use Bool, true, false, cond, true≢false, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Path use refl, sym, ◌≡◌, ◌∙◌
+from Rattle.rattle_net_acl.specs use Packet
+from Rattle.check_acl.crate.proofs.Network use header_ok
+from Rattle.check_acl.crate.proofs.Translation use Choice, is_dnat, translated, reply
+from Rattle.check_acl.crate.proofs.Translation use reverse as flip
+from Rattle.check_acl.crate.proofs.Routing use Route, Ingress, ranked, lookup, safe
+from Rattle.check_acl.crate.proofs.Tracking use
+  Snapshot, select, observe, empty, pending, seen_reply, outbound, reverse
+
+abbrev leg : ℕ → Packet → Ingress
+leg i p = record { input = i; header = record { family = 4; fragment = false; packet = p } }
+
+abbrev pub original_leg : Choice → Ingress
+original_leg c = leg c.path.incoming
+    (cond (is_dnat c.kind) (translated c) c.original)
+
+abbrev pub return_leg : Choice → Ingress
+return_leg c = leg c.path.outgoing
+    (cond (is_dnat c.kind) (flip (translated c)) (reply c))
+
+abbrev only : ℕ → List ℕ → Bool
+only o (x ∷ []) = eqb o x
+only o _ = false
+
+abbrev routed : List Route → Ingress → ℕ → Bool
+routed rs q o = ltb 1 o && header_ok q.header &&
+    ranked q rs && only o (lookup q rs)
+
+abbrev pub aligned : List Route → List Choice → Bool
+aligned rs [] = true
+aligned rs (c ∷ cs) = routed rs (original_leg c) c.path.outgoing &&
+    routed rs (return_leg c) c.path.incoming && aligned rs cs
+
+-- A confirmed entry may outlive the policy that admitted the first packet.
+abbrev clean_choice : Snapshot → Choice → Bool
+clean_choice s c =
+    safe (select s (observe empty outbound)) (original_leg c) c.path.outgoing &&
+    safe (select s (observe seen_reply outbound)) (original_leg c) c.path.outgoing &&
+    safe (select s (observe pending reverse)) (return_leg c) c.path.incoming
+
+abbrev pub check_forward : Snapshot → List Choice → Bool
+check_forward s [] = true
+check_forward s (c ∷ cs) = clean_choice s c && check_forward s cs
+
+abbrev each : Snapshot → List Choice → Type 0
+each s [] = true ≡ true
+each s (c ∷ cs) = (clean_choice s c ≡ true) × each s cs
+
+abbrev pub Protected : Snapshot → List Route → List Choice → Type 0
+Protected s rs cs = (aligned rs cs ≡ true) × each s cs
+
+cover : (s : Snapshot) (cs : List Choice) → check_forward s cs ≡ true → each s cs
+cover s [] h = refl
+cover s (c ∷ cs) h = (grind_qf, cover s cs grind_qf)
+
+complete : (s : Snapshot) (cs : List Choice) → each s cs → check_forward s cs ≡ true
+complete s [] h = refl
+complete s (c ∷ cs) h = grind_qf (h.0, complete s cs h.1)
+
+pub approve_forward : (s : Snapshot) (rs : List Route) (cs : List Choice) →
+    aligned rs cs ≡ true → check_forward s cs ≡ true → Protected s rs cs
+approve_forward s rs cs h ok = (h, cover s cs ok)
+
+pub deny_forward : (s : Snapshot) (rs : List Route) (cs : List Choice) →
+    check_forward s cs ≡ false → Protected s rs cs → ⊥
+deny_forward s rs cs bad proof = true≢false (sym (complete s cs proof.1) ∙ bad)

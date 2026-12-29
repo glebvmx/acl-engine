@@ -31,7 +31,7 @@ Usage: acl COMMAND [options] FILES...
   backend      -generation N CURRENT CANDIDATE OPERATOR RUNNING
                                              Check an IPv4 input snapshot
 
-Other models: profile, replay, execution, tracking, translation, routing.
+Other models: profile, replay, execution, tracking, translation, routing, forwarding.
 Use -root DIR and -budget N after the command and before input paths.
 Use acl version for component versions. See docs/go.md for formats and exits.
 A diagnostic diff never authorizes a change. No command installs rules.
@@ -51,7 +51,7 @@ func run(ctx context.Context, args []string, out io.Writer) int {
 		}
 		return emit(map[string]string{"status": "UNKNOWN", "reason": err.Error()}, 2)
 	}
-	usage := errors.New("usage: acl help or acl recheck|measure|diff|verify|equivalent|remove|shadow|backend|profile|replay|tracking|routing|translation|execution [-root DIR] [-budget N] FILES...")
+	usage := errors.New("usage: acl help or acl recheck|measure|diff|verify|equivalent|remove|shadow|backend|profile|replay|tracking|routing|translation|execution|forwarding [-root DIR] [-budget N] FILES...")
 	if len(args) == 1 {
 		switch args[0] {
 		case "version", "--version":
@@ -137,7 +137,7 @@ func run(ctx context.Context, args []string, out io.Writer) int {
 			return unknown(e)
 		}
 		return emit(json.RawMessage(a.Report()), 0)
-	case "profile", "replay", "tracking", "routing", "translation", "execution":
+	case "profile", "replay", "tracking", "routing", "translation", "execution", "forwarding":
 		r, err := acl.Inspect(ctx, *root, args[0], fs.Args(), *budget)
 		if err != nil {
 			return unknown(err)

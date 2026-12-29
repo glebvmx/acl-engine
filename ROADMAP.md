@@ -43,7 +43,9 @@ The [Go control plane](docs/go.md) handles policy comparison, proof generation, 
 | v0.12.0 | Routing-aware verification | Checked within limits | [Route coverage, IPIP withdrawal and fallback](docs/routing.md) use independently pinned route generations. |
 | v1.0.0 | Verified nftables backend | Checked within limits | [Standalone library](docs/library.md) and [versioned IPv4 input backend](docs/backend.md) with composed proofs, snapshot binding, single-use approvals and [recovery readback](docs/backend.md#uncertain-transaction-outcomes). |
 
-The five extended models, IPv4 decisions and IPv4 measurements support [full report comparison](docs/go.md#recheck-a-report). Rechecks read each input again after the proof to detect drift. The [recovery journal](docs/backend.md#uncertain-transaction-outcomes) rejects duplicate or missing checkpoint fields. See the [evidence matrix](docs/roadmap-evidence.md) for the nine bounded milestones, executable regressions and the work that requires a consuming system.
+[Tracked forwarding](docs/forwarding.md) connects the v0.10.0 through v0.12.0 models. It checks the header at FORWARD, the route in both directions and the three data observations for each declared translation. This offline proof issues no transaction.
+
+The six extended models, IPv4 decisions and IPv4 measurements support [full report comparison](docs/go.md#recheck-a-report). Rechecks read each input again after the proof to detect drift. The [recovery journal](docs/backend.md#uncertain-transaction-outcomes) rejects duplicate or missing checkpoint fields. See the [evidence matrix](docs/roadmap-evidence.md) for the nine bounded milestones, executable regressions and the work that requires a consuming system.
 
 ## Checked milestone · 128 current rules, 131 proposed rules
 

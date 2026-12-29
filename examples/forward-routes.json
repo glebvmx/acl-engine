@@ -1,0 +1,11 @@
+{
+  "complete": true,
+  "generation": 7,
+  "links": {"lan0":{"kind":"lan","up":true},"wan0":{"kind":"wan","up":true}},
+  "routes": [
+    {"prefix":"192.0.2.1/32","metric":0,"via":"local"},
+    {"prefix":"198.51.100.1/32","metric":0,"via":"local"},
+    {"prefix":"192.0.2.0/24","metric":0,"via":["lan0"]},
+    {"prefix":"198.51.100.0/24","metric":0,"via":["wan0"]}
+  ]
+}
