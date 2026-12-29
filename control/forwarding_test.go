@@ -85,6 +85,8 @@ func TestForwarding(t *testing.T) {
 	}
 	mutate(t, p, "snapshot_choice_1 ∷ ", "")
 	mutate(t, p, "original_leg snapshot_choice_0", "return_leg snapshot_choice_0")
+	mutate(t, p, "at_position 3 snapshot_source", "at_position 2 snapshot_source")
+	mutate(t, p, "at_position 2 snapshot_source", "at_position 3 snapshot_source")
 	// Keep the two tables identical so only the route obligation can fail.
 	rejectProof(t, p, strings.ReplaceAll(p.claim, "outputs = 3 ∷ []", "outputs = 2 ∷ []"),
 		strings.ReplaceAll(p.binding, "outputs = 3 ∷ []", "outputs = 2 ∷ []"))

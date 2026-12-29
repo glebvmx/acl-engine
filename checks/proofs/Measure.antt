@@ -1,13 +1,14 @@
 -- SPDX-License-Identifier: Apache-2.0
 -- Check nonempty cuts and evaluate the exact integer sum for each predicate.
-from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌*◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌*◌, ◌≤◌, ◌<◌
+from native.Nat use add-mul, mul-add
 from native.Bool use eqb, leb, ltb
 from std.Bool use Bool, true, false, cond, not, ◌&&◌, ◌||◌
 from std.Option use Option, none, some
-from std.Path use ◌≡◌
+from std.Path use ◌≡◌, ap, ◌∙◌, refl, sym
 from Rattle.rattle_net_acl.specs use Packet, Audit, packet_ok
 from Rattle.check_acl.crate.proofs.Coverage use
-  Span, Box, Inside, Policies, Axis, Tree, source, destination, source_port,
+  Span, span, Box, Inside, Policies, Axis, Tree, source, destination, source_port,
   destination_port, cut, leaf, root, corner, left, right, report, stable, audit_same, choose
 
 abbrev side : Axis → Box → Span
@@ -33,6 +34,30 @@ width s = (s.hi + 1) - s.lo
 
 abbrev volume : Box → ℕ
 volume b = width b.src * width b.dst * width b.sport * width b.dport
+
+-- The pivot belongs only to the left child. Bounds keep subtraction exact.
+split_width : (s : Span) (n : ℕ) → s.lo ≤ n → n < s.hi →
+    width s ≡ width (span s.lo n) + width (span (n + 1) s.hi)
+split_width s n lo hi = omega
+
+-- Extend an additive decomposition along each unchanged dimension.
+extend : {x l r : ℕ} → x ≡ l + r → (w : ℕ) → x * w ≡ l * w + r * w
+extend {x} {l} {r} eq w = ap (λ k. k * w) eq ∙ add-mul l r w
+
+scale : {x l r : ℕ} → (w : ℕ) → x ≡ l + r → w * x ≡ w * l + w * r
+scale {x} {l} {r} w eq = ap (λ k. w * k) eq ∙ mul-add w l r
+
+pub volume_cut : (a : Axis) (n : ℕ) (b : Box) →
+    (side a b).lo ≤ n → n < (side a b).hi →
+    volume b ≡ volume (left a n b) + volume (right a n b)
+volume_cut source n b lo hi =
+  extend (extend (extend (split_width b.src n lo hi) (width b.dst)) (width b.sport)) (width b.dport)
+volume_cut destination n b lo hi =
+  extend (extend (scale (width b.src) (split_width b.dst n lo hi)) (width b.sport)) (width b.dport)
+volume_cut source_port n b lo hi =
+  extend (scale (width b.src * width b.dst) (split_width b.sport n lo hi)) (width b.dport)
+volume_cut destination_port n b lo hi =
+  scale (width b.src * width b.dst * width b.sport) (split_width b.dport n lo hi)
 
 abbrev pub added : Audit → Bool
 added a = a.candidate.permit && not a.previous.permit
@@ -73,6 +98,16 @@ missing_disjoint c p = grind_qf
 abbrev count : (Audit → Bool) → Policies → Box → Tree → ℕ
 count f c b leaf = cond (f (report c (corner b))) (volume b) 0
 count f c b (cut a n l r) = count f c (left a n b) l + count f c (right a n b) r
+
+-- Summing the widths of all leaves of any checked partition conserves
+-- the entire root volume, regardless of split order or policy.
+pub conserved : (c : Policies) (b : Box) (t : Tree) → checked c b t ≡ true →
+    count (λ _. true) c b t ≡ volume b
+conserved c b leaf ok = refl
+conserved c b (cut a n l r) ok =
+    ap (λ k. k + count (λ _. true) c (right a n b) r) (conserved c (left a n b) l grind_qf)
+    ∙ ap (λ k. volume (left a n b) + k) (conserved c (right a n b) r grind_qf)
+    ∙ sym (volume_cut a n b grind_qf grind_qf)
 
 abbrev pub total : (Audit → Bool) → Policies → Tree → Tree → Tree → ℕ
 total f c t u i = count f c (root 6 65535) t + count f c (root 17 65535) u + count f c (root 1 0) i

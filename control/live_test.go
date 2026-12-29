@@ -80,14 +80,31 @@ func serveLiveACL(t *testing.T, run command, ns string) {
 		}
 		for port := 42000; port <= 42003; port++ {
 			r := policies.classify("udp", point{0x7f000002, 0x7f000001, 44000, uint64(port)})[side]
-			idx := len(policies[side]) // final unmatched counter
+			// Backend.SameEvent assigns zero to the policy fallback, and
+			// one plus the original index to a match (including explicit deny).
+			n := len(policies[side])
+			event := 0
 			if r != nil {
-				idx = r.index
+				event = r.index + 1
 			}
-			before := packetCount(t, read, idx)
+			before := read()
 			got := localUDP(t, probeSource, 44000, loopback, port)
-			if got != packetSource(probeSource, 44000, allows(r)) || packetCount(t, read, idx) != before+1 {
-				t.Fatalf("policy %d port %d counter %d peer %q", side, port, idx, got)
+			after := read()
+			if got != packetSource(probeSource, 44000, allows(r)) {
+				t.Fatalf("policy %d port %d event %d peer %q", side, port, event, got)
+			}
+			for label := 0; label <= n; label++ {
+				idx := label - 1
+				if label == 0 {
+					idx = n
+				}
+				want := packetCount(t, func() []byte { return before }, idx)
+				if label == event {
+					want++
+				}
+				if count := packetCount(t, func() []byte { return after }, idx); count != want {
+					t.Fatalf("policy %d port %d expected event %d, counter %d got %d want %d", side, port, event, idx, count, want)
+				}
 			}
 		}
 	}

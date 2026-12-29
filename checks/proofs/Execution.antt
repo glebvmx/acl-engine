@@ -99,7 +99,7 @@ frame k p = record { zones = k.zones; path = k.path;
 abbrev pub default_drop : Result
 default_drop = mark 0 (finish false)
 
-step : (b a : Bool) (i : ℕ) (r : Result) (d : Decision) → r ≡ outcome d →
+pub step : (b a : Bool) (i : ℕ) (r : Result) (d : Decision) → r ≡ outcome d →
     cond b (mark (i + 1) (cond a (finish true) (finish false))) r ≡
     outcome (cond b (record { valid = true; permit = a; index = some i }) d)
 step true true i r d h = refl

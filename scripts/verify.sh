@@ -142,61 +142,7 @@ if [[ ${1:-} != --netns ]]; then
 else
     ACL_REQUIRE_HISTORY=1 run_control 2>&1 | tee .work/control-go.log
     flock -n 9 || { echo "Verification workspace busy after Go checks" >&2; exit 73; }
-    if grep -qE -- '--- (SKIP|FAIL):' .work/control-go.log; then
-        echo "Incomplete test suite" >&2
-        exit 1
-    fi
-    for test in TestLocalVerifier TestEdgeRollbackAndBudget TestTraffic TestCheckedEquivalence \
-        TestIndependentBinding TestBudgetsAndReplay TestDiagnosticCLI TestProofExamples \
-        TestCertificateBinding TestCertificateBoundaries TestFullSizeEquivalence TestEdgeRefutation \
-        TestShadowCertificates TestSmallEnumeration TestStrictReadback TestLiveApproval TestBackendRoundtrip \
-        TestProfileCoverage TestExecutionTrace TestTrackingViews TestNATChoices TestRouteSelection \
-        TestNetworkModels TestReleaseArchives TestFixtureSources TestFixedModelLimits TestReorderedBatchAndEndpoints \
-        TestRejectBadInput TestCountsAndShadowing TestHookVisibility TestExecutionValidation \
-        TestExportEdge TestKernelChild TestProfileBoundary TestRouteValidation TestNATValidation \
-        TestRejectReports TestRejectRehashedBatches TestInputDeadline TestCancelBuild TestStale TestBatchProjection \
-        TestLookupCosts TestSingleWriter TestCounterMask TestCounterApproval TestBatchRemoval \
-        TestRemovalInputs TestRemovalBinding TestChainedReplay TestReplayCLI TestRemovalCLI \
-        TestPartitionStorage TestPartitionMatrix TestSharedClassifier \
-        TestRecommendationSnapshot TestCompilerProvenance TestExecutionReportOwnership TestGatewayBoundary \
-        TestEngineSnapshot TestEngineBoundary TestEngineCLI TestRecheckCLI TestReadbackFence TestMeasuredChanges \
-        TestReadbackJournal TestMeasuredRecheck TestRecheckDrift TestForwarding TestForwardingLimits \
-        TestProfileLowering TestSplitForwarding TestRecoveryConsumer; do
-        grep -q "^--- PASS: $test (" .work/control-go.log || { echo "Missing PASS for $test" >&2; exit 1; }
-    done
-    for test in after-sync before-readback after-readback power-cut \
-        power-cut/after-sync power-cut/before-readback power-cut/after-readback; do
-        grep -qE "^ +--- PASS: TestRecoveryConsumer/$test [(]" .work/control-go.log || {
-            echo "Missing PASS for TestRecoveryConsumer/$test" >&2
-            exit 1
-        }
-    done
-    for test in profile execution tracking dnat42000 dnat42001 routing forwarding wire; do
-        grep -q "^    --- PASS: TestNetworkModels/$test (" .work/control-go.log || {
-            echo "Missing PASS for TestNetworkModels/$test" >&2
-            exit 1
-        }
-    done
-    for test in missing duplicate negative fractional overflow packets_reset bytes_decrease handle order \
-        predicate verdict table metadata format generation namespace namespace_missing current candidate operator proof v1; do
-        grep -q "^    --- PASS: TestCounterApproval/$test (" .work/control-go.log || {
-            echo "Missing PASS for TestCounterApproval/$test" >&2
-            exit 1
-        }
-    done
-    for test in verify-PASS verify-FAIL profile-PASS profile-FAIL execution-FAIL execution-MATCH tracking-PASS tracking-FAIL translation-PASS translation-FAIL routing-PASS routing-FAIL forwarding-PASS forwarding-FAIL; do
-        grep -q "^    --- PASS: TestRecheckCLI/$test (" .work/control-go.log || {
-            echo "Missing PASS for TestRecheckCLI/$test" >&2
-            exit 1
-        }
-    done
-    for test in different_valid_packet missing_coverage_sha256 missing_network_sha256 missing_interfaces_sha256 missing_profile_sha256; do
-        grep -q "^    --- PASS: TestReplayCLI/$test (" .work/control-go.log || {
-            echo "Missing PASS for TestReplayCLI/$test" >&2
-            exit 1
-        }
-    done
-    grep -qx PASS .work/control-go.log
+    bash scripts/check-results.sh .work/control-go.log
     inputs >.work/inputs.after
     cmp .work/inputs.before .work/inputs.after
     sha256sum bazel-bin/rattle_net_acl.{contracts,theorem,typing} \

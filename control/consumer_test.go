@@ -7,10 +7,12 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"syscall"
@@ -56,21 +58,76 @@ func bootID(t *testing.T) string {
 
 func pin(data []byte) string { return fmt.Sprintf("%x", sha256.Sum256(data)) }
 
-func (c checkpoint) save(t *testing.T) {
-	data, err := json.Marshal(c)
-	must(t, err)
-	f, err := os.OpenFile("pending.tmp", os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-	must(t, err)
-	defer f.Close()
-	_, err = f.Write(data)
-	must(t, err)
-	must(t, f.Sync())
-	must(t, f.Close())
-	must(t, os.Rename("pending.tmp", "pending"))
-	d, err := os.Open(".")
-	must(t, err)
+// The consumer limits the entire encoded journal, including base64 expansion.
+// Check before creating any record and use the same bound on recovery.
+const journalLimit = 1 << 20
+
+var errOversized = errors.New("oversized journal")
+
+// Callers hold the writer lock in a dedicated directory. A directory sync
+// failure can leave a visible record, but cannot authorize submission.
+func persistThen(dir string, data []byte, fault string, submit func(checkpoint)) error {
+	if len(data) > journalLimit {
+		return errOversized
+	}
+	trusted := pin(data)
+	if _, err := restore(data, trusted); err != nil {
+		return err
+	}
+	path := filepath.Join(dir, "pending")
+	if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+		return errors.New("unresolved journal")
+	}
+	tmp := path + ".tmp"
+	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp)
+	if fault == "write" {
+		_, err = f.Write(data[:len(data)/2])
+		if err == nil {
+			err = syscall.ENOSPC
+		}
+	} else {
+		_, err = f.Write(data)
+	}
+	if err == nil {
+		if fault == "file-sync" {
+			err = syscall.EIO
+		} else {
+			err = f.Sync()
+		}
+	}
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return err
+	}
+	if fault == "rename" {
+		return syscall.EIO
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		return err
+	}
+	d, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
 	defer d.Close()
-	must(t, d.Sync())
+	if fault == "dir-sync" {
+		return syscall.EIO
+	}
+	if err := d.Sync(); err != nil {
+		return err
+	}
+	saved, err := readJournal(path, trusted)
+	if err != nil {
+		return err
+	}
+	submit(saved)
+	return nil
 }
 
 func restore(data []byte, trusted string) (checkpoint, error) {
@@ -82,17 +139,24 @@ func restore(data []byte, trusted string) (checkpoint, error) {
 	return c, err
 }
 
-func reload(t *testing.T, trusted string) checkpoint {
-	f, err := os.Open("pending")
-	must(t, err)
-	defer f.Close()
-	const limit = 1 << 20
-	data, err := io.ReadAll(io.LimitReader(f, limit+1))
-	must(t, err)
-	if len(data) > limit {
-		t.Fatal("oversized journal")
+func readJournal(path, trusted string) (checkpoint, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return checkpoint{}, err
 	}
-	c, err := restore(data, trusted)
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, journalLimit+1))
+	if err != nil {
+		return checkpoint{}, err
+	}
+	if len(data) > journalLimit {
+		return checkpoint{}, errOversized
+	}
+	return restore(data, trusted)
+}
+
+func reload(t *testing.T, trusted string) checkpoint {
+	c, err := readJournal("pending", trusted)
 	must(t, err)
 	tampered := c
 	tampered.Fence.Generation++
@@ -102,6 +166,67 @@ func reload(t *testing.T, trusted string) checkpoint {
 		t.Fatal("accepted changed checkpoint")
 	}
 	return c
+}
+
+func TestRecoveryJournal(t *testing.T) {
+	prev, next := []byte("before"), []byte("after")
+	c := checkpoint{Boot: "test", Previous: prev, Transaction: next, Fence: acl.ReadbackFence{
+		Namespace: 42, Generation: generation, PreviousSHA256: pin(prev), TransactionSHA256: pin(next),
+	}}
+	raw, err := json.Marshal(c)
+	must(t, err)
+	for _, point := range []string{"limit", "limit-plus-one", "write", "file-sync", "rename", "dir-sync"} {
+		t.Run(point, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "pending")
+			data, fault, want := raw, point, error(syscall.EIO)
+			switch point {
+			case "limit", "limit-plus-one":
+				data = append(bytes.Clone(raw), bytes.Repeat([]byte(" "), journalLimit-len(raw))...)
+				fault, want = "", nil
+				if point == "limit-plus-one" {
+					data, want = append(data, ' '), errOversized
+				}
+			case "write":
+				want = syscall.ENOSPC
+			}
+			calls := 0
+			commit := func(saved checkpoint) {
+				calls++
+				if !bytes.Equal(saved.Transaction, next) || saved.Fence != c.Fence {
+					t.Fatal("checkpoint changed during persistence")
+				}
+			}
+			if err := persistThen(dir, data, fault, commit); !errors.Is(err, want) {
+				t.Fatalf("expected %v, got %v", want, err)
+			}
+			if want == nil {
+				if calls != 1 || !bytes.Equal(read(t, path), data) {
+					t.Fatal("exact journal limit")
+				}
+				return
+			}
+			if point == "dir-sync" {
+				if !bytes.Equal(read(t, path), data) {
+					t.Fatal("expected visible record")
+				}
+				if err := persistThen(dir, data, "", commit); err == nil {
+					t.Fatal("overwrote pending record")
+				}
+			} else if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+				t.Fatal("published incomplete journal")
+			}
+			if calls != 0 {
+				t.Fatal("submitted despite journal failure")
+			}
+			if point == "limit-plus-one" {
+				must(t, os.WriteFile(path, data, 0600))
+				if _, err := readJournal(path, pin(data)); !errors.Is(err, errOversized) {
+					t.Fatal("accepted oversized journal", err)
+				}
+			}
+		})
+	}
 }
 
 func (c checkpoint) observe(boot string, ns, gen uint64, listing []byte) (string, error) {
@@ -310,24 +435,41 @@ func prepare(t *testing.T, ctx context.Context, before snapshot, tx, rollback []
 }
 
 var crashPoints = []string{"after-sync", "before-readback", "after-readback"}
+var journalFaults = []string{"write", "file-sync", "rename", "dir-sync"}
 
 // Both the writer and the guest stop at a deterministic boundary. The
 // supervisor gets a test barrier, never an acknowledgement of commit.
 func submitUntil(t *testing.T, ctx context.Context, c checkpoint, point string) {
-	c.save(t)
-	switch point {
-	case "after-sync":
+	data, err := json.Marshal(c)
+	must(t, err)
+	if slices.Contains(journalFaults, point) {
+		want := syscall.EIO
+		if point == "write" {
+			want = syscall.ENOSPC
+		}
+		err := persistThen(".", data, point, func(checkpoint) {
+			t.Fatal("submission reached despite journal failure", point)
+		})
+		if !errors.Is(err, want) {
+			t.Fatal("unexpected journal result", point, err)
+		}
 		return
-	case "before-readback":
-		nft(t, ctx, c.Transaction, "-j", "-f", "-")
-	case "after-readback":
-		install(t, ctx, c.Transaction)
-	default:
-		t.Fatal("unknown crash point", point)
 	}
+	must(t, persistThen(".", data, "", func(saved checkpoint) {
+		switch point {
+		case "after-sync":
+			return
+		case "before-readback":
+			nft(t, ctx, saved.Transaction, "-j", "-f", "-")
+		case "after-readback", "rollback-interrupt":
+			install(t, ctx, saved.Transaction)
+		default:
+			t.Fatal("unknown crash point", point)
+		}
+	}))
 }
 
-func interruptedWriter(t *testing.T, ctx context.Context) {
+func requireRouter(t *testing.T) {
 	parent, err := os.Readlink("/proc/self/fd/3")
 	must(t, err)
 	router, err := os.Readlink(fmt.Sprintf("/proc/%d/ns/net", os.Getppid()))
@@ -335,6 +477,10 @@ func interruptedWriter(t *testing.T, ctx context.Context) {
 	if !strings.HasPrefix(parent, "net:[") || parent == router || router != fmt.Sprintf("net:[%d]", namespace(t)) {
 		t.Fatal("writer isolation")
 	}
+}
+
+func interruptedWriter(t *testing.T, ctx context.Context) {
+	requireRouter(t)
 	lockWriter(t, true)
 	enc, dec := json.NewEncoder(os.Stdout), json.NewDecoder(os.Stdin)
 	before := snapshot{namespace(t), listing(t, ctx)}
@@ -355,6 +501,65 @@ func interruptedWriter(t *testing.T, ctx context.Context) {
 	must(t, enc.Encode(point))
 	// No commit acknowledgement or generation update before the crash.
 	t.Fatal("unexpected confirmation", dec.Decode(new(string)))
+}
+
+// The supervisor retains the writer lock and delegates one rollback attempt.
+// A fresh observer after that attempt has no authority to repeat it.
+type recoveryRequest struct {
+	Trusted string
+	Restore bool
+}
+
+func rollbackWorker(t *testing.T, ctx context.Context) {
+	requireRouter(t)
+	lockWriter(t, false)
+	var req recoveryRequest
+	dec, enc := json.NewDecoder(os.Stdin), json.NewEncoder(os.Stdout)
+	must(t, dec.Decode(&req))
+	c := reload(t, req.Trusted)
+	now := listing(t, ctx)
+	if _, err := c.observe(bootID(t), namespace(t), generation+1, now); err == nil {
+		t.Fatal("accepted stale generation during recovery")
+	}
+	side, err := c.observe(bootID(t), namespace(t), generation, now)
+	must(t, err)
+	if req.Restore {
+		if side != "candidate" {
+			t.Fatal("unexpected policy before rollback", side)
+		}
+		nft(t, ctx, c.Rollback, "-j", "-f", "-")
+		must(t, enc.Encode("sent"))
+		// Stop before readback or a durable acknowledgement.
+		t.Fatal("missed rollback interruption", dec.Decode(new(string)))
+	}
+	if side != "previous" {
+		t.Fatal("unresolved rollback", side)
+	}
+	must(t, acl.CheckReadback(c.Rollback, now))
+	must(t, enc.Encode(side))
+}
+
+func interruptRollback(t *testing.T, ctx context.Context, parent *os.File, trusted string, probe tcpProbe) {
+	worker, in, out := childProcess(t, ctx, "rollback", ".", parent)
+	must(t, in.Encode(recoveryRequest{trusted, true}))
+	var marker string
+	must(t, out.Decode(&marker))
+	if marker != "sent" {
+		t.Fatal("rollback barrier", marker)
+	}
+	killed(t, worker)
+	before := listing(t, ctx)
+	probe(2222, true)
+	probe(2223, true)
+	reader, req, res := childProcess(t, ctx, "rollback", ".", parent)
+	must(t, req.Encode(recoveryRequest{trusted, false}))
+	must(t, res.Decode(&marker))
+	must(t, reader.Wait())
+	after := listing(t, ctx)
+	if marker != "previous" || !slices.Equal(handles(t, before), handles(t, after)) ||
+		rulePackets(t, after, 4) <= rulePackets(t, before, 4) || rulePackets(t, after, 5) <= rulePackets(t, before, 5) {
+		t.Fatal("second recovery replaced the policy or lost service counters")
+	}
 }
 
 func supervise(t *testing.T, ctx context.Context) {
@@ -395,6 +600,30 @@ func supervise(t *testing.T, ctx context.Context) {
 	lockWriter(t, false)
 	killed(t, writer)
 	lockWriter(t, true)
+	if slices.Contains(journalFaults, point) {
+		// Reconcile independently of the failed writer. Only a failed
+		// directory sync leaves the renamed checkpoint visible.
+		if point == "dir-sync" {
+			expected = reload(t, pin(data))
+		} else if _, err := os.Lstat("pending"); !errors.Is(err, os.ErrNotExist) {
+			t.Fatal("unexpected pending checkpoint", point, err)
+		}
+		now := listing(t, ctx)
+		side, err := expected.observe(bootID(t), namespace(t), generation, now)
+		if err != nil || side != "previous" || !slices.Equal(handles(t, before.Listing), handles(t, now)) {
+			t.Fatal("state changed on failed persistence", point, side, err)
+		}
+		probe(2222, true)
+		probe(2223, true)
+		after := listing(t, ctx)
+		must(t, acl.CheckReadback(baseline, after))
+		if !slices.Equal(handles(t, now), handles(t, after)) ||
+			rulePackets(t, after, 4) <= rulePackets(t, now, 4) || rulePackets(t, after, 5) <= rulePackets(t, now, 5) {
+			t.Fatal("lost baseline handles or service counters", point)
+		}
+		must(t, enc.Encode(after))
+		return
+	}
 	saved := reload(t, pin(data))
 	if point == "after-sync" {
 		// Force real counter drift while the original policy is still live.
@@ -417,7 +646,11 @@ func supervise(t *testing.T, ctx context.Context) {
 		if point == "after-readback" {
 			checkReturnPath(t, ctx, tx, probe)
 		}
-		install(t, ctx, baseline)
+		if point == "rollback-interrupt" {
+			interruptRollback(t, ctx, parent, pin(data), probe)
+		} else {
+			install(t, ctx, baseline)
+		}
 	} else {
 		if !slices.Equal(handles(t, now), handles(t, before.Listing)) {
 			t.Fatal("pre-submit handles changed")
@@ -443,6 +676,9 @@ func TestRecoveryConsumer(t *testing.T) {
 		return
 	case "writer":
 		interruptedWriter(t, ctx)
+		return
+	case "rollback":
+		rollbackWorker(t, ctx)
 		return
 	case "router":
 		supervise(t, ctx)
@@ -477,7 +713,8 @@ func TestRecoveryConsumer(t *testing.T) {
 	must(t, err)
 	batch, err := offline.Transaction(files)
 	must(t, err)
-	for _, point := range crashPoints {
+	points := append(slices.Clone(crashPoints), "rollback-interrupt")
+	for _, point := range append(points, journalFaults...) {
 		t.Run(point, func(t *testing.T) {
 			parent, err := os.Open("/proc/self/ns/net")
 			must(t, err)
@@ -488,6 +725,32 @@ func TestRecoveryConsumer(t *testing.T) {
 			var before snapshot
 			must(t, out.Decode(&before))
 			must(t, acl.CheckReadback(baseline, before.Listing))
+			if point == "after-sync" {
+				t.Run("large-listing", func(t *testing.T) {
+					// 800 KiB is valid for the listing decoder but its base64
+					// encoding alone exceeds the consumer's journal budget.
+					const width = 800 << 10
+					if len(before.Listing) > width {
+						t.Fatal("unexpected fixture size")
+					}
+					padded := append(bytes.Clone(before.Listing), bytes.Repeat([]byte(" "), width-len(before.Listing))...)
+					fence, err := acl.NewReadbackFence(before.NS, generation, padded, batch)
+					must(t, err)
+					c := checkpoint{bootID(t), fence, padded, batch, baseline}
+					if side, err := c.observe(c.Boot, before.NS, generation, padded); err != nil || side != "previous" {
+						t.Fatal("preflight", side, err)
+					}
+					raw, err := json.Marshal(c)
+					must(t, err)
+					dir := t.TempDir()
+					if err := persistThen(dir, raw, "", func(checkpoint) { t.Fatal("oversized transaction submitted") }); !errors.Is(err, errOversized) {
+						t.Fatal("journal limit", err)
+					}
+					if _, err := os.Stat(filepath.Join(dir, "pending")); !errors.Is(err, os.ErrNotExist) {
+						t.Fatal("oversized record saved")
+					}
+				})
+			}
 			live := acl.LiveFiles{Files: files, Generation: generation, Running: write("running", string(before.Listing))}
 			grant, err := acl.VerifyLiveCounters(ctx, "..", live, before.NS, acl.DefaultBudget)
 			must(t, err)
@@ -504,9 +767,6 @@ func TestRecoveryConsumer(t *testing.T) {
 				bytes.Equal(before.Listing, fresh.Listing) {
 				t.Fatal("missing counter refresh")
 			}
-			if _, _, err := grant.Consume(ctx, live, before.NS, grant.Report()); err == nil {
-				t.Fatal("approval reused")
-			}
 			if !bytes.Equal(batch, tx) {
 				t.Fatal("different cold-start fixture")
 			}
@@ -515,6 +775,9 @@ func TestRecoveryConsumer(t *testing.T) {
 			must(t, out.Decode(&restored))
 			must(t, router.Wait())
 			must(t, acl.CheckReadback(baseline, restored))
+			if retry, _, err := grant.Consume(ctx, live, before.NS, grant.Report()); retry != nil || err == nil || err.Error() != "no unspent approval" {
+				t.Fatal("expected spent approval after recovery", point, err)
+			}
 		})
 	}
 	if qemu := os.Getenv("ACL_QEMU"); qemu != "" {

@@ -27,6 +27,7 @@ jobs:
       - name: Check verification scripts and archive digests
         run: |
           for script in scripts/*.sh; do bash -n "$script"; done
+          bash scripts/check-results.sh --self-test
           cd dist
           sha256sum --check rattle_net_acl-0.0.{1,2}.tar.gz.sha256
       - name: Check Go and compare both archives with their source commits

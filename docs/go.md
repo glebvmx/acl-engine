@@ -62,9 +62,11 @@ The last command intentionally returns UNKNOWN. Place flags before the input pat
 | --- | --- | --- | --- |
 | `diff` | Diagnostic completed with no invariant violation | Diagnostic found a violation | Inconclusive |
 | `measure` | Five change and violation counts plus three impact counts | Unused | UNKNOWN |
-| `recheck` | Reproduced PASS or MATCH | Reproduced FAIL | UNKNOWN or report mismatch |
-| `verify` | PASS with a checked v1 receipt | FAIL with checked witness and binding | UNKNOWN |
+| `recheck` | Reproduced PASS, MATCH, EQUIVALENT or a shadow status | Reproduced FAIL or DIFFERENT | UNKNOWN or report mismatch |
+| `verify` | PASS with a checked v2 receipt | FAIL with a v2 report and checked witness | UNKNOWN |
 | `equivalent` | EQUIVALENT | DIFFERENT with a checked witness | UNKNOWN |
+| `shadow` | NONE, PARTIAL or FULL | Unused | UNKNOWN |
+| `shadows` | Complete list of checked positions | Unused | UNKNOWN |
 | `remove` | EQUIVALENT with survivor map | DIFFERENT with a checked witness | UNKNOWN |
 
 A successful call to `Engine.Verify`, `control.Verify` or `control.VerifyWithBudget` produces a `control.Approval`. Never authorize from a diagnostic exit code, a missing report or JSON supplied by an agent. The checking commands and `version` write JSON to stdout. The `help` command prints plain text. No command applies a change. The [handoff contract](linux.md#go-control-plane) requires an external writer lock and reconciliation with the live configuration.
@@ -78,6 +80,33 @@ A successful call to `Engine.Verify`, `control.Verify` or `control.VerifyWithBud
 5. On PASS the [numeric renderer](../control/render.go) and the [raw candidate projection](../control/batch.go) must produce identical nftables transaction bytes. Only then can the caller obtain an approval. The optional [generation-bound backend](backend.md) has a different contract. The Go approval can be reused while all three file digests match.
 
 AnTT checks the modeled claims and their input bindings. The host, parser, projection into proof syntax, compiler, checker, nftables translation and kernel remain trusted or tested components. The verifier still uses Bash, Bazel and Rattle. There is no embedded proof checker in the Go executable.
+
+### Verification reports
+
+`acl verify` sets `schema` to `rattle-acl-engine/v2` for both PASS and FAIL. In Go, use `approval.ReceiptV2()` for PASS and `Rejection.Report` for a checked rejection with code 1. Both identify the inputs and checked proof files.
+
+| Fields | SHA-256 covers |
+| --- | --- |
+| `input_sha256` | Original file bytes under `current`, `candidate` and `operator` |
+| `coverage_sha256`, `input_model_sha256`, `packet_sets_sha256` | `Coverage.antt`, `Input.antt` and `PacketSets.antt`, respectively |
+| `certificate_sha256`, `binding_sha256` | Generated certificate and input binding |
+
+PASS also includes the base64-encoded `ruleset` and `ruleset_sha256` over its decoded bytes. FAIL includes `violations` and the two proof paths. A change to any model digest alone makes [recheck](#recheck-a-report) return UNKNOWN.
+
+**Migration.** Go callers serving legacy PASS readers can keep using `approval.Receipt()` for `rattle-acl-engine/v1`. To reproduce historical reports use the revision that generated them. Current `recheck verify` requires v2. Run `verify` again on the original three files to produce it. Relabeling an old report cannot establish the missing model identities. Serialized reports never grant permission to write.
+
+## Check every rule
+
+Use [`control.CheckShadows(ctx, root, path, budget)`](../control/shadow.go) or run
+
+```sh
+.work/acl shadows examples/shadow.json >.work/shadows.json
+.work/acl recheck shadows examples/shadow.json .work/shadows.json
+```
+
+The `ipv4-shadows/v1` report binds `input_sha256.acl` to the original bytes. Its `rules` array contains a [checked result](verification.md#check-one-rule-for-shadowing) for every zero-based position in order. The example yields NONE, PARTIAL, FULL, NONE. The separate `candidate_shadowing` list contains only indices 1 and 2, with labels `partial` and `full`. Go compares this diagnostic list against every AnTT-checked row. Both lists are empty for an empty ACL.
+
+The scan and all per-rule checks share a work budget and a 90-second deadline. Any disagreement, unavailable proof or exhausted limit returns UNKNOWN with no partial list. To assess several deletions together, check the final policy with `remove`.
 
 ## Batch removal
 
@@ -109,6 +138,7 @@ Use the same command and place any flags before the inputs. Each extended check 
 | Command | Positional inputs | Scope |
 | --- | --- | --- |
 | `shadow` | ACL, zero-based index | [One rule](verification.md#check-one-rule-for-shadowing) |
+| `shadows` | ACL | [Every position and the complete shadow list](#check-every-rule) |
 | `profile` | current, candidate, operator | [IPv4, IPv6, interfaces and zones](profile.md) |
 | `replay` | same three inputs, saved FAIL report | Recheck the witness against these snapshots |
 | `execution` | program, query | [Hook order and chain traversal](execution.md) |
@@ -143,7 +173,7 @@ The [traffic test](../control/traffic_test.go) checks permitted and denied TCP, 
 
 The benchmark measures the Go semantic comparison of normalized inputs. The generator and policy sizes are fixed in the test. The [lookup comparison](verification.md#lookup-measurements) measures per-packet Rattle classification. See [scaling](scaling.md) for the separate proof benchmark.
 
-The [full suite](../scripts/verify.sh) requires each listed top-level result and all named network, counter and replay subtests. An omitted required PASS, a skip or a failure prevents a new receipt. The [audit procedure](review-v0.0.2.md#reproduce-the-review) explains how to validate an existing receipt.
+The [full suite](../scripts/verify.sh) requires both package summaries and all [mandatory top-level and nested results](../scripts/required-tests.txt). An omitted required PASS, a skip or a failure prevents a new receipt. The [audit procedure](review-v0.0.2.md#reproduce-the-review) explains how to validate an existing receipt.
 
 The full command also checks the [original source archives](../control/archive_test.go) against Git, runs the negative proof suite and compares the models with [isolated Linux routers](../control/topology_test.go). Use a checkout containing both release source commits. Only this command writes `.work/full-e2e.sha256`. The control module and its tests require no third-party Go packages or Python interpreter.
 
@@ -175,17 +205,25 @@ At most 2,048 leaves share the work budget. The proof size and time limits of th
 
 ## Recheck a report
 
-Supply the original model, its input files in their original order and the saved JSON last. For example, in a trusted checkout with the pinned checker available, run
+Use `acl recheck MODEL OPERANDS... REPORT` with the original files, indices and budget. In Go, pass the operands as strings to [`control.Recheck(ctx, root, model, operands, report, budget)`](../control/recheck.go). Use the original zero-based index for `shadow` and the original set of distinct positions for `remove`.
 
 ```sh
+.work/acl verify examples/current.json examples/approved.json examples/operator.json >.work/pass.json
+.work/acl recheck verify examples/current.json examples/approved.json examples/operator.json .work/pass.json
+.work/acl equivalent examples/approved.json examples/split.json >.work/equivalent.json
+.work/acl recheck equivalent examples/approved.json examples/split.json .work/equivalent.json
+.work/acl shadow examples/shadow.json 2 >.work/rule.json
+.work/acl recheck shadow examples/shadow.json 2 .work/rule.json
+.work/acl remove examples/shadow.json 2 >.work/removal.json
+.work/acl recheck remove examples/shadow.json 2 .work/removal.json
 .work/acl routing examples/current.json examples/route-candidate.json examples/route-operator.json examples/route-primary.json examples/query-primary.json >.work/primary.json
 .work/acl recheck routing examples/current.json examples/route-candidate.json examples/route-operator.json examples/route-primary.json examples/query-primary.json .work/primary.json
 .work/acl measure examples/current.json examples/candidate.json examples/operator.json >.work/volumes.json
 .work/acl recheck measure examples/current.json examples/candidate.json examples/operator.json .work/volumes.json
 ```
 
-[`control.Recheck`](../control/recheck.go) repeats `measure`, `verify`, `profile`, `execution`, `tracking`, `translation`, `forwarding` or `routing` and compares the complete report, including the input hashes, proof identifiers, results and any witness or trace. It never opens proof paths supplied in the report. The limit is 4 MiB. JSON object key order and whitespace may differ. Duplicate keys, changed fields and incomplete reports fail. Use the original input **bytes**, including whitespace. A different generation or model requires a fresh decision.
+In addition to the examples above, `recheck` supports [`shadows`](#check-every-rule), `profile`, `execution`, `tracking`, `translation` and `forwarding`. It compares the entire report, including hashes, proof identifiers, witnesses, traces, original positions and survivor maps. It never opens proof paths supplied in the report. The limit is 4 MiB. JSON object key order and whitespace may differ. Duplicate keys, changed fields and incomplete reports fail. Use the original input **bytes**, including whitespace. A different generation or model requires a fresh decision.
 
-A reproduced FAIL remains a rejection. For execution, MATCH describes the requested query. For measurements, MATCH confirms both `counts` and `impact` and the complete evidence. The example above returns MATCH despite 4,278,190,080 unauthorized headers. Use `verify` for a policy decision. The output contains the model and status without any transaction. This operation checks reproducibility, without authenticating the original sender. The earlier `replay` command continues to check dual-stack FAIL witnesses and permits obsolete proof paths.
+A reproduced FAIL remains a rejection. For execution, MATCH describes the requested query. For `shadows`, MATCH confirms both lists. For measurements, MATCH confirms both `counts` and `impact` and the complete evidence. The measurement example returns MATCH despite 4,278,190,080 unauthorized headers. Use `verify` for a policy decision. The output contains the model and status without any transaction or recommendation. This operation checks reproducibility, without authenticating the original sender. The earlier `replay` command continues to check dual-stack FAIL witnesses and permits obsolete proof paths.
 
 Keep all inputs and the saved report stable for the whole call. After verification, the checker reads every input path again and compares the bytes by SHA-256 with the freshly proved snapshot. It also rereads the report and requires the original bytes from the start of the call. A missing file or a detected change returns UNKNOWN. Sequential reads cannot rule out a change that was undone between reads or a later write. The caller must provide a consistent snapshot and protect it through use.

@@ -49,6 +49,34 @@ func fixture(t *testing.T, files Files) (receipt, []byte, snapshot) {
 	return r, append(wire, '\n'), in
 }
 
+func TestReceiptCompatibility(t *testing.T) {
+	r, wire, s := fixture(t, exampleFiles(t))
+	a, err := decode(wire, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if raw, err := a.ReceiptV2(); err == nil || raw != nil {
+		t.Fatal("upgraded legacy receipt without a proof")
+	}
+	if _, err := reportObject("verify", wire); err == nil {
+		t.Fatal("accepted legacy receipt for model-aware comparison")
+	}
+	a.models = proofModels{digest([]byte("coverage")), digest([]byte("input")), digest([]byte("sets"))}
+	raw, err := a.ReceiptV2()
+	if err != nil {
+		t.Fatal(err)
+	}
+	v2, err := reportObject("verify", raw)
+	if err != nil || v2["schema"] != proofSchema || v2["coverage_sha256"] != a.models.Coverage ||
+		v2["input_model_sha256"] != a.models.Model || v2["packet_sets_sha256"] != a.models.Sets ||
+		v2["binding_sha256"] != r.Binding || v2["certificate_sha256"] != r.Certificate || !sameJSON(v2["input_sha256"], s.hashes) {
+		t.Fatal(v2, err)
+	}
+	if legacy, err := a.Receipt(); err != nil || !bytes.Equal(append(legacy, '\n'), wire) {
+		t.Fatal("changed v1 envelope", err)
+	}
+}
+
 func TestRejectReports(t *testing.T) {
 	r, good, in := fixture(t, exampleFiles(t))
 	if _, err := decode(good, in); err != nil {

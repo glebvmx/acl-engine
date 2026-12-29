@@ -6,7 +6,7 @@ A filter at FORWARD sees destination translation before it sees source translati
 
 ## Run the example
 
-Use the [Engine 0.0.4 checkout](release-v0.0.4.md) and the [pinned verifier](verification.md#verify-locally). From the repository root run
+Use the [pinned verifier](verification.md#verify-locally) from the same checkout as the proof sources. The [Engine 0.0.4 release notes](release-v0.0.4.md) describe the original forwarding check. From the repository root run
 
 ```sh
 set -- examples/tracking-current.json examples/tracking-approved.json examples/tracking-operator.json \
@@ -15,7 +15,7 @@ set -- examples/tracking-current.json examples/tracking-approved.json examples/t
 .work/acl recheck forwarding "$@" .work/forward.json
 ```
 
-The first command checks four choices and returns PASS. Substitute [tracking-rejected.json](../examples/tracking-rejected.json) for the candidate to get FAIL on choice 0 in `established_reply`. The counterexample identifies the missing management permission. An established connection may survive the change even when new connections are blocked.
+The forwarding command checks four choices and returns PASS. Substitute [tracking-rejected.json](../examples/tracking-rejected.json) for the candidate to get FAIL on choice 0 in `established_reply`. The counterexample identifies the missing management permission. An established connection may survive the change even when new connections are blocked.
 
 In Go use `control.Inspect(ctx, root, "forwarding", paths, control.DefaultBudget)` with the same six paths. Exit 0 means PASS, 1 means a checked violation, and 2 means UNKNOWN. No result authorizes installation.
 
@@ -32,10 +32,14 @@ Collect the actual ingress for both directions. Replies default to the reversed 
 
 For each declared choice the verifier requires a unique active route in both directions. Each output must agree with the declared path. The [AnTT model](../checks/proofs/Forwarding.antt) checks route ranking and the two headers. It checks unauthorized expansion, required management and isolation for new and established original packets and established replies. It checks every listed alternative before returning PASS. The report contains the tuples at the filter, both interface pairs (`iif`, `oif`, `reply_iif`, `reply_oif`), both zero-based route indices, the input hashes and proof references.
 
-Go validates the input grammar, inventory, link state and pins. The proof uses the normalized policies, active routes and declared choices. The [tests](../control/forwarding_test.go) compare UDP delivery, reverse translation and counters with Linux in disposable namespaces. TestSplitForwarding runs each DNAT allocation in a fresh router. Traffic leaves on wan0 or wan1. Replies enter on wan0 and leave on lan1. After the NAT rule is removed and the filter changes, only the second allocation loses its reply.
+Go validates the input grammar, inventory, link state and pins. The proof uses the normalized policies, active routes and declared choices. For both legs of each choice, AnTT checks the selected row against its [position before sorting](routing.md#checking-the-selected-path). [TestForwarding](../control/forwarding_test.go) substitutes incorrect route indices for the original and reply legs.
+
+The [isolated router checks](../control/forwarding_test.go) compare UDP delivery, reverse translation and counters with Linux. `TestSplitForwarding/split0` and `TestSplitForwarding/split1` each start a fresh router. The first DNAT choice leaves on `wan0`, the second on `wan1`. Both replies enter on `wan0` and leave on `lan1`. After the NAT rule is removed and the filter changes, only the second allocation loses its reply.
 
 ## Limits
 
 This offline profile covers up to 32 explicit TCP or UDP choices on distinct named ingress and egress interfaces. It uses the default budget and the structural limits of the three input models. Ambiguous route outputs, local delivery, redirect, a mismatch with the pin and missing routes return UNKNOWN. Use the separate routing model for multipath analysis.
+
+[TestMappingBounds/forwarding](../control/network_limits_test.go) checks that proposal generation retains all 32 paths and rejects 33. If the proof deadline expires, the result is UNKNOWN even when all paths parsed successfully.
 
 The caller must enumerate every relevant binding, including surviving connections. The model assumes a valid tracked flow and one translation per choice. It does not infer inventory completeness, timeouts, related or invalid packets, multiple NAT stages, arbitrary hook programs, packet delivery or the behavior of a live multi-table installation. The [transaction API](backend.md) remains limited to IPv4 input.

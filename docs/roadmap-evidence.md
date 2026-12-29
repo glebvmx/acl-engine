@@ -4,6 +4,8 @@
 
 The version labels below identify development milestones. The new commands are available from this checkout. Historical release archives and tags keep their original contents.
 
+See the [0.0.5 evidence review](review-v0.0.5.md) for the new route, volume and backend proofs, report compatibility and recovery experiments.
+
 ## What to test
 
 | Milestone | Reproducible check | Boundary |

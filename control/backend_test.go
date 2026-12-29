@@ -8,9 +8,12 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 )
 
 func TestShadowCertificates(t *testing.T) {
@@ -63,6 +66,102 @@ func TestShadowCertificates(t *testing.T) {
 	if _, e := shadowProof(ctx, []byte("["+a+","+b+","+ping+",{}]"), 2, 10000); e == nil {
 		t.Fatal("suffix")
 	}
+}
+
+func TestLiveComponents(t *testing.T) {
+	if testing.Short() {
+		t.Skip("requires the local Rattle checker")
+	}
+	ctx := context.Background()
+	live := LiveFiles{exampleFiles(t), "../examples/backend-running.json", 7}
+	for _, name := range []string{"Lib", "Indexed", "Invariants", "compiler"} {
+		t.Run(name, func(t *testing.T) {
+			v1, err := VerifyLive(ctx, "..", live, DefaultBudget)
+			if err != nil {
+				t.Fatal(err)
+			}
+			v2, err := VerifyLiveCounters(ctx, "..", live, 42, DefaultBudget)
+			if err != nil {
+				t.Fatal(err)
+			}
+			base := os.Getenv("RATTLE_ROOT")
+			reason := "stale approval"
+			if name == "compiler" {
+				tmp := t.TempDir()
+				t.Setenv("RATTLE_ROOT", tmp)
+				requireUnknownLive(t, live)
+				if err := os.Mkdir(filepath.Join(tmp, "build"), 0700); err != nil {
+					t.Fatal(err)
+				}
+				fifo := filepath.Join(tmp, "build", "rattle")
+				if err := syscall.Mkfifo(fifo, 0600); err != nil {
+					t.Fatal(err)
+				}
+				// No writer opens the pipe. Reject it without waiting for a peer.
+				done := make(chan error, 1)
+				go func() { _, e := compilerDigest(ctx, fifo); done <- e }()
+				reason = "expected a nonempty regular compiler file"
+				select {
+				case e := <-done:
+					if e == nil || e.Error() != reason {
+						t.Fatal("FIFO", e)
+					}
+				case <-time.After(3 * time.Second):
+					t.Fatal("blocked opening compiler FIFO")
+				}
+				requireUnknownLive(t, live)
+			} else {
+				path := "proofs/" + name + ".antt"
+				v1.g.root = damagedEvidence(t, v1.g, path)
+				v2.approval.root = damagedEvidence(t, v2.approval, path)
+			}
+			spend := func(want string) {
+				t.Helper()
+				if tx, e := v1.Consume(ctx, live, v1.Report()); tx != nil || e == nil || e.Error() != want {
+					t.Fatalf("v1 expected %q, got %v", want, e)
+				}
+				if tx, _, e := v2.Consume(ctx, live, 42, v2.Report()); tx != nil || e == nil || e.Error() != want {
+					t.Fatalf("v2 expected %q, got %v", want, e)
+				}
+			}
+			spend(reason)
+			t.Setenv("RATTLE_ROOT", base)
+			v1.g.root, v2.approval.root = "..", ".."
+			spend("no unspent approval")
+		})
+	}
+}
+
+func TestBackendEvents(t *testing.T) {
+	if testing.Short() {
+		t.Skip("requires the local Rattle checker")
+	}
+	// A repeated explicit deny increments only the first rule's counter.
+	// Fallthrough yields the same verdict and a different event.
+	p := proposal{deps: backendModules, claim: `from Rattle.check_acl.crate.proofs.Backend use transaction
+from Rattle.check_acl.crate.proofs.Execution use Frame, execute
+from Rattle.check_acl.crate.proofs.Interfaces use pair
+from Rattle.rattle_net_acl.specs use Rule
+from std.Bool use false
+from std.List use [], ◌∷◌
+from std.Path use refl, ◌≡◌
+abbrev query : Frame
+query = record { zones = []; path = pair 1 0;
+  header = record { family = 4; fragment = false; packet = record {
+    src = 1; dst = 2; protocol = 17; sport = 44000; dport = 42001 } } }
+abbrev deny : Rule
+deny = record { src = 0; src_prefix = 0; dst = 0; dst_prefix = 0;
+  protocol = 17; sport_lo = 44000; sport_hi = 44000; dport_lo = 42001; dport_hi = 42002; permit = false }
+pub explicit_event : (execute query (transaction (deny ∷ deny ∷ []))).trace ≡ 1 ∷ []
+explicit_event = refl
+pub default_event : (execute query (transaction [])).trace ≡ 0 ∷ []
+default_event = refl
+`, binding: "from Rattle.check_acl.crate.proofs.Certificate use explicit_event, default_event\n"}
+	if _, err := checkModel(context.Background(), "..", []byte(p.claim), []byte(p.binding), p.deps...); err != nil {
+		t.Fatal(err)
+	}
+	mutate(t, p, "trace ≡ 1 ∷ []", "trace ≡ 2 ∷ []")
+	mutate(t, p, "trace ≡ 0 ∷ []", "trace ≡ 1 ∷ []")
 }
 
 func TestLiveApproval(t *testing.T) {

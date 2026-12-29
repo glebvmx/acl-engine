@@ -57,7 +57,7 @@ func TestSmallEnumeration(t *testing.T) {
 		if e != nil {
 			t.Fatal(e)
 		}
-		added, removed := 0, 0
+		added, removed, changedIndex, union, overlap := 0, 0, 0, 0, 0
 		want := map[string]map[tuple]bool{}
 		for _, proto := range protocols {
 			n := 4
@@ -70,8 +70,13 @@ func TestSmallEnumeration(t *testing.T) {
 						for dp := range n {
 							x := tuple{proto, format("0.0.0.%d", a), format("0.0.0.%d", b), sp, dp}
 							var allow [5]bool
+							var decisions [5]Decision
 							for j, rows := range lists {
-								allow[j] = direct(rows, x).Action == "permit"
+								decisions[j] = direct(rows, x)
+								allow[j] = decisions[j].Action == "permit"
+							}
+							if allow[0] == allow[1] && !reflect.DeepEqual(decisions[0].Index, decisions[1].Index) {
+								changedIndex++
 							}
 							if !allow[0] && allow[1] {
 								added++
@@ -79,7 +84,16 @@ func TestSmallEnumeration(t *testing.T) {
 							if allow[0] && !allow[1] {
 								removed++
 							}
-							for key, hit := range map[string]bool{"unauthorized": allow[1] && !allow[0] && !allow[2], "missing_management": allow[3] && !allow[1], "isolation_violation": allow[1] && allow[4]} {
+							expansion := allow[1] && !allow[0] && !allow[2]
+							lost := allow[3] && !allow[1]
+							breach := allow[1] && allow[4]
+							if expansion || lost || breach {
+								union++
+							}
+							if expansion && breach {
+								overlap++
+							}
+							for key, hit := range map[string]bool{"unauthorized": expansion, "missing_management": lost, "isolation_violation": breach} {
 								if hit {
 									if want[key] == nil {
 										want[key] = map[tuple]bool{}
@@ -94,6 +108,19 @@ func TestSmallEnumeration(t *testing.T) {
 		}
 		if d.Added != strconv.Itoa(added) || d.Removed != strconv.Itoa(removed) || d.Equivalent != (added+removed == 0) || len(want) != len(d.Violations) {
 			t.Fatal(trial, added, removed, d)
+		}
+		// Outside these 528 headers no rule can match, even an explicit deny.
+		p, err := (Engine{input: s, budget: DefaultBudget}).measurement(context.Background())
+		if err != nil {
+			t.Fatal(trial, err)
+		}
+		counts := object{"added": strconv.Itoa(added), "removed": strconv.Itoa(removed)}
+		for _, name := range reasons {
+			counts[name] = strconv.Itoa(len(want[name]))
+		}
+		impact := object{"same_action_new_index": strconv.Itoa(changedIndex), "violating": strconv.Itoa(union), "unauthorized_and_forbidden": strconv.Itoa(overlap)}
+		if !sameJSON(p.report["counts"], counts) || !sameJSON(p.report["impact"], impact) {
+			t.Fatal(trial, p.report, counts, impact)
 		}
 		for k, w := range d.Violations {
 			x := tuple{w.Protocol, w.Src, w.Dst, int(w.Sport), int(w.Dport)}

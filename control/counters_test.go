@@ -115,31 +115,35 @@ func driftListing(t *testing.T, data []byte, kind string) []byte {
 	return data
 }
 
-// Copy only the verified inputs into a private root. Leave the original
-// evidence untouched and change a proof under its original name.
-func damagedEvidence(t *testing.T, g *grant) string {
+// Copy the verified inputs into a private root. Change only the named file.
+func damagedEvidence(t *testing.T, g *grant, damaged string) string {
 	t.Helper()
 	root := t.TempDir()
 	doc := document(g.report).(object)
-	copyFile := func(name string, corrupt bool) {
+	changed := false
+	copyFile := func(name string) {
 		dst := filepath.Join(root, name)
 		data, err := os.ReadFile(filepath.Join(g.root, name))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if corrupt {
+		if name == damaged {
 			data = append(data, ' ')
+			changed = true
 		}
 		if os.MkdirAll(filepath.Dir(dst), 0700) != nil || os.WriteFile(dst, data, 0600) != nil {
 			t.Fatal("proof copy")
 		}
 	}
 	for path := range doc["components"].(object)["model_sha256"].(object) {
-		copyFile(path, false)
+		copyFile(path)
 	}
-	copyFile("profiles/nft-input-ipv4-v1.json", false)
-	copyFile(".work/"+g.ids.binding+".antt", false)
-	copyFile(".work/"+g.ids.certificate+".antt", true)
+	copyFile("profiles/nft-input-ipv4-v1.json")
+	copyFile(".work/" + g.ids.binding + ".antt")
+	copyFile(".work/" + g.ids.certificate + ".antt")
+	if !changed {
+		t.Fatal("missing verified component", damaged)
+	}
 	return root
 }
 
@@ -204,7 +208,7 @@ func checkDrift(t *testing.T, ctx context.Context, live LiveFiles, before, after
 					t.Fatal("input mutation")
 				}
 			case "proof":
-				grant.approval.root = damagedEvidence(t, grant.approval)
+				grant.approval.root = damagedEvidence(t, grant.approval, ".work/"+grant.approval.ids.certificate+".antt")
 			case "v1":
 				report = exact
 			}

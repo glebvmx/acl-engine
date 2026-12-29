@@ -6,13 +6,13 @@ from std.Bool use true, false
 from std.List use List, [], ◌∷◌
 from std.Path use refl, sym, ap, ◌∙◌, ◌≡◌
 from std.Option use none
-from Rattle.rattle_net_acl.specs use Packet, Rule, Decision, first, evidence, classify, policy_ok
+from Rattle.rattle_net_acl.specs use Packet, Rule, Decision, first, matches, evidence, classify, policy_ok
 from Rattle.check_acl.crate.proofs.Coverage use Policies, Preserved, IPv4, clean
 from Rattle.check_acl.crate.proofs.Interfaces use pair, any_side
 from Rattle.check_acl.crate.proofs.Network use v4_rule
 from Rattle.check_acl.crate.proofs.Execution use
   Frame, Base, Code, Result, branch, verdict, guarded, leave, interpret,
-  finish, execute, run, same_trace
+  finish, execute, run, same_trace, outcome, step
 
 abbrev frame : Packet → Frame
 frame p = record { zones = []; path = pair 1 0;
@@ -33,16 +33,31 @@ transaction rs = record { family = 4; hook = 2; priority = 2147483648;
 abbrev denied : Result
 denied = record { accept = false; trace = 0 ∷ [] }
 
+-- An explicit deny at position i emits i + 1. Only an exhausted list
+-- emits zero, even though both outcomes have the same verdict.
+pub first_event : (p : Packet) (i : ℕ) (rs : List Rule) →
+    interpret (frame p) (lower (i + 1) rs) denied (finish true) ≡ outcome (first p i rs)
+first_event p i [] = refl
+first_event p i (r ∷ rs) =
+  step (matches p r) r.permit i
+    (interpret (frame p) (lower ((i + 1) + 1) rs) denied (finish true))
+    (first p (i + 1) rs) (first_event p (i + 1) rs)
+
 pub first_verdict : (p : Packet) (i : ℕ) (rs : List Rule) →
     (interpret (frame p) (lower (i + 1) rs) denied (finish true)).accept ≡ (first p i rs).permit
-first_verdict p i [] = refl
-first_verdict p i (r ∷ rs) = grind_qf (first_verdict p (i + 1) rs)
+first_verdict p i rs = ap (λ v. v.accept) (first_event p i rs)
+
+abbrev pub SameEvent : List Rule → List Base → Type 0
+SameEvent rs table = (p : Packet) → execute (frame p) table ≡ outcome (first p 0 rs)
+
+pub correct_event : (rs : List Rule) → SameEvent rs (transaction rs)
+correct_event rs p = same_trace (frame p) (transaction rs) ∙ first_event p 0 rs
 
 abbrev pub Corresponds : List Rule → List Base → Type 0
 Corresponds rs table = (p : Packet) → (execute (frame p) table).accept ≡ (first p 0 rs).permit
 
 pub correct : (rs : List Rule) → Corresponds rs (transaction rs)
-correct rs p = ap (λ v. v.accept) (same_trace (frame p) (transaction rs)) ∙ first_verdict p 0 rs
+correct rs p = ap (λ v. v.accept) (correct_event rs p)
 
 abbrev decision : Packet → List Base → Decision
 decision p table = record { valid = true; permit = (execute (frame p) table).accept; index = none }

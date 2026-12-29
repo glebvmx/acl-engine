@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
+	"syscall"
 )
 
 const ProfileID = "nft-input-ipv4/v1"
@@ -172,7 +173,7 @@ func CheckReadback(batch, listing []byte) error {
 }
 
 func attachBackend(link []byte, old, next []rule) []byte {
-	s := `from Rattle.check_acl.crate.proofs.Backend use transaction, Corresponds, correct, compose, SafeChange
+	s := `from Rattle.check_acl.crate.proofs.Backend use transaction, Corresponds, correct, SameEvent, correct_event, compose, SafeChange
 from Rattle.rattle_net_acl.specs use Rule
 from std.List use List
 from std.Bool use true, false
@@ -187,6 +188,8 @@ pub equal_%[1]s : decoded_%[1]s ≡ (normalized submitted).%[1]s
 equal_%[1]s = refl
 pub lower_%[1]s : Corresponds (normalized submitted).%[1]s (transaction decoded_%[1]s)
 lower_%[1]s = correct decoded_%[1]s
+pub event_%[1]s : SameEvent (normalized submitted).%[1]s (transaction decoded_%[1]s)
+event_%[1]s = correct_event decoded_%[1]s
 `, k, ruleList(rs))
 	}
 	return []byte(s + `
@@ -225,7 +228,8 @@ func componentsAt(ctx context.Context, root, base string) (object, error) {
 	if err != nil || digest(profile) != profilePin {
 		return nil, errors.New("unsupported backend profile")
 	}
-	files := []string{"specs/Lib.antt", ".bazelversion", "scripts/toolchain.sh", "src/lib.rt", "BUILD.bazel", "MODULE.bazel"}
+	files := []string{"specs/Lib.antt", "proofs/Lib.antt", "proofs/Indexed.antt", "proofs/Invariants.antt",
+		".bazelversion", "scripts/toolchain.sh", "src/lib.rt", "BUILD.bazel", "MODULE.bazel"}
 	for _, name := range append([]string{"Coverage"}, backendModules...) {
 		files = append(files, "checks/proofs/"+name+".antt")
 	}
@@ -240,16 +244,48 @@ func componentsAt(ctx context.Context, root, base string) (object, error) {
 		}
 		hashes[path] = digest(data)
 	}
-	bin, err := os.Open(filepath.Join(base, "build/rattle"))
+	compiler, err := compilerDigest(ctx, filepath.Join(base, "build/rattle"))
 	if err != nil {
 		return nil, err
 	}
-	defer bin.Close()
-	h := sha256.New()
-	if _, err = io.Copy(h, bin); err != nil {
-		return nil, err
+	return object{"profile": ProfileID, "profile_sha256": profilePin, "compiler_sha256": compiler, "model_sha256": hashes}, ctx.Err()
+}
+
+// A FIFO can block in open before Stat. Stream only the initial extent of
+// a regular file and observe cancellation between chunks of a large binary.
+func compilerDigest(ctx context.Context, path string) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
 	}
-	return object{"profile": ProfileID, "profile_sha256": profilePin, "compiler_sha256": hex.EncodeToString(h.Sum(nil)), "model_sha256": hashes}, ctx.Err()
+	bin, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOCTTY, 0)
+	if err != nil {
+		return "", err
+	}
+	defer bin.Close()
+	info, err := bin.Stat()
+	if err != nil {
+		return "", err
+	}
+	if !info.Mode().IsRegular() || info.Size() <= 0 {
+		return "", errors.New("expected a nonempty regular compiler file")
+	}
+	h := sha256.New()
+	buf := make([]byte, 64<<10)
+	for remaining := info.Size(); remaining > 0; {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		n, err := io.ReadFull(bin, buf[:min(remaining, int64(len(buf)))])
+		if err != nil {
+			return "", err
+		}
+		h.Write(buf[:n])
+		remaining -= int64(n)
+	}
+	if n, err := bin.Read(buf[:1]); n != 0 || err != io.EOF {
+		return "", errors.New("compiler changed while hashing")
+	}
+	return hex.EncodeToString(h.Sum(nil)), ctx.Err()
 }
 
 // LiveFiles contains the four snapshots from one revision. The caller owns

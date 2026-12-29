@@ -23,7 +23,7 @@ An operator authorizes HTTPS from `198.51.100.0/24` to **one server**. The candi
 
 Use Go 1.22 or newer on Linux from a repository checkout. The [Go command](docs/go.md) and engine use the standard library. The diagnostic command needs only the compiled Go executable.
 
-This checkout pairs **Rattle ACL Engine 0.0.4** with **rattle_net_acl 0.0.2**. When upgrading, [refresh the proof checkout and live approvals](docs/release-v0.0.4.md#upgrade-from-v003).
+This checkout pairs **Rattle ACL Engine 0.0.5 (development)** with **rattle_net_acl 0.0.2**. The latest [engine release is 0.0.4](docs/release-v0.0.4.md). When switching to this checkout, refresh the proof sources and live approvals together. CLI verification reports now use [schema v2](docs/go.md#verification-reports).
 
 ```sh
 mkdir -p .work
@@ -73,6 +73,8 @@ Expect **EQUIVALENT**. Both lists permit exactly the same packets, even though s
 
 Run `.work/acl shadow examples/shadow.json 2` to check one rule. Here rule 2 is fully shadowed. The checker proves that removing it preserves access and leaves the ACL unchanged on disk. [Inspect a partial shadow and the effect on rule numbers](docs/verification.md#check-one-rule-for-shadowing).
 
+Run [`.work/acl shadows examples/shadow.json`](docs/go.md#check-every-rule) for all four rules. Each position has a checked result. The list is withheld if the shared budget runs out.
+
 ## What is checked?
 
 For each ACL, its allowed set consists of the packets that its first matching rule permits. Unmatched packets are denied. The operator supplies three independent ACLs.
@@ -107,7 +109,7 @@ These tools have separate formats and limits. The following limits apply to the 
 
 - **Model** — stateless IPv4, TCP, UDP and ICMP. Includes CIDRs from `/0` to `/32` and inclusive TCP/UDP port ranges. ICMP type and code, IPv6, fragments, NAT, routing, connection tracking and interface identity are outside the model.
 - **Proof budget** — up to 1,024 rules per ACL and 2,112 rules across all five, with at most 2,048 leaves in a positive certificate and a 90-second proof-check timeout. The work budget may run out first. See the [128/131-rule example and scaling measurements](docs/scaling.md).
-- **Trust boundary** — raw JSON parsing and field projection remain trusted. The bulk scan remains diagnostic. Use `measure` for proof-checked counts and the separate shadow proof for one rule. The [nftables subset](docs/linux.md) has independent translation checks and isolated UDP, TCP and ICMP tests. The kernel and translation layer remain outside the formal proof.
+- **Trust boundary** — raw JSON parsing and field projection remain trusted. The bulk scan in `diff` remains diagnostic. Use `measure` for checked counts, `shadow` for one rule or `shadows` for every rule. The [nftables subset](docs/linux.md) has independent translation checks and isolated UDP, TCP and ICMP tests. The kernel and translation layer remain outside the formal proof.
 
 See the [verification guide](docs/verification.md) for the packet model, API, input format, proof construction and local tests.
 

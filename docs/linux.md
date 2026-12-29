@@ -51,7 +51,8 @@ The returned `batch` is an independent copy. This package has no apply operation
 
 | Field | Required value |
 | --- | --- |
-| `schema`, `status` | `rattle-acl-engine/v1`, `PASS` and successful AnTT verification |
+| `schema`, `status` | `rattle-acl-engine/v1` for `Approval.Receipt()`, `rattle-acl-engine/v2` for `ReceiptV2()` and the CLI, `PASS` and successful AnTT verification |
+| `coverage_sha256`, `input_model_sha256`, `packet_sets_sha256` | Additional model pins in [v2 verification reports](go.md#verification-reports) |
 | `input_sha256` | SHA-256 of the exact current, candidate and operator bytes |
 | `binding_sha256`, `certificate_sha256` | SHA-256 of the two checked AnTT files under `.work/` |
 | `ruleset`, `ruleset_sha256` | Base64 of the checked transaction and SHA-256 of its decoded bytes |

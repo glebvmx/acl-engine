@@ -48,4 +48,6 @@ Both destination transformations set DNAT status. The first confirmed allocation
 
 The isolated test also flushes the translation rules after a confirmed DNAT exchange and checks delivery in both directions on the retained binding. This models an existing session, without predicting allocation for a new tuple.
 
+[TestReverseTupleCollision](../control/network_limits_test.go) checks both input orders when one original tuple equals the reverse of another flow's translated tuple. The parser rejects the collision and accepts the same pair with a distinct source port. [TestMappingBounds/translation](../control/network_limits_test.go) checks that proposal generation retains all 128 choices and rejects 129. Expiring the proof deadline after generation must yield UNKNOWN. The input limit gives no guarantee that a proof will finish in time.
+
 The size limits are 1 MiB per file, 256 total ACL rules, 12 interfaces, 128 allocations and 90 seconds for proof checking. Parsing, projection and the supplied mapping remain trusted. Coverage is limited to these declared flows and allocations.

@@ -8,11 +8,14 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strconv"
 )
 
 // Recheck independently repeats a saved decision on the supplied inputs.
 // Report paths inside JSON are data, never file names to open. A successful
 // comparison returns only the reproduced status, never an approval.
+// Specify the original operands in CLI order, including the zero-based
+// position for shadow or the set of original positions for remove.
 func Recheck(ctx context.Context, root, mode string, paths []string, report string, budget int) (string, error) {
 	if err := validBudget(budget); err != nil {
 		return "", err
@@ -47,13 +50,57 @@ func Recheck(ctx context.Context, root, mode string, paths []string, report stri
 		}
 		a, e := VerifyWithBudget(ctx, root, Files{paths[0], paths[1], paths[2]}, budget)
 		if e == nil {
-			fresh, err = a.Receipt()
+			fresh, err = a.ReceiptV2()
 		} else {
 			var r *Rejection
 			if !errors.As(e, &r) || r.Code != 1 {
 				return "", e
 			}
 			fresh = r.Report
+		}
+	case "equivalent":
+		if len(paths) != 2 {
+			return "", errors.New("expected current and candidate")
+		}
+		result, e := CheckEquivalent(ctx, root, paths[0], paths[1], budget)
+		if e != nil {
+			return "", e
+		}
+		fresh, err = json.Marshal(result)
+	case "shadows":
+		if len(paths) != 1 {
+			return "", errors.New("expected one ACL")
+		}
+		result, e := CheckShadows(ctx, root, paths[0], budget)
+		if e != nil {
+			return "", e
+		}
+		fresh, err = json.Marshal(result)
+	case "shadow", "remove":
+		if len(paths) < 2 || len(paths) > MaxRules+1 || mode == "shadow" && len(paths) != 2 {
+			return "", errors.New("expected one ACL and original positions")
+		}
+		positions := make([]int, len(paths)-1)
+		for i, arg := range paths[1:] {
+			index, e := strconv.Atoi(arg)
+			if e != nil || index < 0 || index >= MaxRules {
+				return "", errors.New("invalid rule index")
+			}
+			positions[i] = index
+		}
+		paths = paths[:1]
+		if mode == "shadow" {
+			result, e := CheckShadow(ctx, root, paths[0], positions[0], budget)
+			if e != nil {
+				return "", e
+			}
+			fresh, err = json.Marshal(result)
+		} else {
+			result, e := CheckRemoval(ctx, root, paths[0], positions, budget)
+			if e != nil {
+				return "", e
+			}
+			fresh, err = json.Marshal(result)
 		}
 	case "profile", "execution", "tracking", "translation", "routing", "forwarding":
 		result, e := Inspect(ctx, root, mode, paths, budget)
@@ -71,10 +118,18 @@ func Recheck(ctx context.Context, root, mode string, paths []string, report stri
 	if err != nil || !sameJSON(want, got) {
 		return "", errors.New("report differs from fresh verification")
 	}
-	if err := confirmRecheck(ctx, mode, paths, got["input_sha256"], report, data); err != nil {
+	pins := got["input_sha256"]
+	switch mode {
+	case "equivalent":
+		pins = object{"current": got["current_sha256"], "candidate": got["candidate_sha256"]}
+	case "remove":
+		// The candidate is computed from the original and deletion set.
+		pins = object{"current": got["current_sha256"]}
+	}
+	if err := confirmRecheck(ctx, mode, paths, pins, report, data); err != nil {
 		return "", err
 	}
-	if mode == "measure" {
+	if mode == "measure" || mode == "shadows" {
 		return "MATCH", nil
 	}
 	return got["status"].(string), nil
@@ -84,8 +139,15 @@ func Recheck(ctx context.Context, root, mode string, paths []string, report stri
 // result. The caller still owns the lock across all reads and subsequent use.
 func confirmRecheck(ctx context.Context, mode string, paths []string, pins any, report string, saved []byte) error {
 	keys := modelFiles[mode]
-	if mode == "verify" || mode == "measure" {
+	switch mode {
+	case "verify", "measure":
 		keys = []string{"current", "candidate", "operator"}
+	case "equivalent":
+		keys = []string{"current", "candidate"}
+	case "remove":
+		keys = []string{"current"}
+	case "shadow", "shadows":
+		keys = []string{"acl"}
 	}
 	if len(keys) == 0 || len(keys) != len(paths) {
 		return errors.New("invalid recheck inputs")
@@ -121,15 +183,38 @@ func reportObject(mode string, data []byte) (object, error) {
 	if err := d.Decode(&m); err != nil {
 		return nil, err
 	}
-	if mode == "measure" {
+	switch mode {
+	case "measure":
 		if _, status := m["status"]; status || m["schema"] != "ipv4-volumes/v1" {
 			return nil, errors.New("expected an IPv4 measurement without a verdict")
 		}
 		return m, nil
-	}
-	switch m["status"] {
-	case "PASS", "FAIL", "MATCH":
+	case "shadows":
+		if _, status := m["status"]; status || m["schema"] != "ipv4-shadows/v1" {
+			return nil, errors.New("expected a complete shadow report")
+		}
 		return m, nil
+	case "verify":
+		if m["schema"] != proofSchema {
+			return nil, errors.New("verify recheck requires a v2 receipt with model digests")
+		}
+		if m["status"] == "PASS" || m["status"] == "FAIL" {
+			return m, nil
+		}
+	case "equivalent", "remove":
+		if m["status"] == "EQUIVALENT" || m["status"] == "DIFFERENT" {
+			return m, nil
+		}
+	case "shadow":
+		switch m["status"] {
+		case "NONE", "PARTIAL", "FULL":
+			return m, nil
+		}
+	default:
+		switch m["status"] {
+		case "PASS", "FAIL", "MATCH":
+			return m, nil
+		}
 	}
 	return nil, errors.New("expected a conclusive report")
 }

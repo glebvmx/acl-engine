@@ -100,6 +100,37 @@ func TestRecheckCLI(t *testing.T) {
 			if json.Unmarshal(data, &m) != nil || m[c.field] == nil {
 				t.Fatal("missing field", c.field)
 			}
+			if c.mode == "verify" {
+				if string(m["schema"]) != `"rattle-acl-engine/v2"` {
+					t.Fatal("incorrect proof version", string(m["schema"]))
+				}
+				for key, file := range map[string]string{
+					"coverage_sha256": "Coverage", "input_model_sha256": "Input", "packet_sets_sha256": "PacketSets",
+				} {
+					contents, err := os.ReadFile("../../../checks/proofs/" + file + ".antt")
+					if err != nil || string(m[key]) != fmt.Sprintf(`"%x"`, sha256.Sum256(contents)) {
+						t.Fatal("wrong model pin", key, err)
+					}
+				}
+				for _, key := range []string{"binding_sha256", "certificate_sha256"} {
+					var id string
+					if err := json.Unmarshal(m[key], &id); err != nil || len(id) != 64 {
+						t.Fatal("missing proof reference", key, err)
+					}
+					contents, err := os.ReadFile("../../../.work/" + id + ".antt")
+					if err != nil || id != fmt.Sprintf("%x", sha256.Sum256(contents)) {
+						t.Fatal("wrong proof reference", key, err)
+					}
+				}
+				// Keep both checked terms, verdict and snapshots intact.
+				original := m["coverage_sha256"]
+				m["coverage_sha256"] = encode(t, fmt.Sprintf("%x", sha256.Sum256([]byte("old model"))))
+				store(t, encode(t, m))
+				if !bytes.Contains(check(t, args, 2), []byte("report differs")) {
+					t.Fatal("wrong stale model diagnostic")
+				}
+				m["coverage_sha256"] = original
+			}
 			m[c.field] = json.RawMessage(`"altered"`)
 			raw, err := json.Marshal(m)
 			if err != nil {
@@ -110,6 +141,118 @@ func TestRecheckCLI(t *testing.T) {
 				t.Fatal("wrong rejection")
 			}
 		})
+	}
+}
+
+func TestAnalysisRecheck(t *testing.T) {
+	const prefix = "../../../examples/"
+	acl := prefix + "shadow.json"
+	command(t, 2, "shadows", "-budget", "1", acl)
+	command(t, 2, "shadows", acl, "1")
+	for _, args := range [][]string{
+		{"shadow", acl}, {"shadow", acl, "bad"}, {"shadow", acl, "0", "1"},
+		{"remove", acl, "0", "0"}, {"remove", acl, "-1"}, {"equivalent", acl},
+	} {
+		status := "EQUIVALENT"
+		if args[0] == "shadow" {
+			status = "NONE"
+		}
+		report := tempJSON(t, encode(t, record{"status": status}))
+		command(t, 2, append(append([]string{"recheck"}, args...), report)...)
+	}
+	if testing.Short() {
+		return
+	}
+	for _, tc := range []struct {
+		mode, status string
+		operands     []string
+	}{
+		{"equivalent", "EQUIVALENT", []string{prefix + "approved.json", prefix + "split.json"}},
+		{"equivalent", "DIFFERENT", []string{prefix + "current.json", prefix + "approved.json"}},
+		{"shadow", "NONE", []string{acl, "0"}},
+		{"shadow", "PARTIAL", []string{acl, "1"}},
+		{"shadow", "FULL", []string{acl, "2"}},
+		{"remove", "EQUIVALENT", []string{acl, "2"}},
+		{"remove", "DIFFERENT", []string{acl, "2", "0"}},
+		{"shadows", "MATCH", []string{acl}},
+	} {
+		t.Run(tc.mode+"-"+tc.status, func(t *testing.T) {
+			code := 0
+			if tc.status == "DIFFERENT" {
+				code = 1
+			}
+			args := append([]string{tc.mode}, tc.operands...)
+			report := command(t, code, args...)
+			raw := encode(t, report)
+			recheck := func(code int, data []byte) record {
+				return command(t, code, append(append([]string{"recheck"}, args...), tempJSON(t, data))...)
+			}
+			got := recheck(code, raw)
+			if len(got) != 3 || got["kind"] != "recheck" || got["status"] != tc.status || got["model"] != tc.mode {
+				t.Fatal("unexpected recheck", got)
+			}
+			switch tc.mode {
+			case "shadows":
+				rows := report["rules"].([]any)
+				sparse := report["candidate_shadowing"].([]any)
+				if len(rows) != 4 || len(sparse) != 2 || sparse[0].(record)["shadow"] != "partial" || sparse[1].(record)["shadow"] != "full" {
+					t.Fatal(report)
+				}
+				for i, want := range []string{"NONE", "PARTIAL", "FULL", "NONE"} {
+					row := rows[i].(record)
+					if row["index"] != float64(i) || row["status"] != want || row["binding"] == nil || row["certificate"] == nil {
+						t.Fatal(row)
+					}
+				}
+				report["rules"] = rows[:3]
+			case "shadow":
+				if tc.status == "PARTIAL" {
+					report["witnesses"].(record)["live"].(record)["src"] = "198.51.100.0"
+				} else {
+					report["index"] = 3
+				}
+			case "equivalent":
+				if tc.status == "DIFFERENT" {
+					report["changes"].(record)["added"].(record)["dport"] = 444
+				} else {
+					delete(report, "binding_sha256")
+				}
+			case "remove":
+				if tc.status == "EQUIVALENT" {
+					report["old_to_new"].([]any)[0] = nil
+					checkRemovalDrift(t, acl, raw)
+				} else {
+					report["removed"].([]any)[0] = 1
+				}
+			}
+			if got := recheck(2, encode(t, report)); got["reason"] != "report differs from fresh verification" {
+				t.Fatal("wrong mismatch", got)
+			}
+		})
+	}
+}
+
+func checkRemovalDrift(t *testing.T, path string, report []byte) {
+	t.Helper()
+	src, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	current := tempJSON(t, src)
+	lock, err := os.Open("../../../.work/verify.lock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	ctx := &editDuringProof{Context: context.Background(), lock: lock, edit: func() {
+		if err := os.WriteFile(current, append(src, ' '), 0600); err != nil {
+			t.Error(err)
+		}
+	}}
+	var out bytes.Buffer
+	code := run(ctx, []string{"recheck", "-root", "../../..", "remove", current, "2", tempJSON(t, report)}, &out)
+	if code != 2 || !bytes.Contains(out.Bytes(), []byte("inputs changed during recheck")) {
+		t.Fatal("expected input drift after proof", code, out.String())
 	}
 }
 

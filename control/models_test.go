@@ -70,6 +70,26 @@ func mutate(t *testing.T, p proposal, from, to string) {
 	t.Helper()
 	rejectProof(t, p, strings.ReplaceAll(p.claim, from, to), p.binding)
 }
+
+func TestProfileDigests(t *testing.T) {
+	for _, c := range []struct{ candidate, status string }{
+		{"profile-approved", "PASS"}, {"profile-rejected", "FAIL"},
+	} {
+		d := docsFor(t, "profile", "current", c.candidate, "profile-operator")
+		p := modelCase(t, "profile", d, c.status)
+		for _, key := range []string{"current", "candidate", "operator"} {
+			original := d[key]
+			d[key] = append(d[key], ' ')
+			fresh, err := generate(context.Background(), "profile", d, DefaultBudget)
+			if err != nil || fresh.report["status"] != c.status || fresh.claim == p.claim || fresh.binding == p.binding {
+				t.Fatal(key, c.status, "expected distinct proof documents and identical verdict", err)
+			}
+			rejectProof(t, p, p.claim, fresh.binding)
+			d[key] = original
+		}
+	}
+}
+
 func TestProfileCoverage(t *testing.T) {
 	d := docsFor(t, "profile", "current", "profile-approved", "profile-operator")
 	p := modelCase(t, "profile", d, "PASS")

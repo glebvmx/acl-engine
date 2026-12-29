@@ -86,7 +86,7 @@ func serveEndpoint(t *testing.T, run command, ns, subnet string) {
 	}
 	enc, dec := json.NewEncoder(os.Stdout), json.NewDecoder(os.Stdin)
 	var start string
-	if enc.Encode(ns) != nil || dec.Decode(&start) != nil || (start != "start" && start != "split") {
+	if enc.Encode(ns) != nil || dec.Decode(&start) != nil || (start != "start" && start != "split" && start != "hooks") {
 		t.Fatal("endpoint setup")
 	}
 	host := subnet + ".2"
@@ -105,6 +105,19 @@ func serveEndpoint(t *testing.T, run command, ns, subnet string) {
 		}
 	}
 	ports := map[int]*net.UDPConn{}
+	ip6Ports := map[int]*net.UDPConn{}
+	if start == "hooks" {
+		prefix := lan6
+		if host == wanIP {
+			prefix = wan6
+		}
+		run(nil, "ip", "-6", "addr", "add", prefix+"2/64", "dev", "edge", "nodad")
+		run(nil, "ip", "-6", "route", "add", "default", "via", prefix+"1", "dev", "edge")
+		for _, port := range []int{42000, 42001, 43000} {
+			ip6Ports[port] = udpSocket(t, prefix+"2", port)
+			defer ip6Ports[port].Close()
+		}
+	}
 	for _, port := range []int{42000, 42001, 43000} {
 		bind := host
 		if start == "split" && host == wanIP && port == 42001 {
@@ -124,6 +137,10 @@ func serveEndpoint(t *testing.T, run command, ns, subnet string) {
 			t.Fatal(e)
 		}
 		c := ports[r.Port]
+		if r.Op == "send6" || r.Op == "read6" {
+			c = ip6Ports[r.Port]
+			r.Op = strings.TrimSuffix(r.Op, "6")
+		}
 		if c == nil {
 			t.Fatal("unknown port")
 		}
@@ -149,7 +166,7 @@ func serveEndpoint(t *testing.T, run command, ns, subnet string) {
 	}
 }
 
-func startEndpoint(t *testing.T, ctx context.Context, run command, link, subnet string, split bool) endpoint {
+func startEndpoint(t *testing.T, ctx context.Context, run command, link, subnet, mode string) endpoint {
 	t.Helper()
 	parent, e := os.Readlink("/proc/self/ns/net")
 	if e != nil {
@@ -199,7 +216,15 @@ func startEndpoint(t *testing.T, ctx context.Context, run command, link, subnet 
 	run(nil, "ip", "addr", "add", subnet+".1/24", "dev", link)
 	run(nil, "ip", "link", "set", link, "up")
 	start := "start"
-	if split {
+	if mode == "execution" {
+		start = "hooks"
+		prefix := lan6
+		if link == "wan0" {
+			prefix = wan6
+		}
+		run(nil, "ip", "-6", "addr", "add", prefix+"1/64", "dev", link, "nodad")
+	}
+	if mode == "split0" || mode == "split1" {
 		start = "split"
 		extra, address := "lan1", "10.0.1.1/24"
 		if link == "wan0" {
@@ -219,7 +244,7 @@ func startEndpoint(t *testing.T, ctx context.Context, run command, link, subnet 
 			t.Fatal(e)
 		}
 		s := next()
-		if r.Op == "send" && s != "ok" {
+		if (r.Op == "send" || r.Op == "send6") && s != "ok" {
 			t.Fatal(s)
 		}
 		return s
@@ -243,10 +268,12 @@ func TestSplitForwarding(t *testing.T) {
 	if testing.Short() {
 		t.Skip("requires Linux network namespaces")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
-	defer cancel()
 	for _, target := range []string{"split0", "split1"} {
-		runIsolated(t, ctx, kernelCase{Mode: target}, "Completed isolated network checks "+target)
+		t.Run(target, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+			defer cancel()
+			runIsolated(t, ctx, kernelCase{Mode: target}, "Completed isolated network checks "+target)
+		})
 	}
 }
 
@@ -259,14 +286,16 @@ func testNetwork(t *testing.T, ctx context.Context, run command, mode string) {
 		probeWire(t, ctx, run)
 		return
 	}
-	split := mode == "split0" || mode == "split1"
-	lan := startEndpoint(t, ctx, run, "lan0", "192.0.2", split)
-	wan := startEndpoint(t, ctx, run, "wan0", "198.51.100", split)
+	lan := startEndpoint(t, ctx, run, "lan0", "192.0.2", mode)
+	wan := startEndpoint(t, ctx, run, "wan0", "198.51.100", mode)
 	if err := os.WriteFile("/proc/sys/net/ipv4/ip_forward", []byte("1\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	switch mode {
 	case "execution":
+		if err := os.WriteFile("/proc/sys/net/ipv6/conf/all/forwarding", []byte("1\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
 		probeHooks(t, run, lan, wan)
 	case "forwarding":
 		probeForwarding(t, run, lan, wan)
@@ -370,7 +399,6 @@ table inet profile {
 }
 
 func probeHooks(t *testing.T, run command, lan, wan endpoint) {
-	p, _ := parseProgram(hookDocs(t))
 	run([]byte(`
 table inet hooks {
  chain early {
@@ -387,6 +415,7 @@ table inet hooks {
  }
  chain local {
    type filter hook input priority 0; policy drop;
+   icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert } accept
    iifname "lan0" ip saddr 192.0.2.0/24 ip daddr 192.0.2.1 udp dport 42000 counter accept comment "local.0"
    meta l4proto udp counter comment "local.policy"
  }
@@ -413,48 +442,45 @@ table ip hooks {
 table ip6 hooks {
  chain only6 {
    type filter hook forward priority 10; policy drop;
+   meta l4proto udp counter comment "only6.policy"
  }
 }
 `), "nft", "-f", "-")
-	for _, path := range []string{"input", "output", "forward"} {
-		for _, port := range []int{42000, 42001} {
-			i, o, src, dst := p.v.id("name:lan0"), p.v.id("name:wan0"), lanIP, wanIP
-			if path == "input" {
-				o, dst = 0, "192.0.2.1"
+	for _, h := range hookProbes() {
+		p, packet := parseProgram(h.docs(t))
+		verdict, trace := p.evaluate(packet)
+		expected := counters(run)
+		for _, e := range trace {
+			if e.chain == "send" && e.index < 0 {
+				continue
 			}
-			if path == "output" {
-				i, src = 0, "198.51.100.1"
+			key := "policy"
+			if e.index >= 0 {
+				key = strconv.Itoa(e.index)
 			}
-			verdict, trace := p.evaluate(datagram(i, o, src, 43000, dst, port))
-			expected := counters(run)
-			for _, e := range trace {
-				if e.chain == "send" && e.index < 0 {
-					continue
-				}
-				key := "policy"
-				if e.index >= 0 {
-					key = strconv.Itoa(e.index)
-				}
-				expected[e.chain+"."+key]++
-			}
-			var observed string
-			switch path {
-			case "input":
-				c := udpSocket(t, dst, port)
-				lan(request{"send", 43000, dst, port})
-				observed = receiveUDP(t, c)
-				c.Close()
-			case "output":
-				c := udpSocket(t, src, 43000)
-				sendUDP(t, c, dst, port)
-				c.Close()
-				observed = wan(request{Op: "read", Port: port})
-			case "forward":
-				lan(request{"send", 43000, dst, port})
-				observed = wan(request{Op: "read", Port: port})
-			}
-			observe(t, run, format("%s %d %s", path, port, verdict), observed, packetSource(src, 43000, verdict == "accept"), expected)
+			expected[e.chain+"."+key]++
 		}
+		var observed string
+		send, read := "send", "read"
+		if h.family == 6 {
+			send, read = "send6", "read6"
+		}
+		switch h.path {
+		case "input":
+			c := udpSocket(t, h.dst, h.port)
+			lan(request{send, 43000, h.dst, h.port})
+			observed = receiveUDP(t, c)
+			c.Close()
+		case "output":
+			c := udpSocket(t, h.src, 43000)
+			sendUDP(t, c, h.dst, h.port)
+			c.Close()
+			observed = wan(request{Op: read, Port: h.port})
+		case "forward":
+			lan(request{send, 43000, h.dst, h.port})
+			observed = wan(request{Op: read, Port: h.port})
+		}
+		observe(t, run, format("IPv%d %s %d %s", h.family, h.path, h.port, verdict), observed, packetSource(h.src, 43000, verdict == "accept"), expected)
 	}
 }
 

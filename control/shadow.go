@@ -6,6 +6,8 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
+	"time"
 )
 
 func ruleList(rules []rule) string {
@@ -42,13 +44,17 @@ func shadowProof(ctx context.Context, data []byte, index, budget int) (proposal,
 	if e != nil {
 		return proposal{}, e
 	}
-	rules := all[0]
+	return proveShadow(&work{ctx, budget}, data, all[0], index)
+}
+
+// Charge both the prefix scan and the actual traversal, including probes.
+// A batch shares the remaining work across all positions.
+func proveShadow(cost *work, data []byte, rules []rule, index int) (proposal, error) {
 	if index < 0 || index >= len(rules) {
 		return proposal{}, errors.New("invalid rule index")
 	}
-	budget -= len(rules) + index
-	if budget < 1 {
-		return proposal{}, errors.New("budget exhausted")
+	if err := cost.spend(len(rules) + index); err != nil {
+		return proposal{}, err
 	}
 	target := rules[index]
 	target.index = 0
@@ -63,9 +69,13 @@ func shadowProof(ctx context.Context, data []byte, index, budget int) (proposal,
 		g[0] = g[1]
 		g[4] = prefix
 	}
-	hits, trees, e := propose(ctx, g, budget, false)
+	var meter traversalMeter
+	hits, trees, e := proposeTracked(cost.ctx, g, cost.left, false, &meter)
 	if e != nil {
 		return proposal{}, e
+	}
+	if err := cost.spend(meter.spent); err != nil {
+		return proposal{}, err
 	}
 	status, claim := "NONE", "safe"
 	details := object{}
@@ -152,4 +162,73 @@ func CheckShadow(ctx context.Context, root, path string, index, budget int) (obj
 		return nil, e
 	}
 	return p.check(ctx, root, documents{"acl": data})
+}
+
+// CheckShadows checks every ACL position against the original bytes. A
+// diagnostic sweep and all single-rule proofs share one work budget and a
+// 90-second deadline. An incomplete list never escapes on error.
+func CheckShadows(ctx context.Context, root, path string, budget int) (object, error) {
+	if err := validBudget(budget); err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
+	defer cancel()
+	data, err := readRegular(ctx, path, 1<<20)
+	if err != nil {
+		return nil, err
+	}
+	all, err := parsePolicies(snapshot{current: []byte("[]"), candidate: data}, true)
+	if err != nil {
+		return nil, err
+	}
+	var meter traversalMeter
+	diff, err := compareTracked(ctx, all, budget, &meter)
+	if err != nil {
+		return nil, err
+	}
+	cost := work{ctx, budget - meter.spent}
+	d := documents{"acl": data}
+	rows := make([]object, len(all[1]))
+	for i := range rows {
+		p, err := proveShadow(&cost, data, all[1], i)
+		if err != nil {
+			return nil, err
+		}
+		rows[i], err = p.check(ctx, root, d)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if !sameShadowLabels(rows, len(all[1]), diff.Shadowing) {
+		return nil, errors.New("shadow proofs disagree with diagnostic sweep")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return object{"schema": "ipv4-shadows/v1", "input_sha256": d.hashes(),
+		"rules": rows, "candidate_shadowing": diff.Shadowing}, nil
+}
+
+// The diagnostic list is sparse. Proof rows must be dense, ordered and
+// include clear rules even when no shadowed rule was reported.
+func sameShadowLabels(rows []object, count int, sparse []Shadow) bool {
+	if len(rows) != count {
+		return false
+	}
+	for i, row := range rows {
+		if row["index"] != i {
+			return false
+		}
+		switch status := row["status"]; status {
+		case "NONE":
+		case "PARTIAL", "FULL":
+			if len(sparse) == 0 || sparse[0].Index != i || sparse[0].Kind != strings.ToLower(status.(string)) {
+				return false
+			}
+			sparse = sparse[1:]
+		default:
+			return false
+		}
+	}
+	return len(sparse) == 0
 }

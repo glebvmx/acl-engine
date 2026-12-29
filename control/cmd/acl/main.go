@@ -24,14 +24,16 @@ Usage: acl COMMAND [options] FILES...
   recheck      MODEL INPUTS... REPORT        Repeat a check and compare the full report
   measure      CURRENT CANDIDATE OPERATOR    Check exact IPv4 volumes with AnTT
   diff         CURRENT CANDIDATE OPERATOR    Diagnostic changes and witnesses
-  verify       CURRENT CANDIDATE OPERATOR    Check a policy change with AnTT
+  verify       CURRENT CANDIDATE OPERATOR    Check a policy change with AnTT (v2)
   equivalent   CURRENT CANDIDATE             Compare allowed traffic
   shadow       ACL INDEX                     Check whether a rule can win
+  shadows      ACL                           Check every rule and the complete list
   remove       ACL INDEX...                  Check a proposed batch deletion
   backend      -generation N CURRENT CANDIDATE OPERATOR RUNNING
                                              Check an IPv4 input snapshot
 
 Other models: profile, replay, execution, tracking, translation, routing, forwarding.
+For recheck use the original operands, including any indices, then the report.
 Use -root DIR and -budget N after the command and before input paths.
 Use acl version for component versions. See docs/go.md for formats and exits.
 A diagnostic diff never authorizes a change. No command installs rules.
@@ -51,7 +53,7 @@ func run(ctx context.Context, args []string, out io.Writer) int {
 		}
 		return emit(map[string]string{"status": "UNKNOWN", "reason": err.Error()}, 2)
 	}
-	usage := errors.New("usage: acl help or acl recheck|measure|diff|verify|equivalent|remove|shadow|backend|profile|replay|tracking|routing|translation|execution|forwarding [-root DIR] [-budget N] FILES...")
+	usage := errors.New("usage: acl help or acl recheck|measure|diff|verify|equivalent|remove|shadow|shadows|backend|profile|replay|execution|tracking|translation|routing|forwarding [-root DIR] [-budget N] FILES...")
 	if len(args) == 1 {
 		switch args[0] {
 		case "version", "--version":
@@ -88,7 +90,7 @@ func run(ctx context.Context, args []string, out io.Writer) int {
 			return unknown(err)
 		}
 		code := 0
-		if status == "FAIL" {
+		if status == "FAIL" || status == "DIFFERENT" {
 			code = 1
 		}
 		return emit(map[string]string{"kind": "recheck", "model": fs.Arg(0), "status": status}, code)
@@ -124,6 +126,15 @@ func run(ctx context.Context, args []string, out io.Writer) int {
 			return unknown(e)
 		}
 		r, e := acl.CheckShadow(ctx, *root, fs.Arg(0), idx, *budget)
+		if e != nil {
+			return unknown(e)
+		}
+		return emit(r, 0)
+	case "shadows":
+		if fs.NArg() != 1 {
+			return unknown(usage)
+		}
+		r, e := acl.CheckShadows(ctx, *root, fs.Arg(0), *budget)
 		if e != nil {
 			return unknown(e)
 		}
@@ -190,7 +201,7 @@ func run(ctx context.Context, args []string, out io.Writer) int {
 		if err != nil {
 			return unknown(err)
 		}
-		raw, err := approval.Receipt()
+		raw, err := approval.ReceiptV2()
 		if err != nil {
 			return unknown(err)
 		}

@@ -9,6 +9,41 @@ import (
 )
 
 func hookDocs(t *testing.T) documents { return docsFor(t, "execution", "hooks", "hooks-query") }
+
+// Feed exactly the same packets to the proof checker and to the isolated router.
+const lan6 = "2001:db8:1::"
+const wan6 = "2001:db8:2::"
+
+type hookProbe struct {
+	family                   int
+	path, src, dst, iif, oif string
+	port                     int
+}
+
+func hookProbes() []hookProbe {
+	var probes []hookProbe
+	for _, af := range []int{4, 6} {
+		lan, gateway, local, wan := lanIP, "192.0.2.1", "198.51.100.1", wanIP
+		if af == 6 {
+			lan, gateway, local, wan = lan6+"2", lan6+"1", wan6+"1", wan6+"2"
+		}
+		for _, port := range []int{42000, 42001} {
+			probes = append(probes,
+				hookProbe{af, "input", lan, gateway, "name:lan0", "absent", port},
+				hookProbe{af, "output", local, wan, "absent", "name:wan0", port},
+				hookProbe{af, "forward", lan, wan, "name:lan0", "name:wan0", port})
+		}
+	}
+	return probes
+}
+
+func (h hookProbe) docs(t *testing.T) documents {
+	d := hookDocs(t)
+	d["query"] = encodeTest(t, object{"src": h.src, "dst": h.dst, "iif": h.iif, "oif": h.oif,
+		"protocol": "udp", "sport": 43000, "dport": h.port, "expected": "accept"})
+	return d
+}
+
 func TestExecutionTrace(t *testing.T) {
 	d := hookDocs(t)
 	p := modelCase(t, "execution", d, "FAIL")
@@ -104,31 +139,35 @@ func TestHookVisibility(t *testing.T) {
 	if len(trace) != 5 || trace[0]["op"] != "continue" || trace[4]["hook"] != "postrouting" {
 		t.Fatal(trace)
 	}
-	d = hookDocs(t)
-	orig := d["query"]
-	for i, base := range []string{"only6", "send", "local"} {
-		q := document(orig).(object)
-		switch i {
-		case 0:
-			q["src"] = "2001:db8::1"
-			q["dst"] = "2001:db8::2"
-		case 1:
-			q["iif"] = "absent"
-		case 2:
-			q["oif"] = "absent"
+	for _, h := range hookProbes() {
+		status := "FAIL"
+		if h.path == "output" || h.family == 4 && h.port == 42000 {
+			status = "MATCH"
 		}
-		d["query"] = encodeTest(t, q)
-		p, e := generate(context.Background(), "execution", d, DefaultBudget)
-		if e != nil {
-			t.Fatal(e)
+		p := modelCase(t, "execution", h.docs(t), status)
+		trace := p.report["trace"].([]object)
+		var chain string
+		step := len(trace) - 1
+		var rule any
+		switch h.path {
+		case "output":
+			chain, step = "send", 1
+		case "input":
+			chain = "local"
+			if status == "MATCH" {
+				rule = 0
+			}
+		case "forward":
+			chain = "only6"
+			if h.family == 4 {
+				chain = "after"
+				if status == "FAIL" {
+					chain, rule = "late", 1
+				}
+			}
 		}
-		trace = p.report["trace"].([]object)
-		n := len(trace) - 1
-		if i == 1 {
-			n = 1
-		}
-		if trace[n]["base"] != base || trace[n]["rule"] != nil {
-			t.Fatal(trace)
+		if step < 0 || step >= len(trace) || trace[step]["base"] != chain || trace[step]["rule"] != rule {
+			t.Fatal(h, trace)
 		}
 	}
 }

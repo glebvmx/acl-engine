@@ -2,7 +2,11 @@
 
 package control
 
-import "testing"
+import (
+	"slices"
+	"strings"
+	"testing"
+)
 
 func routeDocs(t *testing.T, name string) documents {
 	return docsFor(t, "routing", "current", "route-candidate", "route-operator", "route-"+name, "query-"+name)
@@ -13,10 +17,60 @@ func pinRoute(t *testing.T, d documents, m object) {
 	q["route_sha256"] = digest(d["routes"])
 	d["query"] = encodeTest(t, q)
 }
+
+func TestRouteWitness(t *testing.T) {
+	// Both tunnels violate isolation, but only tun0 is selected. The two
+	// modules must reject a consistent substitution of the off-path tun1.
+	d := routeDocs(t, "primary")
+	operator := document(d["operator"]).(object)
+	delete(array(operator["forbidden"])[0].(object), "oif")
+	d["operator"] = encodeTest(t, operator)
+	p := modelCase(t, "routing", d, "FAIL")
+	paths := p.report["paths"].([]object)
+	if len(paths) != 1 || paths[0]["oif"] != "name:tun0" || p.report["violating_output"] != "name:tun0" {
+		t.Fatal(p.report)
+	}
+	claim := strings.Replace(p.claim, "context = pair 2 3\n", "context = pair 2 4\n", 1)
+	claim = strings.Replace(claim, "pair policy_flow.input 3\n", "pair policy_flow.input 4\n", 1)
+	link := strings.Replace(p.binding, "context ≡ pair 2 3\n", "context ≡ pair 2 4\n", 1)
+	if !strings.Contains(claim, "context = pair 2 4\n") || !strings.Contains(claim, "pair policy_flow.input 4\n") || link == p.binding {
+		t.Fatal("incomplete off-path substitution")
+	}
+	rejectProof(t, p, claim, link)
+}
+
+func TestRouteOrigin(t *testing.T) {
+	d := routeDocs(t, "primary")
+	m := document(d["routes"]).(object)
+	rows := array(m["routes"])
+	// The two matching routes use the same egress, but differ in metric.
+	rows[1].(object)["via"] = []string{"tun0"}
+	for _, index := range []int{2, 1} {
+		pinRoute(t, d, m)
+		p := modelCase(t, "routing", d, "PASS")
+		if p.report["route_index"] != index || p.report["metric"] != 10 || p.report["prefix"] != "203.0.113.0/24" {
+			t.Fatal(p.report)
+		}
+		good := format("at_position %d source_rows", index)
+		stale := format("at_position %d source_rows", 3-index)
+		rejectProof(t, p, p.claim, strings.Replace(p.binding, good, stale, 1))
+		rows[1], rows[2] = rows[2], rows[1]
+	}
+}
+
 func TestRouteSelection(t *testing.T) {
-	for i, k := range []string{"primary", "backup", "fallback"} {
-		r := modelCase(t, "routing", routeDocs(t, k), failed(i == 2)).report
-		if len(r["skipped_down"].([]int)) != i || r["paths"].([]object)[0]["oif"] != "name:"+[]string{"tun0", "tun1", "wan0"}[i] {
+	for _, tc := range []struct {
+		name, status, output      string
+		generation, index, metric int
+		unavailable               []int
+	}{
+		{"primary", "PASS", "name:tun0", 1, 2, 10, nil},
+		{"backup", "PASS", "name:tun1", 2, 1, 20, []int{2}},
+		{"fallback", "FAIL", "name:wan0", 3, 0, 1, []int{2, 1}},
+	} {
+		r := modelCase(t, "routing", routeDocs(t, tc.name), tc.status).report
+		if !slices.Equal(r["skipped_down"].([]int), tc.unavailable) || r["paths"].([]object)[0]["oif"] != tc.output ||
+			r["generation"] != tc.generation || r["route_index"] != tc.index || r["metric"] != tc.metric {
 			t.Fatal(r)
 		}
 	}
@@ -51,7 +105,7 @@ func TestRouteSelection(t *testing.T) {
 	}
 }
 func TestRouteValidation(t *testing.T) {
-	for _, k := range []string{"stale", "duplicate", "complete", "links", "routes", "unknown", "generation", "tie"} {
+	for _, k := range []string{"stale", "duplicate", "complete", "links", "routes", "unknown", "generation", "tie", "duplicate-hop"} {
 		d := routeDocs(t, "primary")
 		m := document(d["routes"]).(object)
 		rows := array(m["routes"])
@@ -59,6 +113,8 @@ func TestRouteValidation(t *testing.T) {
 		case "duplicate":
 			m["routes"] = append(rows, rows[0])
 		case "tie":
+			rows[1].(object)["metric"] = rows[2].(object)["metric"]
+		case "duplicate-hop":
 			rows[1].(object)["via"] = []string{"tun1", "tun1"}
 		case "unknown":
 			rows[1].(object)["via"] = []string{"vpn"}

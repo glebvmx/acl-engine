@@ -1,16 +1,17 @@
 -- SPDX-License-Identifier: Apache-2.0
 -- All active destinations of the first usable route are possible.
-from Prim.Native.Nat use ℕ
+from Prim.Native.Nat use ℕ, ◌-◌
 from native.Bool use eqb, ltb
 from std.Bool use Bool, cond, true, false, true≢false, ◌&&◌, ◌||◌
 from std.List use List, [], ◌∷◌
-from std.Path use refl, sym, ◌≡◌, ◌∙◌
+from std.Path use refl, sym, subst, ◌≡◌, ◌∙◌
 from Rattle.check_acl.crate.proofs.Network use Header, prefix, header_ok
 from Rattle.check_acl.crate.proofs.Profile use Policy, audit
 from Rattle.check_acl.crate.proofs.Interfaces use pair
-from Rattle.check_acl.crate.proofs.Coverage use clean
+from Rattle.check_acl.crate.proofs.Coverage use clean, choose
 
 pub record Route : Type 0 where
+  pub source_index : ℕ
   pub family : ℕ
   pub network : ℕ
   pub length : ℕ
@@ -29,9 +30,21 @@ abbrev eligible : Ingress → Route → Bool
 eligible q r = eqb q.header.family r.family &&
     prefix r.family q.header.packet.dst r.network r.length && available r.outputs
 
+-- Retain the complete winning row, even if two routes share the same outputs.
+abbrev pub picked : Ingress → List Route → List Route
+picked q [] = []
+picked q (r ∷ rs) = cond (eligible q r) (r ∷ []) (picked q rs)
+
+abbrev pub at_position : ℕ → List Route → List Route
+at_position i [] = []
+at_position i (r ∷ rs) = cond (eqb i 0) (r ∷ []) (at_position (i - 1) rs)
+
+abbrev outputs_of : List Route → List ℕ
+outputs_of [] = []
+outputs_of (r ∷ _) = r.outputs
+
 abbrev pub lookup : Ingress → List Route → List ℕ
-lookup q [] = []
-lookup q (r ∷ rs) = cond (eligible q r) r.outputs (lookup q rs)
+lookup q rs = outputs_of (picked q rs)
 
 -- For each query reject a tied or higher-ranked matching route later on.
 abbrev better : Route → Route → Bool
@@ -60,9 +73,18 @@ cover : (p : Policy) (q : Ingress) (os : List ℕ) → every p q os ≡ true →
 cover p q [] h = refl
 cover p q (o ∷ os) h = (grind_qf, cover p q os grind_qf)
 
-complete : (p : Policy) (q : Ingress) (os : List ℕ) → All p q os → every p q os ≡ true
-complete p q [] h = refl
-complete p q (o ∷ os) h = grind_qf (h.0, complete p q os h.1)
+abbrev pub occurs : ℕ → List ℕ → Bool
+occurs o [] = false
+occurs o (x ∷ xs) = eqb o x || occurs o xs
+
+-- A refutation must use the reported output, not merely some unsafe path.
+at_output : (p : Policy) (q : Ingress) (o : ℕ) (os : List ℕ) →
+    occurs o os ≡ true → All p q os → safe p q o ≡ true
+at_output p q o [] present all = grind_qf
+at_output p q o (x ∷ xs) present all =
+  choose (eqb o x)
+    (λ yes. let eq : x ≡ o = grind_qf in subst (λ i. safe p q i ≡ true) eq all.0)
+    (λ no. at_output p q o xs grind_qf all.1)
 
 abbrev pub Preserves : Policy → Ingress → List Route → Type 0
 Preserves p q rs = All p q (lookup q rs)
@@ -72,6 +94,7 @@ pub certify_path : (p : Policy) (q : Ingress) (rs : List Route) →
     every p q (lookup q rs) ≡ true → Preserves p q rs
 certify_path p q rs v order ok = cover p q (lookup q rs) ok
 
-pub reject_path : (p : Policy) (q : Ingress) (rs : List Route) →
-    every p q (lookup q rs) ≡ false → Preserves p q rs → ⊥
-reject_path p q rs bad proof = true≢false (sym (complete p q (lookup q rs) proof) ∙ bad)
+pub reject_path : (p : Policy) (q : Ingress) (rs : List Route) (o : ℕ) →
+    occurs o (lookup q rs) ≡ true → safe p q o ≡ false → Preserves p q rs → ⊥
+reject_path p q rs o present bad proof =
+  true≢false (sym (at_output p q o (lookup q rs) present proof) ∙ bad)

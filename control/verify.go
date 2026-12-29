@@ -36,8 +36,19 @@ type receipt struct {
 	Status      string `json:"status"`
 }
 
+const proofSchema = "rattle-acl-engine/v2"
+
+type proofModels struct {
+	Coverage string `json:"coverage_sha256"`
+	Model    string `json:"input_model_sha256"`
+	Sets     string `json:"packet_sets_sha256"`
+}
+
 // Approval is bound to immutable bytes from one successful local verifier run.
-type Approval struct{ result receipt }
+type Approval struct {
+	result receipt
+	models proofModels
+}
 
 // Rejection retains the verifier's diagnostic JSON for the calling agent.
 type Rejection struct {
@@ -116,13 +127,20 @@ func decode(data []byte, expected snapshot) (Approval, error) {
 	if err != nil || !bytes.Equal(r.Ruleset, want) {
 		return Approval{}, errors.New("transaction differs from submitted ACL")
 	}
-	for _, id := range []string{r.Binding, r.Certificate} {
-		b, err := hex.DecodeString(id)
-		if err != nil || len(b) != sha256.Size || hex.EncodeToString(b) != id {
-			return Approval{}, errors.New("invalid proof identifier")
-		}
+	if !validProofIDs(r.Binding, r.Certificate) {
+		return Approval{}, errors.New("invalid proof identifier")
 	}
 	return Approval{result: r}, nil
+}
+
+func validProofIDs(ids ...string) bool {
+	for _, id := range ids {
+		b, err := hex.DecodeString(id)
+		if err != nil || len(b) != sha256.Size || hex.EncodeToString(b) != id {
+			return false
+		}
+	}
+	return true
 }
 
 // Verify uses the same default work budget as the verifier CLI.
@@ -148,6 +166,7 @@ func verifySnapshot(ctx context.Context, root string, before snapshot, budget in
 	if len(hits) > 0 {
 		body, err := json.Marshal(object{
 			"binding": ".work/" + ids.binding + ".antt", "certificate": ".work/" + ids.certificate + ".antt",
+			"binding_sha256": ids.binding, "certificate_sha256": ids.certificate, "schema": proofSchema,
 			"coverage_sha256": ids.coverage, "input_model_sha256": ids.model, "input_sha256": before.hashes,
 			"packet_sets_sha256": ids.sets, "status": "FAIL", "violations": hits,
 		})
@@ -172,6 +191,7 @@ func verifySnapshot(ctx context.Context, root string, before snapshot, budget in
 	if err = ctx.Err(); err != nil {
 		return Approval{}, err
 	}
+	a.models = proofModels{Coverage: ids.coverage, Model: ids.model, Sets: ids.sets}
 	return a, nil
 }
 
@@ -249,13 +269,28 @@ func equivalenceResult(s snapshot, hits map[string]Witness, ids proofIDs) (Equiv
 	return result, nil
 }
 
-// Receipt returns a copy of the checked v1 envelope for offline inspection.
+// Receipt returns the original v1 envelope for legacy readers. Use ReceiptV2
+// for model provenance and Recheck.
 // Consumers must still use Transaction with the current files under a lock.
 func (a Approval) Receipt() ([]byte, error) {
 	if a.result.Status != "PASS" || digest(a.result.Ruleset) != a.result.Digest {
 		return nil, errors.New("invalid approval")
 	}
 	return json.Marshal(a.result)
+}
+
+// ReceiptV2 includes the digests of the three models used by the checker.
+// As with Receipt, serialized evidence cannot authorize a transaction.
+func (a Approval) ReceiptV2() ([]byte, error) {
+	if a.result.Status != "PASS" || digest(a.result.Ruleset) != a.result.Digest ||
+		!validProofIDs(a.models.Coverage, a.models.Model, a.models.Sets) {
+		return nil, errors.New("invalid approval or missing model digests")
+	}
+	a.result.Schema = proofSchema
+	return json.Marshal(struct {
+		receipt
+		proofModels
+	}{a.result, a.models})
 }
 
 // A FAIL describes a specific checked input. UNKNOWN may precede input
@@ -283,17 +318,22 @@ func rejection(code int, data []byte, expected inputs) error {
 	// Require the canonical report, including exact key spellings and
 	// all three hashes. This also rejects duplicates and extra fields.
 	var report struct {
-		Binding     string         `json:"binding"`
-		Certificate string         `json:"certificate"`
-		Coverage    string         `json:"coverage_sha256"`
-		Model       string         `json:"input_model_sha256"`
-		Input       inputs         `json:"input_sha256"`
-		Sets        string         `json:"packet_sets_sha256"`
-		Status      string         `json:"status"`
-		Violations  map[string]any `json:"violations"`
+		Binding       string         `json:"binding"`
+		BindingID     string         `json:"binding_sha256"`
+		Certificate   string         `json:"certificate"`
+		CertificateID string         `json:"certificate_sha256"`
+		Coverage      string         `json:"coverage_sha256"`
+		Model         string         `json:"input_model_sha256"`
+		Input         inputs         `json:"input_sha256"`
+		Sets          string         `json:"packet_sets_sha256"`
+		Schema        string         `json:"schema"`
+		Status        string         `json:"status"`
+		Violations    map[string]any `json:"violations"`
 	}
 	if code != 1 || json.Unmarshal(data, &report) != nil || report.Status != "FAIL" ||
-		report.Input != expected || len(report.Violations) == 0 {
+		report.Schema != proofSchema || report.Input != expected || len(report.Violations) == 0 ||
+		!validProofIDs(report.BindingID, report.CertificateID, report.Coverage, report.Model, report.Sets) ||
+		report.Binding != ".work/"+report.BindingID+".antt" || report.Certificate != ".work/"+report.CertificateID+".antt" {
 		return bad
 	}
 	canonical, err := json.Marshal(report)

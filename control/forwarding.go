@@ -3,7 +3,7 @@
 package control
 
 const forwardingImports = trackingImports + `from Rattle.check_acl.crate.proofs.Translation use Choice, dnat, snat, masquerade
-from Rattle.check_acl.crate.proofs.Routing use Route
+from Rattle.check_acl.crate.proofs.Routing use Route, picked, at_position
 from Rattle.check_acl.crate.proofs.Forwarding use
   original_leg, return_leg, aligned, Protected, approve_forward, deny_forward
 `
@@ -25,8 +25,10 @@ func (c choice) forwardLegs() (flow, flow) {
 func forwardModel(d documents, name string) string {
 	v, views := networkPolicies(d, true)
 	term := trackingDoc(d, v, views, name)
-	table := parseRoutes(v, d["routes"])
+	source := sourceRoutes(v, d["routes"])
+	table := source.ranked()
 	term += format("abbrev pub %s_table : List Route\n%s_table = %s\n", name, name, table.term())
+	term += format("abbrev %s_source : List Route\n%s_source = %s\n", name, name, source.term())
 	var refs []string
 	for i, c := range mappings(v, d["bindings"]) {
 		k := format("%s_choice_%d", name, i)
@@ -35,6 +37,10 @@ func forwardModel(d documents, name string) string {
 		out, back := c.forwardLegs()
 		term += format("pub %s_out : (original_leg %s).header ≡ %s\n%s_out = refl\n", k, k, out.header(), k)
 		term += format("pub %s_back : (return_leg %s).header ≡ %s\n%s_back = refl\n", k, k, back.header(), k)
+		a, _ := table.lookup(out)
+		b, _ := table.lookup(back)
+		term += format("pub %s_route : picked (original_leg %s) %s_table ≡ at_position %d %s_source\n%s_route = refl\n", k, k, name, a.index, name, k)
+		term += format("pub %s_return : picked (return_leg %s) %s_table ≡ at_position %d %s_source\n%s_return = refl\n", k, k, name, b.index, name, k)
 	}
 	term += format("abbrev pub %s_choices : List Choice\n%s_choices = %s\n", name, name, list(refs))
 	return term + modelHashes(d, name+"_network", "bindings", "routes", "pin")

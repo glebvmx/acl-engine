@@ -11,11 +11,17 @@ import (
 )
 
 func TestRecheckDrift(t *testing.T) {
-	for _, mode := range []string{"measure", "verify", "profile", "execution", "tracking", "translation", "routing", "forwarding"} {
+	for _, mode := range []string{"measure", "verify", "profile", "execution", "tracking", "translation", "routing", "forwarding", "equivalent", "shadow", "shadows", "remove"} {
 		t.Run(mode, func(t *testing.T) {
 			dir := t.TempDir()
 			keys := strings.Fields("current candidate operator")
 			switch mode {
+			case "equivalent":
+				keys = []string{"current", "candidate"}
+			case "remove":
+				keys = []string{"current"}
+			case "shadow", "shadows":
+				keys = []string{"acl"}
 			case "execution":
 				keys = []string{"snapshot", "query"}
 			case "forwarding":
@@ -64,5 +70,50 @@ func TestRecheckDrift(t *testing.T) {
 				t.Fatal("missed removed report")
 			}
 		})
+	}
+}
+
+func TestShadowList(t *testing.T) {
+	ctx := context.Background()
+	empty, err := CheckShadows(ctx, "..", "../examples/current.json", DefaultBudget)
+	if err != nil || !sameJSON(empty["rules"], []object{}) || !sameJSON(empty["candidate_shadowing"], []Shadow{}) {
+		t.Fatal(empty, err)
+	}
+	rows := []object{{"index": 0, "status": "NONE"}, {"index": 1, "status": "PARTIAL"}, {"index": 2, "status": "FULL"}}
+	labels := []Shadow{{1, "partial"}, {2, "full"}}
+	if !sameShadowLabels(rows, 3, labels) || sameShadowLabels(rows[:2], 3, labels[:1]) ||
+		sameShadowLabels(rows, 3, labels[1:]) || sameShadowLabels(rows, 3, []Shadow{labels[0], labels[0]}) ||
+		sameShadowLabels([]object{rows[0], rows[1], rows[1]}, 3, labels) {
+		t.Fatal("incomplete shadow coverage")
+	}
+	const path = "../examples/shadow.json"
+	for _, n := range []int{-1, 0, 1, MaxBudget + 1} {
+		if r, err := CheckShadows(ctx, "..", path, n); err == nil || r != nil {
+			t.Fatal("invalid or exhausted budget", n, r, err)
+		}
+	}
+	if testing.Short() {
+		return
+	}
+	// Leave just enough work for the sweep and first proof. The next
+	// position must fail without leaking the first checked row.
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	all, err := parsePolicies(snapshot{current: []byte("[]"), candidate: data}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sweep traversalMeter
+	if _, err := compareTracked(ctx, all, DefaultBudget, &sweep); err != nil {
+		t.Fatal(err)
+	}
+	cost := work{ctx, DefaultBudget - sweep.spent}
+	if _, err := proveShadow(&cost, data, all[1], 0); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := CheckShadows(ctx, "..", path, DefaultBudget-cost.left); r != nil || err == nil || err.Error() != "budget exhausted" {
+		t.Fatal("partial shadow list", r, err)
 	}
 }

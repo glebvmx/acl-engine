@@ -49,6 +49,18 @@ func TestMeasuredChanges(t *testing.T) {
 		if _, err := empty.Measure(ctx, ".."); err != nil {
 			t.Fatal(err)
 		}
+		for _, pred := range volumePredicates {
+			t.Run(pred, func(t *testing.T) {
+				label := "count_" + pred
+				suffix := "\n" + label + " = refl"
+				link := strings.Replace(zero.binding, "≡ 0"+suffix, "≡ 1"+suffix, 1)
+				rejectProof(t, zero, zero.claim, link)
+				log, err := os.ReadFile("../.work/proof-error.log")
+				if err != nil || !strings.Contains(string(log), label) {
+					t.Fatal("expected incorrect total diagnostic", label, err)
+				}
+			})
+		}
 		broken := strings.Replace(zero.claim, "tcp = leaf", "tcp = (cut source 4294967295 leaf leaf)", 1)
 		rejectProof(t, zero, broken, zero.binding)
 		log, err := os.ReadFile("../.work/proof-error.log")

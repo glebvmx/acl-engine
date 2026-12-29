@@ -231,12 +231,14 @@ func profileProposal(ctx context.Context, d documents, tracking bool, budget int
 			info["violations"] = p.violations()
 		}
 		if !tracking {
-			claim += body
+			claim += modelHashes(d, "policy", "current", "candidate", "operator") + body
 			symbols := "safe"
 			if bad {
 				symbols = "unsafe, context, witness"
 			}
-			link = profileImports + "from Rattle.check_acl.crate.proofs.Certificate use policy, policy_links, policy_zones, " + symbols + "\n" + copyViews[0].policy(v2, "submitted") + equalities("submitted", "policy", "", "_links", "_zones")
+			link = profileImports + "from Rattle.check_acl.crate.proofs.Certificate use policy, policy_links, policy_zones, policy_hashes, " + symbols + "\n"
+			link += copyViews[0].policy(v2, "submitted") + modelHashes(d, "submitted", "current", "candidate", "operator")
+			link += equalities("submitted", "policy", "", "_links", "_zones", "_hashes")
 			if bad {
 				link += p.refute("submitted", true) + "pub rejected : Preserved submitted → ⊥\nrejected = unsafe\n"
 			} else {
