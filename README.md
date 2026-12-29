@@ -11,11 +11,11 @@ An operator authorizes HTTPS from `198.51.100.0/24` to **one server**. The candi
 | Task | Entry point | Result |
 | --- | --- | --- |
 | See which flows change | [`acl diff`](docs/go.md#commands) | Diagnostic counts and witnesses |
-| Count changed and violating packets | [`acl measure`](docs/go.md#checked-volumes) | Five AnTT-checked IPv4 sums |
+| Count changed and violating packets | [`acl measure`](docs/go.md#checked-volumes) | Eight AnTT-checked IPv4 sums including the union of violations |
 | Reproduce a decision or measurement | [`acl recheck`](docs/go.md#recheck-a-report) | Fresh verification and full report comparison |
 | Check the whole modeled policy | [`acl verify`](#check-the-proof) | PASS, FAIL with a witness, or UNKNOWN |
 | Compare and prove the same snapshot from Go | [`control.NewEngine`](control/engine.go) | Independent checks over one capture |
-| Check tracked IPv4 traffic through NAT and routing | [`acl forwarding`](docs/forwarding.md) | Both directions at the FORWARD hook, assuming symmetric ingress |
+| Check tracked IPv4 traffic through NAT and routing | [`acl forwarding`](docs/forwarding.md) | Both directions at the FORWARD hook with explicit reply paths |
 | Check a complete live table | [`acl backend`](docs/backend.md) | Evidence for the limited IPv4 input profile |
 | Classify a single packet | [`rattle_net_acl`](docs/library.md#api) | Action, validity and first matching index |
 
@@ -94,16 +94,16 @@ The [Go engine](control/verify.go) generates its own certificate and binding, th
 | Offline check | Scope |
 | --- | --- |
 | [Dual-stack policies](docs/profile.md) | IPv4, IPv6, interface names, zones and direction |
-| [Hook execution](docs/execution.md) | Individual traces across multiple nftables chains |
+| [Hook execution](docs/execution.md) | First-match compilation for a dual-stack ACL and individual multi-chain traces |
 | [Connection tracking](docs/tracking.md) | New and existing flows across a policy change |
-| [NAT bindings](docs/translation.md) | All declared allocations and restored replies |
+| [NAT bindings](docs/translation.md) | Per-target DNAT outputs and asymmetric reply paths |
 | [Route selection](docs/routing.md) | Local delivery, alternate tunnels and forbidden WAN fallback |
 
 These tools have separate formats and limits. The following limits apply to the IPv4 adapter.
 
 - **Model** — stateless IPv4, TCP, UDP and ICMP. Includes CIDRs from `/0` to `/32` and inclusive TCP/UDP port ranges. ICMP type and code, IPv6, fragments, NAT, routing, connection tracking and interface identity are outside the model.
 - **Proof budget** — up to 1,024 rules per ACL and 2,112 rules across all five, with at most 2,048 leaves in a positive certificate and a 90-second proof-check timeout. The work budget may run out first. See the [128/131-rule example and scaling measurements](docs/scaling.md).
-- **Trust boundary** — raw JSON parsing and field projection remain trusted. The Go bulk diff, volume counts and list of shadowed rules remain diagnostic. The [nftables subset](docs/linux.md) has independent translation checks and isolated UDP, TCP and ICMP tests. The kernel and translation layer remain outside the formal proof.
+- **Trust boundary** — raw JSON parsing and field projection remain trusted. The bulk scan remains diagnostic. Use `measure` for proof-checked counts and the separate shadow proof for one rule. The [nftables subset](docs/linux.md) has independent translation checks and isolated UDP, TCP and ICMP tests. The kernel and translation layer remain outside the formal proof.
 
 See the [verification guide](docs/verification.md) for the packet model, API, input format, proof construction and local tests.
 

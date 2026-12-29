@@ -24,6 +24,11 @@ func describe(p coords) object {
 	return object{"src": asAddr(4, p[0]).String(), "dst": asAddr(4, p[1]).String(), "sport": p[2].Uint64(), "dport": p[3].Uint64()}
 }
 func (c choice) dnat() bool { return c.kind == "redirect" || c.kind == "dnat" }
+func (c choice) term(name string) string {
+	return format("abbrev pub %s : Choice\n%s = record { kind = %s; path = pair %d %d; return_path = pair %d %d; original = %s; address = %s; port = %s }\n",
+		name, name, c.kind, c.original.i, c.original.o, c.restored.i, c.restored.o, c.original.packet(), c.target, c.port)
+}
+
 func mappings(v inventory, raw []byte) []choice {
 	m := fields(document(raw), "exhaustive addresses flows")
 	require(m["exhaustive"] == true, "incomplete bindings")
@@ -43,9 +48,10 @@ func mappings(v inventory, raw []byte) []choice {
 		pick(r["kind"], "snat", "dnat", "redirect", "masquerade")
 		f := flow{f: 4, proto: str(r["protocol"]), i: v.id("name:" + str(r["iif"])), point: coords{unicast(r["src"]), unicast(r["dst"]), num(integer(r["sport"], 1, 65535)), num(integer(r["dport"], 1, 65535))}}
 		kind := str(r["kind"])
+		perTarget := kind == "dnat" && r["oif"] == nil
 		if kind == "redirect" {
 			require(r["oif"] == nil, "nonlocal redirect")
-		} else {
+		} else if !perTarget {
 			f.o = v.id("name:" + str(r["oif"]))
 		}
 		require(!seen[f.packet()], "duplicate original flow")
@@ -53,8 +59,16 @@ func mappings(v inventory, raw []byte) []choice {
 		targets := array(r["targets"])
 		require(len(targets) > 0 && len(targets)+len(out) <= 128, "invalid target count")
 		for _, target := range targets {
-			pair := fields(target, "address port")
-			c := choice{original: f, translated: f, restored: f, kind: kind, target: unicast(pair["address"]), port: num(integer(pair["port"], 1, 65535))}
+			leg := f
+			keys := "address port"
+			if perTarget {
+				keys += " oif"
+			}
+			pair := fields(target, keys, "return_path")
+			if perTarget {
+				leg.o = v.id("name:" + str(pair["oif"]))
+			}
+			c := choice{original: leg, translated: leg, restored: leg, kind: kind, target: unicast(pair["address"]), port: num(integer(pair["port"], 1, 65535))}
 			if kind == "redirect" || kind == "masquerade" {
 				id := f.o
 				if kind == "redirect" {
@@ -68,7 +82,13 @@ func mappings(v inventory, raw []byte) []choice {
 			}
 			c.translated.point[side] = c.target
 			c.translated.point[side+2] = c.port
-			c.restored.i, c.restored.o = f.o, f.i
+			c.restored.i, c.restored.o = leg.o, leg.i
+			if raw, ok := pair["return_path"]; ok {
+				require(kind != "redirect", "unexpected redirect return path")
+				path := fields(raw, "iif oif")
+				c.restored.i = v.id("name:" + str(path["iif"]))
+				c.restored.o = v.id("name:" + str(path["oif"]))
+			}
 			c.restored.point = reverse(f.point)
 			reply := f
 			reply.point = reverse(c.translated.point)
@@ -112,7 +132,7 @@ outer:
 		for n, c := range mappings(inv, d["bindings"]) {
 			k := format("%s_binding_%d", name, n)
 			terms = append(terms, k)
-			s += format("abbrev pub %s : Choice\n%s = record { kind = %s; path = pair %d %d; original = %s; address = %s; port = %s }\n", k, k, c.kind, c.original.i, c.original.o, c.original.packet(), c.target, c.port)
+			s += c.term(k)
 			for j, op := range []string{"translated", "reply"} {
 				s += format("pub %s_%s : %s %s ≡ %s\n%s_%s = refl\n", k, op, op, k, []flow{c.translated, c.restored}[j].packet(), k, op)
 			}
@@ -123,11 +143,11 @@ outer:
 	proof := natImports + model("policy")
 	claim := "approved"
 	if bad != nil {
-		op := "translated"
+		op, path := "translated", "path"
 		if info["reply"] == true {
-			op = "reply"
+			op, path = "reply", "return_path"
 		}
-		proof += bad.refute("policy", false) + format("pub exact : %s policy_binding_%d ≡ witness.packet\nexact = refl\npub path : context ≡ pair %d %d\npath = refl\n", op, info["choice"], bad.sample.i, bad.sample.o) + "pub denied : All policy policy_choices → ⊥\ndenied = reject policy policy_choices refl\n"
+		proof += bad.refute("policy", false) + format("pub exact : %s policy_binding_%d ≡ witness.packet\nexact = refl\npub path : context ≡ policy_binding_%d.%s\npath = refl\n", op, info["choice"], info["choice"], path) + "pub denied : All policy policy_choices → ⊥\ndenied = reject policy policy_choices refl\n"
 		claim = "denied, witness, context"
 	} else {
 		proof += "pub approved : All policy policy_choices\napproved = cover policy policy_choices refl\n"

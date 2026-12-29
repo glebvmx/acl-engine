@@ -331,6 +331,14 @@ func TestReadbackFence(t *testing.T) {
 	if side, err := f.Observe(42, 7, before, tx, before); err != nil || side != "previous" {
 		t.Fatal(side, err)
 	}
+	if side, err := f.CheckRecovery(42, 7, before, tx, old, before); err != nil || side != "previous" {
+		t.Fatal("recovery preflight", side, err)
+	}
+	for _, rollback := range [][]byte{nil, tx, batch("candidate"), before, old[:len(old)-1], append(bytes.Clone(old), ' ')} {
+		if side, err := f.CheckRecovery(42, 7, before, tx, rollback, before); err == nil || side != "" {
+			t.Fatal("accepted invalid rollback", side, err)
+		}
+	}
 	for _, change := range []string{"namespace", "generation", "checkpoint", "transaction", "unknown", "same", "alteredGuard", "zero"} {
 		t.Run(change, func(t *testing.T) {
 			n, g, prior, next, live, pin := uint64(42), uint64(7), before, tx, before, f
@@ -355,6 +363,9 @@ func TestReadbackFence(t *testing.T) {
 			}
 			if side, err := pin.Observe(n, g, prior, next, live); err == nil || side != "" {
 				t.Fatal(side, err)
+			}
+			if side, err := pin.CheckRecovery(n, g, prior, next, old, live); err == nil || side != "" {
+				t.Fatal("recovered from invalid state", side, err)
 			}
 		})
 	}

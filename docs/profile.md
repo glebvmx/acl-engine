@@ -21,6 +21,10 @@ Each replay emits the same three policy digests in `input_sha256`. Use its outpu
 
 Replay uses the same deterministic traversal and budget as the profile. It rejects a different valid witness for the same inputs, as well as a missing or changed model digest. A smaller replay budget can yield UNKNOWN even for an authentic report. Rerun the original profile if the model has changed.
 
+## Inspect a winning rule
+
+Pass the same interface dictionary and one rule array to [execution](execution.md#compile-a-dual-stack-acl) to obtain a trace for a specific packet. The generated chain retains the rule positions across direction, family and interface mismatches. The [example](../examples/acl-chain.json) uses the candidate from the successful profile check above.
+
 ## Inputs and meaning
 
 Current and candidate are ordered rule arrays. The [operator document](../examples/profile-operator.json) supplies an interface-to-zone dictionary and three ordered arrays. The first matching action wins in each array, with implicit deny. A new permit must be covered by `exceptions`. Every permit in `management` must survive and every permit in `forbidden` must be denied. Conflicting constraints cannot pass.

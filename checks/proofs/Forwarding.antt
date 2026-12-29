@@ -2,7 +2,7 @@
 -- IPv4 FORWARD sees the result of prerouting, before postrouting.
 from Prim.Native.Nat use ℕ
 from native.Bool use eqb, ltb
-from std.Bool use Bool, true, false, cond, true≢false, ◌&&◌
+from std.Bool use Bool, true, false, cond, not, true≢false, ◌&&◌
 from std.List use List, [], ◌∷◌
 from std.Path use refl, sym, ◌≡◌, ◌∙◌
 from Rattle.rattle_net_acl.specs use Packet
@@ -21,7 +21,7 @@ original_leg c = leg c.path.incoming
     (cond (is_dnat c.kind) (translated c) c.original)
 
 abbrev pub return_leg : Choice → Ingress
-return_leg c = leg c.path.outgoing
+return_leg c = leg c.return_path.incoming
     (cond (is_dnat c.kind) (flip (translated c)) (reply c))
 
 abbrev only : ℕ → List ℕ → Bool
@@ -29,20 +29,20 @@ only o (x ∷ []) = eqb o x
 only o _ = false
 
 abbrev routed : List Route → Ingress → ℕ → Bool
-routed rs q o = ltb 1 o && header_ok q.header &&
+routed rs q o = ltb 1 q.input && ltb 1 o && not (eqb q.input o) && header_ok q.header &&
     ranked q rs && only o (lookup q rs)
 
 abbrev pub aligned : List Route → List Choice → Bool
 aligned rs [] = true
 aligned rs (c ∷ cs) = routed rs (original_leg c) c.path.outgoing &&
-    routed rs (return_leg c) c.path.incoming && aligned rs cs
+    routed rs (return_leg c) c.return_path.outgoing && aligned rs cs
 
 -- A confirmed entry may outlive the policy that admitted the first packet.
 abbrev clean_choice : Snapshot → Choice → Bool
 clean_choice s c =
     safe (select s (observe empty outbound)) (original_leg c) c.path.outgoing &&
     safe (select s (observe seen_reply outbound)) (original_leg c) c.path.outgoing &&
-    safe (select s (observe pending reverse)) (return_leg c) c.path.incoming
+    safe (select s (observe pending reverse)) (return_leg c) c.return_path.outgoing
 
 abbrev pub check_forward : Snapshot → List Choice → Bool
 check_forward s [] = true

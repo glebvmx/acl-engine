@@ -1,12 +1,14 @@
 -- SPDX-License-Identifier: Apache-2.0
 -- Acyclic call targets are expanded in the input. The reference interpreter
 -- and compilation to a decision tree are both structurally recursive.
-from Prim.Native.Nat use ℕ
+from Prim.Native.Nat use ℕ, ◌+◌
 from native.Bool use eqb, ltb
 from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
 from std.List use List, [], ◌∷◌
 from std.Path use refl, ap, ◌≡◌, ◌∙◌
-from Rattle.check_acl.crate.proofs.Profile use Entry
+from std.Option use Option, none, some
+from Rattle.rattle_net_acl.specs use Packet, Decision
+from Rattle.check_acl.crate.proofs.Profile use Entry, Key, winner
 from Rattle.check_acl.crate.proofs.Network use Header, hit
 from Rattle.check_acl.crate.proofs.Interfaces use Context, matches_guard, direction, pair
 
@@ -75,6 +77,48 @@ preserves f (branch i g hit_case miss_case) back next = λ t.
 preserves f (jump body rest) back next =
   preserves f body (compile rest back next) next ∙
   ap (λ r. interpret f body r (walk f next)) (preserves f rest back next)
+
+-- One drop-by-default chain for the selected direction. Event zero is
+-- the fallback. Positive labels preserve the original policy positions.
+abbrev pub lower : ℕ → List Entry → Code
+lower i [] = leave
+lower i (e ∷ es) =
+  branch (i + 1) (guarded e) (verdict e.predicate.rule.permit) (lower (i + 1) es)
+
+abbrev label : Option ℕ → ℕ
+label none = 0
+label (some i) = i + 1
+
+abbrev pub outcome : Decision → Result
+outcome d = mark (label d.index) (finish d.permit)
+
+abbrev pub frame : Key → Packet → Frame
+frame k p = record { zones = k.zones; path = k.path;
+  header = record { family = k.family; packet = p; fragment = false } }
+
+abbrev pub default_drop : Result
+default_drop = mark 0 (finish false)
+
+step : (b a : Bool) (i : ℕ) (r : Result) (d : Decision) → r ≡ outcome d →
+    cond b (mark (i + 1) (cond a (finish true) (finish false))) r ≡
+    outcome (cond b (record { valid = true; permit = a; index = some i }) d)
+step true true i r d h = refl
+step true false i r d h = refl
+step false a i r d h = h
+
+pub first_match : (k : Key) (p : Packet) (i : ℕ) (rs : List Entry) →
+    interpret (frame k p) (lower i rs) default_drop (finish true) ≡ outcome (winner k p i rs)
+first_match k p i [] = refl
+first_match k p i (e ∷ es) =
+  step (matches (frame k p) (guarded e)) e.predicate.rule.permit i
+    (interpret (frame k p) (lower (i + 1) es) default_drop (finish true))
+    (winner k p (i + 1) es) (first_match k p (i + 1) es)
+
+pub compiled_first : (k : Key) (p : Packet) (i : ℕ) (rs : List Entry) →
+    walk (frame k p) (compile (lower i rs) (result default_drop) (result (finish true))) ≡
+    outcome (winner k p i rs)
+compiled_first k p i rs =
+  preserves (frame k p) (lower i rs) (result default_drop) (result (finish true)) ∙ first_match k p i rs
 
 pub record Base : Type 0 where
   pub family : ℕ

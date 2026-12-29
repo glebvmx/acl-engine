@@ -4,6 +4,7 @@ package control
 
 import (
 	"context"
+	"os"
 	"strings"
 	"testing"
 )
@@ -11,6 +12,66 @@ import (
 func forwardDocs(t *testing.T, candidate string) documents {
 	return docsFor(t, "forwarding", "tracking-current", "tracking-"+candidate, "tracking-operator",
 		"forward-bindings", "forward-routes", "forward-pin")
+}
+
+func pinForwarding(t *testing.T, d documents, bindings, table object) {
+	d["bindings"], d["routes"] = encodeTest(t, bindings), encodeTest(t, table)
+	pin := document(d["pin"]).(object)
+	pin["route_sha256"], pin["bindings_sha256"] = digest(d["routes"]), digest(d["bindings"])
+	d["pin"] = encodeTest(t, pin)
+}
+
+// The two DNAT destinations use different networks. Replies from both
+// servers enter on wan0 and leave on lan1, independent of the original leg.
+func splitForwarding(t *testing.T) documents {
+	d := forwardDocs(t, "approved")
+	bindings := document(d["bindings"]).(object)
+	table := document(d["routes"]).(object)
+	op := document(d["operator"]).(object)
+	for name, kind := range map[string]string{"lan1": "lan", "wan1": "wan"} {
+		op["interfaces"].(object)[name] = strings.ToUpper(kind)
+		table["links"].(object)[name] = object{"kind": kind, "up": true}
+	}
+	routes := array(table["routes"])
+	routes[2].(object)["prefix"] = "192.0.2.2/32"
+	routes[2].(object)["via"] = []string{"lan1"}
+	table["routes"] = append(routes, object{"prefix": "203.0.113.0/24", "metric": 0, "via": []string{"wan1"}})
+	row := array(bindings["flows"])[0].(object)
+	row["oif"] = nil
+	row["targets"] = []object{
+		{"address": wanIP, "port": 42000, "oif": "wan0", "return_path": object{"iif": "wan0", "oif": "lan1"}},
+		{"address": "203.0.113.2", "port": 42001, "oif": "wan1", "return_path": object{"iif": "wan0", "oif": "lan1"}},
+	}
+	bindings["flows"] = []object{row}
+	pinForwarding(t, d, bindings, table)
+	for _, key := range []string{"current", "candidate", "management"} {
+		doc := op["management"].(object)
+		if key != "management" {
+			doc = document(d[key]).(object)
+		}
+		for _, view := range []string{"new", "established_original"} {
+			for _, entry := range array(doc[view]) {
+				r := entry.(object)
+				r["oif"], r["dst"] = "zone:WAN", "0.0.0.0/0"
+			}
+		}
+		rule := array(doc["established_reply"])[0].(object)
+		rule["oif"], rule["src"] = "name:lan1", "0.0.0.0/0"
+		if key == "management" {
+			rule["iif"] = "*"
+		} else {
+			d[key] = encodeTest(t, doc)
+		}
+	}
+	d["operator"] = encodeTest(t, op)
+	return d
+}
+
+func denySecondReply(t *testing.T, d documents) {
+	t.Helper()
+	candidate := document(d["candidate"]).(object)
+	array(candidate["established_reply"])[0].(object)["src"] = wanIP + "/32"
+	d["candidate"] = encodeTest(t, candidate)
 }
 
 func TestForwarding(t *testing.T) {
@@ -50,6 +111,28 @@ func TestForwarding(t *testing.T) {
 			t.Fatal(r)
 		}
 	}
+	d = splitForwarding(t)
+	p = modelCase(t, "forwarding", d, "PASS")
+	rows = p.report["paths"].([]object)
+	if len(rows) != 2 || rows[0]["oif"] != "name:wan0" || rows[1]["oif"] != "name:wan1" ||
+		rows[1]["reply_iif"] != "name:wan0" || rows[1]["reply_oif"] != "name:lan1" ||
+		rows[1]["route_index"] != 4 || rows[1]["reply_route_index"] != 2 {
+		t.Fatal(rows)
+	}
+	// Keep both copies equal. The first substitution violates routing,
+	// the second loses the management permit on the declared return path.
+	for from, to := range map[string]string{
+		"path = pair 2 5":        "path = pair 2 4",
+		"return_path = pair 4 3": "return_path = pair 5 3",
+	} {
+		rejectProof(t, p, strings.ReplaceAll(p.claim, from, to), strings.ReplaceAll(p.binding, from, to))
+	}
+	denySecondReply(t, d)
+	r = modelCase(t, "forwarding", d, "FAIL").report
+	w := r["violations"].(object)["missing_management"].(object)
+	if r["choice"] != 1 || r["view"] != "established_reply" || w["iif"] != "name:wan0" || w["oif"] != "name:lan1" {
+		t.Fatal(r)
+	}
 }
 
 func TestForwardingLimits(t *testing.T) {
@@ -59,6 +142,32 @@ func TestForwardingLimits(t *testing.T) {
 		rejectModel(t, "forwarding", d, DefaultBudget)
 	}
 	rejectModel(t, "forwarding", forwardDocs(t, "approved"), 1)
+	for _, k := range []string{"mixed", "incomplete", "wrong_target", "wrong_return", "unknown", "down", "same"} {
+		d := splitForwarding(t)
+		bindings := document(d["bindings"]).(object)
+		table := document(d["routes"]).(object)
+		row := array(bindings["flows"])[0].(object)
+		target := array(row["targets"])[1].(object)
+		path := target["return_path"].(object)
+		switch k {
+		case "mixed":
+			row["oif"] = "wan0"
+		case "incomplete":
+			delete(target, "oif")
+		case "wrong_target":
+			target["oif"] = "wan0"
+		case "wrong_return":
+			path["oif"] = "lan0"
+		case "unknown":
+			path["iif"] = "wan9"
+		case "down":
+			table["links"].(object)["wan1"].(object)["up"] = false
+		case "same":
+			path["iif"] = "lan1"
+		}
+		pinForwarding(t, d, bindings, table)
+		rejectModel(t, "forwarding", d, DefaultBudget)
+	}
 	for _, k := range []string{"generation", "multipath", "wrong", "lost", "local", "redirect", "ingress", "reply"} {
 		d := forwardDocs(t, "rejected")
 		pin := document(d["pin"]).(object)
@@ -154,4 +263,66 @@ func probeForwarding(t *testing.T, run command, lan, wan endpoint) {
 			}
 		}
 	}
+}
+
+// Exercise one allocation per fresh namespace so conntrack never reuses
+// the previous target. Both replies enter on wan0 and leave via lan1.
+func probeSplitPath(t *testing.T, run command, lan, wan endpoint, second bool) {
+	for _, dev := range []string{"lan0", "wan0"} {
+		if err := os.WriteFile("/proc/sys/net/ipv4/conf/"+dev+"/rp_filter", []byte("2\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run(nil, "ip", "route", "add", lanIP+"/32", "via", "10.0.1.2", "dev", "lan1")
+	index, server, port, dev := 0, wanIP, 42000, "wan0"
+	if second {
+		index, server, port, dev = 1, "203.0.113.2", 42001, "wan1"
+	}
+	d := splitForwarding(t)
+	v, views := networkPolicies(d, true)
+	c := mappings(v, d["bindings"])[index]
+	out, back := c.forwardLegs()
+	if v.label(out.o) != "name:"+dev || v.label(back.i) != "name:wan0" || v.label(back.o) != "name:lan1" ||
+		asAddr(4, out.point[1]).String() != server || out.point[3].Int64() != int64(port) {
+		t.Fatal("expected split route")
+	}
+	table := parseRoutes(v, d["routes"])
+	for _, f := range []flow{out, back} {
+		hop, _ := table.lookup(f)
+		if len(hop.outputs) != 1 || hop.outputs[0] != f.o {
+			t.Fatal("unexpected split output", hop)
+		}
+	}
+	run([]byte(format(`table ip split {
+ chain pre {
+  type nat hook prerouting priority dstnat; policy accept;
+  iifname "lan0" ip daddr 192.0.2.1 udp sport 42000 udp dport 42001 dnat to %s:%d
+ }
+ chain gate {
+  type filter hook forward priority filter; policy drop;
+  iifname "lan0" oifname "%s" ct state new ip daddr %s udp dport %d counter accept comment "original"
+  iifname "wan0" oifname "lan1" ct state established ip saddr %s udp sport %d counter accept comment "reply"
+ }
+}
+`, server, port, dev, server, port, server, port)), "nft", "-f", "-")
+	r := views[0].lookup(v, out)[0]
+	if r == nil || !r.allow {
+		t.Fatal("initial flow must be permitted")
+	}
+	lan(request{"send", 42000, "192.0.2.1", 42001})
+	observe(t, run, "split "+dev, wan(request{Op: "read", Port: port}), packetSource(lanIP, 42000, true), map[string]int{"original": 1, "reply": 0})
+	reply := func(label string, expected map[string]int) {
+		_, policy := networkPolicies(d, true)
+		r := policy[2].lookup(v, back)[1]
+		wan(request{"send", port, lanIP, 42000})
+		observe(t, run, label, lan(request{Op: "read", Port: 42000}), packetSource("192.0.2.1", 42001, r != nil && r.allow), expected)
+	}
+	reply("asymmetric reply", map[string]int{"original": 1, "reply": 1})
+	denySecondReply(t, d)
+	run([]byte(`flush chain ip split pre
+flush chain ip split gate
+add rule ip split gate iifname "wan0" oifname "lan1" ct state established ip saddr 198.51.100.2 udp sport 42000 counter accept comment "first"
+add rule ip split gate iifname "wan0" oifname "lan1" ct state established ip saddr 203.0.113.2 udp sport 42001 counter drop comment "second"
+`), "nft", "-f", "-")
+	reply("reply after replacement", map[string]int{"first": 1 - index, "second": index})
 }

@@ -11,21 +11,31 @@ import (
 	"strings"
 )
 
-type volumes [5]big.Int
+var volumePredicates = [...]string{
+	"added", "removed", "unauthorized", "missing", "forbidden",
+	"same_action_new_index", "violating", "unauthorized_and_forbidden",
+}
+
+type volumes [len(volumePredicates)]big.Int
 
 func (v *volumes) add(b box, w winners) {
 	old, next := allows(w[0]), allows(w[1])
+	sameIndex := w[0] == nil && w[1] == nil ||
+		w[0] != nil && w[1] != nil && w[0].index == w[1].index
 	bad := w.violations()
 	n := b.volume()
-	for i, hit := range [...]bool{next && !old, old && !next, bad[0], bad[1], bad[2]} {
+	for i, hit := range [...]bool{
+		next && !old, old && !next, bad[0], bad[1], bad[2],
+		old == next && !sameIndex, bad[0] || bad[1] || bad[2], bad[0] && bad[2],
+	} {
 		if hit {
 			v[i].Add(&v[i], n)
 		}
 	}
 }
 
-// Measure checks two change volumes and three invariant violation volumes
-// on the same IPv4 partition. Counts overlap. No result authorizes installation.
+// Measure checks access changes, winning index changes and overlapping
+// violations on the same IPv4 partition. No result authorizes installation.
 func (e Engine) Measure(ctx context.Context, root string) (map[string]any, error) {
 	p, err := e.measurement(ctx)
 	if err != nil {
@@ -49,7 +59,7 @@ func (e Engine) measurement(ctx context.Context) (proposal, error) {
 	p := partition{work: work{ctx, e.budget}, all: all, totals: &totals}
 	var proof strings.Builder
 	proof.WriteString(`from Rattle.check_acl.crate.proofs.Coverage use root
-from Rattle.check_acl.crate.proofs.Measure use checked, total, added, removed, unauthorized, missing, forbidden
+from Rattle.check_acl.crate.proofs.Measure use checked
 ` + certificateHeader)
 	for i, group := range all {
 		fmt.Fprintf(&proof, "  %s = %s;\n", names[i], ruleList(group))
@@ -72,7 +82,7 @@ from Rattle.check_acl.crate.proofs.Measure use checked, total, added, removed, u
 	var link strings.Builder
 	link.WriteString(`from Rattle.check_acl.crate.proofs.Input use Documents, ReadAs, normalized
 from Rattle.check_acl.crate.proofs.Certificate use policies, tcp, udp, icmp
-from Rattle.check_acl.crate.proofs.Measure use total, added, removed, unauthorized, missing, forbidden
+from Rattle.check_acl.crate.proofs.Measure use total, ` + strings.Join(volumePredicates[:], ", ") + `
 from std.List use [], ◌∷◌
 from std.Option use none, some
 from std.Path use refl, ◌≡◌
@@ -84,15 +94,19 @@ submitted = record {
 		return proposal{}, err
 	}
 	link.WriteString("}\npub bound : ReadAs submitted policies\nbound = (refl, refl)\n")
-	counts := object{}
-	for i, pred := range [...]string{"added", "removed", "unauthorized", "missing", "forbidden"} {
-		key := pred
-		if i >= 2 {
-			key = reasons[i-2]
+	counts, impact := object{}, object{}
+	for i, pred := range volumePredicates {
+		value := totals[i].String()
+		switch {
+		case i < 2:
+			counts[pred] = value
+		case i < 2+len(reasons):
+			counts[reasons[i-2]] = value
+		default:
+			impact[pred] = value
 		}
-		counts[key] = totals[i].String()
-		fmt.Fprintf(&link, "pub count_%s : total %s (normalized submitted) tcp udp icmp ≡ %s\ncount_%s = refl\n", pred, pred, counts[key], pred)
+		fmt.Fprintf(&link, "pub count_%s : total %s (normalized submitted) tcp udp icmp ≡ %s\ncount_%s = refl\n", pred, pred, value, pred)
 	}
-	info := object{"schema": "ipv4-volumes/v1", "counts": counts, "leaves": p.leaves}
+	info := object{"schema": "ipv4-volumes/v1", "counts": counts, "impact": impact, "leaves": p.leaves}
 	return proposal{info, proof.String(), link.String(), []string{"Input", "Measure"}}, nil
 }

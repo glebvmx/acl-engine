@@ -13,7 +13,7 @@ The first candidate denies one forbidden destination after DNAT. The second perm
 
 ## Binding inventory
 
-The operator supplies [bindings](../examples/nat-bindings.json) with `exhaustive` set to true, an address map and exact original flows. Include all live bindings and every first-packet allocation the allocator may select. Each flow specifies the original transport tuple, ingress and egress names, one rewrite kind and a nonempty array of target address and port pairs. Each pair is a complete permitted allocation. Reply paths exchange the two interfaces.
+The operator supplies [bindings](../examples/nat-bindings.json) with `exhaustive` set to true, an address map and exact original flows. Include all live bindings and every first-packet allocation the allocator may select. Each flow specifies the original transport tuple, ingress, egress, one rewrite kind and a nonempty array of targets. Each target declares one permitted allocation.
 
 | Kind | Replaced endpoint | Address |
 | --- | --- | --- |
@@ -21,6 +21,24 @@ The operator supplies [bindings](../examples/nat-bindings.json) with `exhaustive
 | redirect | Destination | Ingress interface address, null egress for local delivery |
 | snat | Source | Declared source |
 | masquerade | Source | Egress interface address |
+
+### Interfaces for each allocation
+
+By default all targets use the flow's named `oif`. For DNAT to different networks set the flow's `oif` to `null` and give **every** target an `oif`. Mixing the two forms gives UNKNOWN.
+
+By default replies enter on the selected output and leave on the original input. For an asymmetric path supply a complete `return_path` on the target, with two interface names from the operator inventory. Redirect uses local delivery and rejects this override.
+
+For example, a DNAT flow entering on `lan0` with `"oif": null` can use this `targets` array. The second server receives traffic on the path through `wan1`. Its replies enter on `wan0` and leave on `lan1`.
+
+```json
+[
+  {"address": "198.51.100.2", "port": 42000, "oif": "wan0"},
+  {"address": "203.0.113.2", "port": 42001, "oif": "wan1",
+   "return_path": {"iif": "wan0", "oif": "lan1"}}
+]
+```
+
+Each allocation has a single declared return path. The translation check trusts these paths. Use [tracked forwarding](forwarding.md) to check each output against a route snapshot.
 
 Both destination transformations set DNAT status. The first confirmed allocation remains fixed for later packets. Replies invert the binding. No double translation, ambiguous reverse tuples, identity translations, automatic address selection, implicit port pools, fragmented traffic, helpers or route changes are supported. Missing mappings, unresolved addresses, mixed operations and invalid inputs yield UNKNOWN. The operator must establish inventory completeness externally. The verifier cannot detect an omitted real flow from a falsely declared complete inventory.
 

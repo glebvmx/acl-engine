@@ -30,13 +30,16 @@ func TestMeasuredChanges(t *testing.T) {
 	if counts["added"] != "4294967296" || counts["unauthorized"] != "4278190080" || counts["removed"] != "0" {
 		t.Fatal(counts)
 	}
+	if !sameJSON(p.report["impact"], object{"same_action_new_index": "0", "violating": "4278190080", "unauthorized_and_forbidden": "0"}) {
+		t.Fatal(p.report)
+	}
 	if !testing.Short() {
 		if _, err := e.Measure(ctx, ".."); err != nil {
 			t.Fatal(err)
 		}
 		rejectProof(t, p, p.claim, strings.Replace(p.binding, "4278190080", "0", 1))
 		rejectProof(t, p, strings.Replace(p.claim, "tcp = (cut", "tcp = leaf\n-- (cut", 1), p.binding)
-		// Split an empty policy exactly at the last address. All five
+		// Split an empty policy exactly at the last address. All eight
 		// sums stay at zero, so only the invalid cut can reject it.
 		empty := Engine{input: sample("[]", "[]", emptyGuard), budget: DefaultBudget}
 		zero, err := empty.measurement(ctx)
@@ -57,6 +60,26 @@ func TestMeasuredChanges(t *testing.T) {
 	if r, err := e.Measure(ctx, ".."); err == nil || r != nil {
 		t.Fatal("partial measurement")
 	}
+	// Splitting a permit preserves access but moves the winning index
+	// for the upper half of the TCP source address space from 0 to 1.
+	lo := strings.Replace(entire, "0.0.0.0/0", "0.0.0.0/1", 1)
+	hi := strings.Replace(entire, "0.0.0.0/0", "128.0.0.0/1", 1)
+	split := Engine{input: sample("["+entire+"]", "["+lo+","+hi+"]", emptyGuard), budget: DefaultBudget}
+	equal, err := split.measurement(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	counts = equal.report["counts"].(object)
+	if counts["added"] != "0" || counts["removed"] != "0" ||
+		!sameJSON(equal.report["impact"], object{"same_action_new_index": "39614081257132168796771975168", "violating": "0", "unauthorized_and_forbidden": "0"}) {
+		t.Fatal(equal.report)
+	}
+	if !testing.Short() {
+		if _, err := split.Measure(ctx, ".."); err != nil {
+			t.Fatal(err)
+		}
+	}
+
 	// ICMP has one canonical port pair. One TCP packet is denied by
 	// the first rule and the rest of the 96-bit domain is newly open.
 	f = exampleFiles(t)
@@ -85,9 +108,16 @@ func TestMeasuredChanges(t *testing.T) {
 	if !sameJSON(p.report["counts"], want) {
 		t.Fatal(p.report)
 	}
+	// The new explicit deny replaces implicit deny on one packet.
+	// The other TCP packets break two invariants but count only once.
+	const union = "79228162532711081667253501951"
+	if !sameJSON(p.report["impact"], object{"same_action_new_index": "1", "violating": union, "unauthorized_and_forbidden": diff.Added}) {
+		t.Fatal(p.report)
+	}
 	if !testing.Short() {
 		if _, err := e.Measure(ctx, ".."); err != nil {
 			t.Fatal(err)
 		}
+		rejectProof(t, p, p.claim, strings.Replace(p.binding, union, "0", 1))
 	}
 }

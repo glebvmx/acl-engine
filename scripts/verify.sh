@@ -130,7 +130,7 @@ trap - EXIT
 
 flock -u 9
 if [[ ${1:-} != --netns ]]; then
-    run_control -skip '^Test(LiveApproval|BackendRoundtrip|SingleWriter|CounterApproval|NetworkModels|Traffic|LocalVerifier|EdgeRollbackAndBudget)$'
+    run_control -skip '^Test(LiveApproval|BackendRoundtrip|SingleWriter|CounterApproval|NetworkModels|SplitForwarding|Traffic|LocalVerifier|EdgeRollbackAndBudget)$'
 else
     ACL_REQUIRE_HISTORY=1 run_control 2>&1 | tee .work/control-go.log
     flock -n 9 || { echo "Verification workspace busy after Go checks" >&2; exit 73; }
@@ -152,7 +152,8 @@ else
         TestPartitionStorage TestPartitionMatrix TestSharedClassifier \
         TestRecommendationSnapshot TestCompilerProvenance TestExecutionReportOwnership TestGatewayBoundary \
         TestEngineSnapshot TestEngineBoundary TestEngineCLI TestRecheckCLI TestReadbackFence TestMeasuredChanges \
-        TestReadbackJournal TestMeasuredRecheck TestRecheckDrift TestForwarding TestForwardingLimits; do
+        TestReadbackJournal TestMeasuredRecheck TestRecheckDrift TestForwarding TestForwardingLimits \
+        TestProfileLowering TestSplitForwarding; do
         grep -q "^--- PASS: $test (" .work/control-go.log || { echo "Missing PASS for $test" >&2; exit 1; }
     done
     for test in profile execution tracking dnat42000 dnat42001 routing forwarding wire; do

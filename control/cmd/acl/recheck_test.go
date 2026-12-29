@@ -190,11 +190,13 @@ func TestMeasuredRecheck(t *testing.T) {
 		t.Fatal("incorrect input model digest")
 	}
 	check(raw, 0, `"status":"MATCH"`)
-	bad := bytes.Replace(raw, []byte(`"4278190080"`), []byte(`"0"`), 1)
-	if bytes.Equal(bad, raw) {
-		t.Fatal("missing unauthorized volume")
+	for _, field := range []string{"unauthorized", "violating"} {
+		bad := bytes.Replace(raw, []byte(`"`+field+`":"4278190080"`), []byte(`"`+field+`":"0"`), 1)
+		if bytes.Equal(bad, raw) {
+			t.Fatal("missing volume", field)
+		}
+		check(bad, 2, "report differs")
 	}
-	check(bad, 2, "report differs")
 	check(bytes.Replace(raw, []byte(`"counts":`), []byte(`"counts":{},"counts":`), 1), 2, "duplicate")
 
 	lock, err := os.Open("../../../.work/verify.lock")

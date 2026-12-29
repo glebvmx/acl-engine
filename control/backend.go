@@ -550,3 +550,18 @@ func (f ReadbackFence) Observe(namespace, generation uint64, previous, tx, listi
 	}
 	return "previous", nil
 }
+
+// CheckRecovery identifies the installed policy only if the supplied rollback
+// is the canonical batch for the fenced previous listing. Call it under the
+// writer lock before submission and on recovery with a fresh complete listing.
+// It never issues a grant or authorizes rollback.
+func (f ReadbackFence) CheckRecovery(namespace, generation uint64, previous, tx, rollback, listing []byte) (string, error) {
+	side, err := f.Observe(namespace, generation, previous, tx, listing)
+	if err != nil {
+		return "", err
+	}
+	if err := CheckReadback(rollback, previous); err != nil {
+		return "", err
+	}
+	return side, nil
+}

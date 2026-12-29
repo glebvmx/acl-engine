@@ -37,6 +37,57 @@ func TestExecutionTrace(t *testing.T) {
 		t.Fatal(trace)
 	}
 }
+
+func TestProfileLowering(t *testing.T) {
+	d := docsFor(t, "execution", "acl-chain", "acl-query")
+	s := document(d["snapshot"]).(object)
+	a := docsFor(t, "profile", "current", "profile-approved", "profile-operator")
+	if !sameJSON(s["acl"], document(a["candidate"])) || !sameJSON(s["interfaces"], document(a["operator"]).(object)["interfaces"]) {
+		t.Fatal("example differs from profile inputs")
+	}
+	p := modelCase(t, "execution", d, "MATCH")
+	trace := p.report["trace"].([]object)
+	if len(trace) != 1 || trace[0]["hook"] != "input" || trace[0]["rule"] != 2 {
+		t.Fatal(trace)
+	}
+	// Alter only a skipped IPv4 rule in both copies of the emitted
+	// program. The query still matches, so the body equality must fail.
+	change := func(term, prefix string) string {
+		changed := strings.Replace(term, "(verdict true) "+prefix+"_code_2", "(verdict false) "+prefix+"_code_2", 1)
+		if term == changed {
+			t.Fatal("missing skipped branch", prefix)
+		}
+		return changed
+	}
+	rejectProof(t, p, change(p.claim, "model"), change(p.binding, "input"))
+	q := document(d["query"]).(object)
+	q["iif"] = "name:wan0"
+	d["query"] = encodeTest(t, q)
+	p = modelCase(t, "execution", d, "FAIL")
+	if p.report["trace"].([]object)[0]["rule"] != 1 {
+		t.Fatal(p.report)
+	}
+	for _, sides := range [][2]string{{"absent", "other"}, {"other", "name:wan0"}} {
+		q["iif"], q["oif"] = sides[0], sides[1]
+		q["expected"] = "drop"
+		d["query"] = encodeTest(t, q)
+		p = modelCase(t, "execution", d, "MATCH")
+		if p.report["trace"].([]object)[0]["rule"] != nil {
+			t.Fatal("expected implicit deny", p.report)
+		}
+	}
+	s["acl"] = []any{}
+	d["snapshot"] = encodeTest(t, s)
+	modelCase(t, "execution", d, "MATCH")
+	for _, bad := range []any{nil, []any{nil}, make([]any, 129)} {
+		s["acl"] = bad
+		d["snapshot"] = encodeTest(t, s)
+		rejectModel(t, "execution", d, DefaultBudget)
+	}
+	s["acl"], s["chains"] = []any{}, []any{}
+	d["snapshot"] = encodeTest(t, s)
+	rejectModel(t, "execution", d, DefaultBudget)
+}
 func TestHookVisibility(t *testing.T) {
 	d := hookDocs(t)
 	m := document(d["snapshot"]).(object)

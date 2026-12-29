@@ -23,16 +23,16 @@ In Go use `control.Inspect(ctx, root, "forwarding", paths, control.DefaultBudget
 
 Use the [tracking policy syntax](tracking.md), [binding inventory](translation.md) and [route snapshot](routing.md). The operator supplies a trusted [pin](../examples/forward-pin.json) containing the route generation and SHA-256 of the exact route and binding files. The caller authenticates the inputs, verifies their freshness and keeps them stable. A matching older snapshot and pin can still pass.
 
-Before collecting the inventory, confirm that replies enter on the original egress interface. The verifier assumes this symmetry when it constructs the reply. The route lookup checks where the reply leaves. An asymmetric or uncertain return ingress is outside this profile. All targets of a single original tuple must share one output interface. A target routed to a different interface gives UNKNOWN.
+Collect the actual ingress for both directions. Replies default to the reversed interface pair. Use [per-allocation interfaces](translation.md#interfaces-for-each-allocation) to declare an asymmetric `return_path` or different DNAT outputs for a single original tuple. The caller must confirm each ingress. The route lookup independently checks where each leg leaves. An unknown or variable ingress for the same allocation is outside this profile.
 
 | Translation | Original direction at FORWARD | Reply direction at FORWARD |
 | --- | --- | --- |
 | DNAT | Translated tuple | Reverse of translated tuple |
 | SNAT or masquerade | Original tuple | Reverse of original tuple |
 
-For each declared choice the verifier requires a unique active route in both directions. Each output must agree with the declared path. The [AnTT model](../checks/proofs/Forwarding.antt) checks route ranking and the two headers. It checks unauthorized expansion, required management and isolation for new and established original packets and established replies. It checks every listed alternative before returning PASS. The report contains the tuples at the filter, both zero-based route indices, the input hashes and proof references.
+For each declared choice the verifier requires a unique active route in both directions. Each output must agree with the declared path. The [AnTT model](../checks/proofs/Forwarding.antt) checks route ranking and the two headers. It checks unauthorized expansion, required management and isolation for new and established original packets and established replies. It checks every listed alternative before returning PASS. The report contains the tuples at the filter, both interface pairs (`iif`, `oif`, `reply_iif`, `reply_oif`), both zero-based route indices, the input hashes and proof references.
 
-Go validates the input grammar, inventory, link state and pins. The proof uses the normalized policies, active routes and declared choices. The [tests](../control/forwarding_test.go) compare delivery, reverse translation and counters with Linux in disposable namespaces, including an established UDP flow after NAT rule removal.
+Go validates the input grammar, inventory, link state and pins. The proof uses the normalized policies, active routes and declared choices. The [tests](../control/forwarding_test.go) compare UDP delivery, reverse translation and counters with Linux in disposable namespaces. TestSplitForwarding runs each DNAT allocation in a fresh router. Traffic leaves on wan0 or wan1. Replies enter on wan0 and leave on lan1. After the NAT rule is removed and the filter changes, only the second allocation loses its reply.
 
 ## Limits
 

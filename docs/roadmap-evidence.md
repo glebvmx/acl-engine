@@ -18,6 +18,17 @@ The version labels below identify development milestones. The new commands are a
 | v0.12.0 | [TestRouteSelection](../control/paths_test.go) checks local delivery and egress alternatives. Recheck rejects a changed path list after tunnel withdrawal. | A proof covers one input packet at one pinned generation. |
 | v1.0.0 | [TestReadbackFence](../control/backend_test.go) rejects changed checkpoint bytes, different generation or namespace and ambiguous revisions. [TestCounterApproval](../control/live_test.go) compares actual kernel state across replacement and rollback. | The [backend](backend.md) accepts one IPv4 input profile. This is separate from the six offline models. |
 
+## Additional checks across the nine milestones
+
+| Milestones | Reproduction | Expected result |
+| --- | --- | --- |
+| v0.4.0 and v0.5.0 | [Measure an equivalent split and overlapping violations](../control/measure_test.go) | Splitting a permit into two moves the first matching index on half of TCP space without changing access. A packet violating both isolation and expansion counts once in `impact.violating`. A forged union fails proof checking. |
+| v0.7.0 and v1.0.0 | [Simulate a lost response with a new recovery reader](../control/live_test.go) | A fresh process identifies the installed candidate using the saved journal and validates the canonical rollback. Replacing the rollback with the candidate or observing a third policy fails. |
+| v0.8.0 and v0.9.0 | [Compile the IPv6 example](execution.md#compile-a-dual-stack-acl) | The result identifies rule 2. Altering an earlier IPv4 branch in both generated modules fails the structural check even when the query cannot reach it. The profile fixture compares Go execution with Linux counters. |
+| v0.10.0 through v0.12.0 | [TestSplitForwarding](../control/topology_test.go) and [TestForwarding](../control/forwarding_test.go) | Each DNAT destination uses its own output. The two established replies follow the same asymmetric return path. A changed filter blocks only the second reply. The proof identifies allocation 1 and the missing management permit. |
+
+The compiler proof covers every normalized entry list. The Linux observations cover the tested packets. The writer remains alive during checkpoint recovery. To extend these results to an installation, repeat the [platform tests](gateway.md#remaining-platform-tests) against an authenticated snapshot with a separate management endpoint.
+
 ## Tracked forwarding
 
 [Forwarding.antt](../checks/proofs/Forwarding.antt) links connection state, NAT and routing for a finite inventory. [TestForwarding](../control/forwarding_test.go) covers successful checks and counterexamples in three views. Negative proofs remove a choice, reverse a leg or change both copies of a route. The namespace scenario checks DNAT and SNAT across rule replacement. See the [profile and exclusions](forwarding.md).
@@ -35,7 +46,7 @@ Use the pinned compiler with the [local setup](verification.md#verify-locally). 
 ```sh
 ./scripts/verify.sh --netns
 sha256sum -c .work/full-e2e.sha256 .work/e2e.sha256 .work/proofs.sha256
-grep -E 'PASS: Test(MeasuredChanges|MeasuredRecheck|RecheckCLI|RecheckDrift|ReadbackJournal|ReadbackFence|SingleWriter|CounterApproval|NetworkModels)' .work/control-go.log
+grep -E 'PASS: Test(MeasuredChanges|MeasuredRecheck|RecheckCLI|RecheckDrift|ReadbackJournal|ReadbackFence|SingleWriter|CounterApproval|NetworkModels|ProfileLowering|SplitForwarding)' .work/control-go.log
 ```
 
 The [portable CI job](../.github/workflows/ci.yml) exercises the short Go cases and original archives. The full suite additionally checks the proofs, rejects false claims and runs the isolated kernel tests. An old receipt, missing case, failure or skip leaves verification incomplete.

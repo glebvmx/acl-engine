@@ -103,14 +103,41 @@ func TestNATChoices(t *testing.T) {
 	if r["reply"] != true || r["violations"].(object)["isolation_violation"].(object)["iif"] != "name:wan0" {
 		t.Fatal(r)
 	}
+	// Only the second allocation returns on wan1. A synthesized symmetric
+	// path would miss this reply-only isolation violation.
+	op["interfaces"].(object)["wan1"] = "WAN"
+	cloned["iif"] = "name:wan1"
+	d["operator"] = encodeTest(t, op)
+	bindings := document(d["bindings"]).(object)
+	row := array(bindings["flows"])[0].(object)
+	target := array(row["targets"])[1].(object)
+	target["return_path"] = object{"iif": "wan1", "oif": "lan0"}
+	d["bindings"] = encodeTest(t, bindings)
+	p = modelCase(t, "translation", d, "FAIL")
+	r = p.report
+	if r["choice"] != 1 || r["reply"] != true || r["violations"].(object)["isolation_violation"].(object)["iif"] != "name:wan1" {
+		t.Fatal(r)
+	}
+	mutate(t, p, "return_path = pair 4 2", "return_path = pair 3 2")
 }
 func TestNATValidation(t *testing.T) {
 	d := natDocs(t, "approved")
 	base := d["bindings"]
-	for _, k := range []string{"exhaustive", "addresses", "flows", "targets", "kind", "dport", "unexpected", "identity", "collision"} {
+	for _, k := range []string{"exhaustive", "addresses", "flows", "targets", "kind", "dport", "unexpected", "identity", "collision", "redirect_path", "partial_path", "null_path", "snat_target"} {
 		m := document(base).(object)
 		f := array(m["flows"])[0].(object)
 		switch k {
+		case "redirect_path":
+			redirect := array(m["flows"])[3].(object)
+			array(redirect["targets"])[0].(object)["return_path"] = object{"iif": "wan0", "oif": "lan0"}
+		case "partial_path":
+			array(f["targets"])[0].(object)["return_path"] = object{"iif": "wan0"}
+		case "null_path":
+			array(f["targets"])[0].(object)["return_path"] = nil
+		case "snat_target":
+			snat := array(m["flows"])[1].(object)
+			snat["oif"] = nil
+			array(snat["targets"])[0].(object)["oif"] = "wan0"
 		case "exhaustive":
 			m[k] = false
 		case "addresses":

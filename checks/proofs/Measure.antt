@@ -1,8 +1,9 @@
 -- SPDX-License-Identifier: Apache-2.0
 -- Check nonempty cuts and evaluate the exact integer sum for each predicate.
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌*◌, ◌≤◌
-from native.Bool use leb, ltb
-from std.Bool use Bool, true, false, cond, not, ◌&&◌
+from native.Bool use eqb, leb, ltb
+from std.Bool use Bool, true, false, cond, not, ◌&&◌, ◌||◌
+from std.Option use Option, none, some
 from std.Path use ◌≡◌
 from Rattle.rattle_net_acl.specs use Packet, Audit, packet_ok
 from Rattle.check_acl.crate.proofs.Coverage use
@@ -47,6 +48,27 @@ missing a = a.missing_management
 
 abbrev pub forbidden : Audit → Bool
 forbidden a = a.isolation_violation
+
+abbrev same_index : Option ℕ → Option ℕ → Bool
+same_index none none = true
+same_index none (some _) = false
+same_index (some _) none = false
+same_index (some i) (some j) = eqb i j
+
+abbrev pub same_action_new_index : Audit → Bool
+same_action_new_index a = not (added a || removed a) &&
+    not (same_index a.previous.index a.candidate.index)
+
+abbrev pub violating : Audit → Bool
+violating a = unauthorized a || missing a || forbidden a
+
+abbrev pub unauthorized_and_forbidden : Audit → Bool
+unauthorized_and_forbidden a = unauthorized a && forbidden a
+
+-- Missing management requires a denial. Only the other two can overlap.
+pub missing_disjoint : (c : Policies) (p : Packet) →
+    (missing (report c p) && (unauthorized (report c p) || forbidden (report c p))) ≡ false
+missing_disjoint c p = grind_qf
 
 abbrev count : (Audit → Bool) → Policies → Box → Tree → ℕ
 count f c b leaf = cond (f (report c (corner b))) (volume b) 0

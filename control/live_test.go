@@ -39,8 +39,8 @@ type liveReading struct {
 	Listing   []byte
 }
 
-// TestKernelChild alone owns this fresh namespace, including both live
-// snapshots. The parent can request a new listing and supply one batch.
+// TestKernelChild alone owns this fresh namespace. The parent supplies
+// the checked transaction and, after a fresh listing, the saved rollback.
 func serveLiveACL(t *testing.T, run command, ns string) {
 	dec, enc := json.NewDecoder(os.Stdin), json.NewEncoder(os.Stdout)
 	read := func() []byte {
@@ -113,17 +113,71 @@ func serveLiveACL(t *testing.T, run command, ns string) {
 		t.Fatal("unexpected transaction or drift")
 	}
 	install(tx, 1)
+	// Simulate a lost apply response. Keep the candidate installed until
+	// the parent requests a fresh observation and supplies the rollback.
+	if dec.Decode(&request) != nil || request != "recover" {
+		t.Fatal("expected recovery read")
+	}
 	send(read())
-	install(old, 0)
+	var rollback []byte
+	if dec.Decode(&rollback) != nil || !bytes.Equal(rollback, old) || CheckReadback(tx, read()) != nil {
+		t.Fatal("unexpected rollback or drift")
+	}
+	install(rollback, 0)
 	send(read())
 }
 
 func TestSingleWriter(t *testing.T) {
+	// This process has no grant or memory of the attempted replacement.
+	// The parent passes only a fresh observation and the writer generation.
+	if os.Getenv("ACL_TEST_RECOVER") == "1" {
+		var obs recoveryObservation
+		if err := json.NewDecoder(os.Stdin).Decode(&obs); err != nil {
+			t.Fatal(err)
+		}
+		rollback := checkSavedState(t, ".", obs, "candidate")
+		if err := json.NewEncoder(os.Stdout).Encode(rollback); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
 	runWriter(t, false)
 }
 
 func TestCounterApproval(t *testing.T) {
 	runWriter(t, true)
+}
+
+type recoveryObservation struct {
+	Live       liveReading
+	Generation uint64
+}
+
+func checkSavedState(t *testing.T, dir string, obs recoveryObservation, want string) []byte {
+	t.Helper()
+	load := func(name string) []byte {
+		t.Helper()
+		data, err := os.ReadFile(dir + "/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	raw := load("fence")
+	ambiguous := bytes.Replace(raw, []byte("{"), []byte(`{"generation":0,`), 1)
+	var fence ReadbackFence
+	if err := json.Unmarshal(ambiguous, &fence); err == nil {
+		t.Fatal("accepted conflicting journal generations")
+	}
+	if err := json.Unmarshal(raw, &fence); err != nil {
+		t.Fatal(err)
+	}
+	rollback := load("rollback")
+	got, err := fence.CheckRecovery(obs.Live.Namespace, obs.Generation, load("previous"), load("transaction"), rollback, obs.Live.Listing)
+	if err != nil || got != want {
+		t.Fatal("readback", got, want, err)
+	}
+	return rollback
 }
 
 func runWriter(t *testing.T, twins bool) {
@@ -261,41 +315,46 @@ func runWriter(t *testing.T, twins bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	observe := func(reading liveReading, want string) {
-		t.Helper()
-		raw := encodeTest(t, fence)
-		ambiguous := bytes.Replace(raw, []byte("{"), []byte(`{"generation":0,`), 1)
-		var restoredFence ReadbackFence
-		if err := json.Unmarshal(ambiguous, &restoredFence); err == nil {
-			t.Fatal("accepted conflicting journal generations")
-		}
-		if err := json.Unmarshal(raw, &restoredFence); err != nil {
-			t.Fatal(err)
-		}
-		got, err := restoredFence.Observe(reading.Namespace, fresh.Generation, after.Listing, a.tx, reading.Listing)
-		if err != nil || got != want {
-			t.Fatal("readback", got, want, err)
-		}
-	}
-	observe(after, "previous")
-	if err := enc.Encode(a.tx); err != nil {
-		t.Fatal(err)
-	}
 	old, err := expectedBatch(previous)
 	if err != nil {
 		t.Fatal(err)
 	}
+	dir := t.TempDir()
+	write(dir+"/fence", encodeTest(t, fence))
+	write(dir+"/previous", after.Listing)
+	write(dir+"/transaction", a.tx)
+	write(dir+"/rollback", old)
+	checkSavedState(t, dir, recoveryObservation{after, fresh.Generation}, "previous")
+	if err := enc.Encode(a.tx); err != nil {
+		t.Fatal(err)
+	}
+	if err := enc.Encode("recover"); err != nil {
+		t.Fatal(err)
+	}
 	installed := listing()
-	observe(installed, "candidate")
+	reader := exec.CommandContext(ctx, exe, "-test.run=^TestSingleWriter$")
+	reader.Dir, reader.Env = dir, []string{"ACL_TEST_RECOVER=1"}
+	reader.Stdin = bytes.NewReader(encodeTest(t, recoveryObservation{installed, fresh.Generation}))
+	data, err := reader.CombinedOutput()
+	var rollback []byte
+	if err != nil || json.NewDecoder(bytes.NewReader(data)).Decode(&rollback) != nil || !bytes.Equal(rollback, old) {
+		t.Fatalf("fresh recovery reader: %v %s", err, data)
+	}
+	if side, err := fence.CheckRecovery(installed.Namespace, fresh.Generation, after.Listing, a.tx, a.tx, installed.Listing); err == nil || side != "" {
+		t.Fatal("accepted candidate as rollback", side)
+	}
 	third := bytes.Replace(installed.Listing, []byte("42002"), []byte("42003"), 1)
 	if _, err := decodeTable(third, true); err != nil || bytes.Equal(third, installed.Listing) {
 		t.Fatal("third policy fixture", err)
 	}
-	if side, err := fence.Observe(installed.Namespace, fresh.Generation, after.Listing, a.tx, third); err == nil || side != "" {
+	if side, err := fence.CheckRecovery(installed.Namespace, fresh.Generation, after.Listing, a.tx, rollback, third); err == nil || side != "" {
 		t.Fatal("unexpected third policy", side)
 	}
+	if err := enc.Encode(rollback); err != nil {
+		t.Fatal(err)
+	}
 	restored := listing()
-	observe(restored, "previous")
+	checkSavedState(t, dir, recoveryObservation{restored, fresh.Generation}, "previous")
 	if restored.Namespace != before.Namespace || CheckReadback(old, restored.Listing) != nil {
 		t.Fatal("rollback")
 	}

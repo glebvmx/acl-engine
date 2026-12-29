@@ -12,7 +12,9 @@ import (
 const execImports = `-- SPDX-License-Identifier: Apache-2.0
 from Prim.Native.String use String
 from Rattle.check_acl.crate.proofs.Execution use
-  Frame, Base, Code, branch, leave, verdict, jump, guarded, unconditional, run, execute, ordered, same_trace, agrees
+  Frame, Base, Code, branch, leave, verdict, jump, guarded, unconditional, run, execute, ordered, same_trace, agrees,
+  lower, compiled_first, outcome, walk, compile, result, default_drop, finish
+from Rattle.check_acl.crate.proofs.Profile use Key, Entry, winner
 from Rattle.check_acl.crate.proofs.Interfaces use pair, any_side, other, named, in_zone, no_side
 from Rattle.check_acl.crate.proofs.Network use header_ok
 from std.Bool use Bool, true, false
@@ -37,15 +39,38 @@ type program struct {
 	v      inventory
 	order  []*chain
 	chains map[string]*chain
+	acl    []entry // non-nil for a single dual-stack ACL, including an empty one
 }
 type event struct {
 	base, chain string
 	index       int
 }
 
+// Lower just the selected input, forward or output hook. Keep every rule
+// position, including guards that cannot match this direction or family.
+func aclProgram(v inventory, hook string, rows []any) program {
+	require(len(rows) <= 128, "rule limit")
+	c := &chain{name: "acl", hook: hook, policy: "drop", family: "inet"}
+	p := program{v: v, order: []*chain{c}, chains: map[string]*chain{c.name: c}, acl: make([]entry, len(rows))}
+	for i, row := range rows {
+		p.acl[i] = parseEntry(v, row, i)
+		op := "drop"
+		if p.acl[i].allow {
+			op = "accept"
+		}
+		c.code = append(c.code, instruction{op: op, guard: &p.acl[i]})
+	}
+	return p
+}
+
 func parseProgram(d documents) (program, flow) {
-	snapshot := fields(document(d["snapshot"]), "interfaces chains")
+	snapshot := fields(document(d["snapshot"]), "interfaces", "chains acl")
 	p := program{v: inventoryOf(snapshot["interfaces"]), chains: map[string]*chain{}}
+	require(len(snapshot) == 2, "expected either chains or acl")
+	if acl, ok := snapshot["acl"]; ok {
+		f := parseFlow(p.v, document(d["query"]))
+		return aclProgram(p.v, directions[path(f.i, f.o)], array(acl)), f
+	}
 	chains := array(snapshot["chains"])
 	require(len(chains) <= 32, "chain limit")
 	total := 0
@@ -234,6 +259,11 @@ func (p program) normalize(d documents, f flow, name string) (string, map[event]
 			return rest
 		}
 		fallback := id(event{base.name, base.name, -1})
+		if p.acl != nil {
+			for i := range p.acl {
+				id(event{base.name, base.name, i})
+			}
+		}
 		body := code(base)
 		schedule = append(schedule, format("record { family = %d; hook = %d; priority = %d; policy = %t; event = %d; body = %s }", base.version, slices.Index(hooks, base.hook)+1, base.priority+1<<31, base.policy == "accept", fallback, body))
 	}
@@ -248,6 +278,32 @@ func (p program) normalize(d documents, f flow, name string) (string, map[event]
 	}
 	return strings.Join(lines, "\n") + "\n", ids
 }
+
+// Check the entire emitted body against the recursive lowering, then
+// bind its decision and trace to the first matching source rule.
+func (p program) checkACL(name, observed string) string {
+	if p.acl == nil {
+		return ""
+	}
+	var entries []string
+	for _, r := range p.acl {
+		entries = append(entries, r.term())
+	}
+	return format(`
+abbrev pub %[1]s_rules : List Entry
+%[1]s_rules = %[2]s
+abbrev %[1]s_key : Key
+%[1]s_key = record { zones = %[1]s_packet.zones; path = %[1]s_packet.path; family = %[1]s_packet.header.family }
+pub %[1]s_lowered : %[1]s_bases ≡
+  record { family = 0; hook = %[3]d; priority = 2147483648; policy = false; event = 0; body = lower 0 %[1]s_rules } ∷ []
+%[1]s_lowered = refl
+pub %[1]s_first : outcome (winner %[1]s_key %[1]s_packet.header.packet 0 %[1]s_rules) ≡ %[4]s
+%[1]s_first = refl
+pub %[1]s_tree : walk %[1]s_packet (compile (lower 0 %[1]s_rules) (result default_drop) (result (finish true))) ≡ %[4]s
+%[1]s_tree = compiled_first %[1]s_key %[1]s_packet.header.packet 0 %[1]s_rules ∙ %[1]s_first
+`, name, list(entries), slices.Index(hooks, p.order[0].hook)+1, observed)
+}
+
 func executionProposal(d documents) proposal {
 	p, f := parseProgram(d)
 	actual, trace := p.evaluate(f)
@@ -262,7 +318,7 @@ func executionProposal(d documents) proposal {
 		details = append(details, row)
 	}
 	result := format("record { accept = %t; trace = %s }", actual == "accept", intsTerm(ids))
-	claim := execImports + term + format(`
+	claim := execImports + term + p.checkACL("model", result) + format(`
 pub valid : header_ok model_packet.header ≡ true
 valid = refl
 pub sorted : ordered model_packet 0 0 model_bases ≡ true
@@ -276,9 +332,14 @@ matches_query = refl
 `, result, result, actual == f.expected)
 	q, input := parseProgram(d)
 	submitted, _ := q.normalize(d, input, "input")
-	link := execImports + `from Rattle.check_acl.crate.proofs.Certificate use
-  model_packet, model_bases, model_labels, model_inventory, model_hashes, model_expected, observed, reference, matches_query
-` + submitted + equalities("input", "model", "_packet", "_bases", "_labels", "_inventory", "_hashes", "_expected") + format(`
+	symbols := "model_packet, model_bases, model_labels, model_inventory, model_hashes, model_expected, observed, reference, matches_query"
+	bind := equalities("input", "model", "_packet", "_bases", "_labels", "_inventory", "_hashes", "_expected")
+	if p.acl != nil {
+		symbols += ", model_rules"
+		bind += equalities("input", "model", "_rules")
+	}
+	link := execImports + "from Rattle.check_acl.crate.proofs.Certificate use " + symbols + "\n" +
+		submitted + q.checkACL("input", result) + bind + format(`
 pub bound : ordered input_packet 0 0 input_bases ≡ true
 bound = refl
 pub checked : run input_packet input_bases ≡ %s

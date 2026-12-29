@@ -11,13 +11,13 @@ from Rattle.check_acl.crate.proofs.Forwarding use
 // FORWARD runs after destination translation and before source translation.
 // On a reply the inverse source translation has already taken place.
 func (c choice) forwardLegs() (flow, flow) {
-	require(c.kind != "redirect" && c.original.i != c.original.o, "expected a forwarded mapping")
+	require(c.kind != "redirect" && c.original.i != c.original.o && c.restored.i != c.restored.o, "expected a forwarded mapping")
 	out := c.original
 	if c.dnat() {
 		out = c.translated
 	}
 	back := out
-	back.i, back.o = out.o, out.i
+	back.i, back.o = c.restored.i, c.restored.o
 	back.point = reverse(out.point)
 	return out, back
 }
@@ -31,7 +31,7 @@ func forwardModel(d documents, name string) string {
 	for i, c := range mappings(v, d["bindings"]) {
 		k := format("%s_choice_%d", name, i)
 		refs = append(refs, k)
-		term += format("abbrev pub %s : Choice\n%s = record { kind = %s; path = pair %d %d; original = %s; address = %s; port = %s }\n", k, k, c.kind, c.original.i, c.original.o, c.original.packet(), c.target, c.port)
+		term += c.term(k)
 		out, back := c.forwardLegs()
 		term += format("pub %s_out : (original_leg %s).header ≡ %s\n%s_out = refl\n", k, k, out.header(), k)
 		term += format("pub %s_back : (return_leg %s).header ≡ %s\n%s_back = refl\n", k, k, back.header(), k)
@@ -59,6 +59,7 @@ func forwardingProposal(d documents) proposal {
 			len(b.outputs) == 1 && b.outputs[0] == back.o, "ambiguous or inconsistent forwarding route")
 		paths = append(paths, object{
 			"kind": c.kind, "protocol": out.proto, "iif": v.label(out.i), "oif": v.label(out.o),
+			"reply_iif": v.label(back.i), "reply_oif": v.label(back.o),
 			"original": describe(c.original.point), "translated": describe(c.translated.point),
 			"forward": describe(out.point), "reply": describe(back.point),
 			"route_index": a.index, "reply_route_index": b.index,
@@ -92,7 +93,7 @@ approved = approve_forward snapshot snapshot_table snapshot_choices routes_ok re
 		claim += format("pub exact : witness ≡ (%s snapshot_choice_%d).header\nexact = refl\n", leg, at)
 		path := format("snapshot_choice_%d.path", at)
 		if view == 2 {
-			path = format("pair %s.outgoing %s.incoming", path, path)
+			path = format("snapshot_choice_%d.return_path", at)
 		}
 		claim += format("pub exact_path : context ≡ %s\nexact_path = refl\n", path)
 		claim += `pub denied : Protected snapshot snapshot_table snapshot_choices → ⊥

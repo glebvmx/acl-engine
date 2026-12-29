@@ -7,7 +7,7 @@ from std.List use List, [], ◌∷◌
 from std.Path use refl, sym, ◌≡◌, ◌∙◌
 from Rattle.rattle_net_acl.specs use Packet
 from Rattle.check_acl.crate.proofs.Profile use Policy, audit
-from Rattle.check_acl.crate.proofs.Interfaces use Context, pair
+from Rattle.check_acl.crate.proofs.Interfaces use Context
 from Rattle.check_acl.crate.proofs.Coverage use clean
 
 pub data Kind : Type 0 where
@@ -20,6 +20,7 @@ pub record Choice : Type 0 where
   pub kind : Kind
   pub original : Packet
   pub path : Context
+  pub return_path : Context
   pub address : ℕ
   pub port : ℕ
 
@@ -70,7 +71,7 @@ sticky first later = refl
 
 abbrev pub safe : Policy → Choice → Bool
 safe s c = clean (audit s c.path 4 (translated c)) &&
-    clean (audit s (pair c.path.outgoing c.path.incoming) 4 (reply c))
+    clean (audit s c.return_path 4 (reply c))
 
 abbrev pub check : Policy → List Choice → Bool
 check s [] = true

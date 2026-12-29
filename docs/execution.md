@@ -10,6 +10,21 @@ Build the [Go command](go.md#commands) once and set `RATTLE_ROOT` as described i
 
 In the [example](../examples/hooks.json), the operator [expects](../examples/hooks-query.json) a forwarded UDP packet to be accepted. The early inet base accepts it. A later IPv4 base jumps to `inspect`, which goes to `finish`. The return skips the rest of `inspect` and resumes in `late`. Rule 1 there drops the packet. The command returns FAIL (exit 1) with the query, selected path, final verdict, trace and proof references. Use the same snapshot and query to reproduce it. MATCH (0) means the observed verdict matched the expected verdict for this packet. UNKNOWN (2) includes invalid input, exhausted limits or missing proof.
 
+## Compile a dual-stack ACL
+
+Supply a snapshot containing `interfaces` and `acl`. The latter uses the ordered rules of the [dual-stack profile](profile.md). For a query the verifier selects input, forward or output from the interface pair. It builds one inet chain at priority zero with a drop policy. Each source rule becomes one guarded accept or drop. Do not mix `acl` and `chains` in a snapshot.
+
+```sh
+.work/acl execution examples/acl-chain.json examples/acl-query.json >.work/acl-trace.json
+.work/acl recheck execution examples/acl-chain.json examples/acl-query.json .work/acl-trace.json
+```
+
+The [example ACL](../examples/acl-chain.json) and [IPv6 query](../examples/acl-query.json) return MATCH at zero-based rule 2. Rule 0 is IPv4. Rule 1 denies WAN traffic. The packet arrives on LAN. An explicit denial also reports its rule index. A default denial has a null index.
+
+[Execution.antt](../checks/proofs/Execution.antt) proves `first_match` by induction over the source entries. The theorem `compiled_first` carries this result to the decision tree. Event 0 represents implicit deny. Event `i + 1` identifies source position `i`. Each certificate checks the whole generated body against this construction, including branches skipped by the query. [TestProfileLowering](../control/execution_test.go) changes a skipped IPv4 verdict in both proof inputs and requires rejection.
+
+These theorems concern normalized entries, a complete packet and the generated chain. The JSON decoder and correspondence to Linux are tested separately. MATCH answers one query. Use `profile` for a policy change over the whole modeled domain.
+
 ## Supported program
 
 Provide `interfaces` as in the dual-stack profile and a `chains` array. Each chain has a globally unique `name`, a `family` of ip, ip6 or inet, and ordered `rules`. Names are 1–31 ASCII alphanumeric characters or underscores and cannot start with a digit. A base additionally specifies a `hook`, signed 32-bit integer `priority` and `policy` of accept or drop. The model uses one global schedule for the supplied filter chains.

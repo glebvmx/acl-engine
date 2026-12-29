@@ -86,16 +86,31 @@ func serveEndpoint(t *testing.T, run command, ns, subnet string) {
 	}
 	enc, dec := json.NewEncoder(os.Stdout), json.NewDecoder(os.Stdin)
 	var start string
-	if enc.Encode(ns) != nil || dec.Decode(&start) != nil || start != "start" {
+	if enc.Encode(ns) != nil || dec.Decode(&start) != nil || (start != "start" && start != "split") {
 		t.Fatal("endpoint setup")
 	}
 	host := subnet + ".2"
 	run(nil, "ip", "addr", "add", host+"/24", "dev", "edge")
 	run(nil, "ip", "link", "set", "edge", "up")
 	run(nil, "ip", "route", "add", "default", "via", subnet+".1")
+	if start == "split" {
+		alternate := "10.0.1.2"
+		if host == wanIP {
+			alternate = "203.0.113.2"
+		}
+		run(nil, "ip", "addr", "add", alternate+"/24", "dev", "alt")
+		run(nil, "ip", "link", "set", "alt", "up")
+		if err := os.WriteFile("/proc/sys/net/ipv4/conf/alt/rp_filter", []byte("2\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	ports := map[int]*net.UDPConn{}
 	for _, port := range []int{42000, 42001, 43000} {
-		ports[port] = udpSocket(t, host, port)
+		bind := host
+		if start == "split" && host == wanIP && port == 42001 {
+			bind = "203.0.113.2"
+		}
+		ports[port] = udpSocket(t, bind, port)
 		defer ports[port].Close()
 	}
 	if enc.Encode("ready") != nil {
@@ -134,7 +149,7 @@ func serveEndpoint(t *testing.T, run command, ns, subnet string) {
 	}
 }
 
-func startEndpoint(t *testing.T, ctx context.Context, run command, link, subnet string) endpoint {
+func startEndpoint(t *testing.T, ctx context.Context, run command, link, subnet string, split bool) endpoint {
 	t.Helper()
 	parent, e := os.Readlink("/proc/self/ns/net")
 	if e != nil {
@@ -183,7 +198,19 @@ func startEndpoint(t *testing.T, ctx context.Context, run command, link, subnet 
 	run(nil, "ip", "link", "set", "edge", "netns", pid)
 	run(nil, "ip", "addr", "add", subnet+".1/24", "dev", link)
 	run(nil, "ip", "link", "set", link, "up")
-	if enc.Encode("start") != nil || next() != "ready" {
+	start := "start"
+	if split {
+		start = "split"
+		extra, address := "lan1", "10.0.1.1/24"
+		if link == "wan0" {
+			extra, address = "wan1", "203.0.113.1/24"
+		}
+		run(nil, "ip", "link", "add", extra, "type", "veth", "peer", "name", "alt")
+		run(nil, "ip", "link", "set", "alt", "netns", pid)
+		run(nil, "ip", "addr", "add", address, "dev", extra)
+		run(nil, "ip", "link", "set", extra, "up")
+	}
+	if enc.Encode(start) != nil || next() != "ready" {
 		t.Fatal("endpoint failed")
 	}
 	return func(r request) string {
@@ -211,6 +238,18 @@ func TestNetworkModels(t *testing.T) {
 		})
 	}
 }
+
+func TestSplitForwarding(t *testing.T) {
+	if testing.Short() {
+		t.Skip("requires Linux network namespaces")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+	for _, target := range []string{"split0", "split1"} {
+		runIsolated(t, ctx, kernelCase{Mode: target}, "Completed isolated network checks "+target)
+	}
+}
+
 func testNetwork(t *testing.T, ctx context.Context, run command, mode string) {
 	switch mode {
 	case "profile":
@@ -220,8 +259,9 @@ func testNetwork(t *testing.T, ctx context.Context, run command, mode string) {
 		probeWire(t, ctx, run)
 		return
 	}
-	lan := startEndpoint(t, ctx, run, "lan0", "192.0.2")
-	wan := startEndpoint(t, ctx, run, "wan0", "198.51.100")
+	split := mode == "split0" || mode == "split1"
+	lan := startEndpoint(t, ctx, run, "lan0", "192.0.2", split)
+	wan := startEndpoint(t, ctx, run, "wan0", "198.51.100", split)
 	if err := os.WriteFile("/proc/sys/net/ipv4/ip_forward", []byte("1\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -230,6 +270,8 @@ func testNetwork(t *testing.T, ctx context.Context, run command, mode string) {
 		probeHooks(t, run, lan, wan)
 	case "forwarding":
 		probeForwarding(t, run, lan, wan)
+	case "split0", "split1":
+		probeSplitPath(t, run, lan, wan, mode == "split1")
 	case "tracking":
 		probeTracking(t, run, lan, wan)
 	case "dnat42000", "dnat42001":
@@ -273,7 +315,9 @@ func datagram(i, o int, src string, sport int, dst string, port int) flow {
 func probeProfile(t *testing.T, run command) {
 	link := "lo"
 	for i, name := range []string{"approved", "rejected"} {
-		v, sets := networkPolicies(docsFor(t, "profile", "current", "profile-"+name, "profile-operator"), false)
+		d := docsFor(t, "profile", "current", "profile-"+name, "profile-operator")
+		v, sets := networkPolicies(d, false)
+		chain := aclProgram(v, "input", array(document(d["candidate"])))
 		run([]byte(fmt.Sprintf(`
 table inet profile {
   chain gate {
@@ -296,6 +340,14 @@ table inet profile {
 				winner := 3
 				if r != nil {
 					winner = r.index
+				}
+				action, trace := chain.evaluate(f)
+				index := winner
+				if r == nil {
+					index = -1
+				}
+				if len(trace) != 1 || trace[0].index != index || (action == "accept") != (r != nil && r.allow) {
+					t.Fatal("lowered chain differs from profile", name, dev, addr, trace, action)
 				}
 				expected := counters(run)
 				if len(expected) != 4 {
