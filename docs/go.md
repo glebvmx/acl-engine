@@ -179,7 +179,7 @@ The full command also checks the [original source archives](../control/archive_t
 
 ## Checked volumes
 
-On the development branch, use the same three files as for `verify`.
+Use the same three files as for `verify`.
 
 ```sh
 .work/acl measure examples/current.json examples/candidate.json examples/operator.json

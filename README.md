@@ -2,7 +2,7 @@
 
 **Check a firewall change before applying it.** Rattle ACL Engine compares ordered IPv4 policies, finds newly permitted traffic and checks the candidate against constraints controlled by the operator. The Go API and CLI use Rattle and AnTT for checked decisions and counterexamples.
 
-[Try the CLI](#try-the-example) · [Go API](docs/go.md#one-snapshot-for-two-checks) · [Rattle core](#use-the-library) · [Proofs](docs/verification.md) · [Linux integration](docs/linux.md) · [Release notes](docs/release-v0.0.4.md) · [Roadmap](ROADMAP.md)
+[Try the CLI](#try-the-example) · [Go API](docs/go.md#one-snapshot-for-two-checks) · [Rattle core](#use-the-library) · [Proofs](docs/verification.md) · [Linux integration](docs/linux.md) · [Release notes](docs/release-v0.0.5.md) · [Roadmap](ROADMAP.md)
 
 ![HTTPS policy change with 256 proposed destinations. Only 192.0.2.10 is authorized. The other 255 addresses violate the policy.](docs/https.svg)
 
@@ -23,7 +23,7 @@ An operator authorizes HTTPS from `198.51.100.0/24` to **one server**. The candi
 
 Use Go 1.22 or newer on Linux from a repository checkout. The [Go command](docs/go.md) and engine use the standard library. The diagnostic command needs only the compiled Go executable.
 
-This checkout pairs **Rattle ACL Engine 0.0.5 (development)** with **rattle_net_acl 0.0.2**. The latest [engine release is 0.0.4](docs/release-v0.0.4.md). When switching to this checkout, refresh the proof sources and live approvals together. CLI verification reports now use [schema v2](docs/go.md#verification-reports).
+[Rattle ACL Engine 0.0.5](docs/release-v0.0.5.md) uses **rattle_net_acl 0.0.2**. When upgrading, refresh the proof sources and live approvals together. CLI verification reports now use [schema v2](docs/go.md#verification-reports).
 
 ```sh
 mkdir -p .work

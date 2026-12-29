@@ -6,7 +6,7 @@ The public target is `@rattle_net_acl//:rattle_net_acl`. It contains the [Rattle
 
 ## Install version 0.0.2
 
-Pin the [standalone release asset](https://github.com/glebvmx/rattle-acl-engine/releases/download/v0.0.2/rattle_net_acl-0.0.2.tar.gz) in the root module's `MODULE.bazel`. Supply the [pinned Rattle toolchain](verification.md#verify-locally) separately. The asset matches the [archive in Git](../dist/rattle_net_acl-0.0.2.tar.gz). Both Engine 0.0.3 and [Engine 0.0.4](release-v0.0.4.md) use this core.
+Pin the [standalone release asset](https://github.com/glebvmx/rattle-acl-engine/releases/download/v0.0.2/rattle_net_acl-0.0.2.tar.gz) in the root module's `MODULE.bazel`. Supply the [pinned Rattle toolchain](verification.md#verify-locally) separately. The asset matches the [archive in Git](../dist/rattle_net_acl-0.0.2.tar.gz). Engine versions [0.0.3](release-v0.0.3.md), [0.0.4](release-v0.0.4.md) and [0.0.5](release-v0.0.5.md) use this core.
 
 ```starlark
 bazel_dep(name = "rattle")

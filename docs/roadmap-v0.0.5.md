@@ -2,7 +2,7 @@
 
 [Main roadmap](../ROADMAP.md) · [Evidence and limits](review-v0.0.5.md) · [Previous checklist](roadmap-v0.0.4.md)
 
-These checks cover the development checkout. A tick identifies an implemented check. Acceptance of any revision still requires the evidence in E3, including the [CI run for that commit](https://github.com/glebvmx/rattle-acl-engine/actions/workflows/ci.yml). This checklist does not issue an approval or publish a package.
+These checks cover the [Engine 0.0.5 sources](release-v0.0.5.md). A tick identifies an implemented check. Acceptance of any revision still requires the evidence in E3, including the [CI run for that commit](https://github.com/glebvmx/rattle-acl-engine/actions/workflows/ci.yml). This checklist does not issue an approval or publish a package.
 
 - [x] **A1** Bind each rejected output to a selected route and its packet context. Reject aligned off-path substitutions.
 - [x] **A2** Require every named test result in the full run. Reject omissions, skips and failures even after log rehashing.
