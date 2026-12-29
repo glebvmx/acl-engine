@@ -14,6 +14,7 @@ flock -n 8 || { echo "Test suite is already running" >&2; exit 73; }
 export CGO_ENABLED=0 GOTOOLCHAIN=local GOPROXY=off GOWORK=off GOFLAGS= GOENV=off
 run_control() (
     cd control
+    unset ACL_RECOVERY_ROLE
     go vet ./...
     # The CLI and library both exercise the same exclusive proof workspace.
     go test -p 1 -count=1 -v "$@" ./...
@@ -27,6 +28,12 @@ exec 9>.work/verify.lock
 flock -n 9 || { echo "Verification is already running" >&2; exit 73; }
 if [[ ${1:-} == --netns ]]; then
     rm -f -- .work/full-e2e.sha256 .work/e2e.sha256
+    ACL_QEMU=${ACL_QEMU:-$(command -v qemu-system-x86_64 || true)}
+    if [[ $ACL_QEMU != /* || ! -x $ACL_QEMU || ! -f $ACL_QEMU ]]; then
+        echo "Power-cut check requires an absolute ACL_QEMU or qemu-system-x86_64 in PATH" >&2
+        exit 1
+    fi
+    export ACL_QEMU
 fi
 source scripts/toolchain.sh
 if [[ ${1:-} == --local ]]; then
@@ -130,7 +137,7 @@ trap - EXIT
 
 flock -u 9
 if [[ ${1:-} != --netns ]]; then
-    run_control -skip '^Test(LiveApproval|BackendRoundtrip|SingleWriter|CounterApproval|NetworkModels|SplitForwarding|Traffic|LocalVerifier|EdgeRollbackAndBudget)$'
+    run_control -skip '^Test(LiveApproval|BackendRoundtrip|SingleWriter|CounterApproval|NetworkModels|SplitForwarding|Traffic|LocalVerifier|EdgeRollbackAndBudget|RecoveryConsumer)$'
 else
     ACL_REQUIRE_HISTORY=1 run_control 2>&1 | tee .work/control-go.log
     flock -n 9 || { echo "Verification workspace busy after Go checks" >&2; exit 73; }
@@ -153,9 +160,13 @@ else
         TestRecommendationSnapshot TestCompilerProvenance TestExecutionReportOwnership TestGatewayBoundary \
         TestEngineSnapshot TestEngineBoundary TestEngineCLI TestRecheckCLI TestReadbackFence TestMeasuredChanges \
         TestReadbackJournal TestMeasuredRecheck TestRecheckDrift TestForwarding TestForwardingLimits \
-        TestProfileLowering TestSplitForwarding; do
+        TestProfileLowering TestSplitForwarding TestRecoveryConsumer; do
         grep -q "^--- PASS: $test (" .work/control-go.log || { echo "Missing PASS for $test" >&2; exit 1; }
     done
+    grep -q '^    --- PASS: TestRecoveryConsumer/power-cut (' .work/control-go.log || {
+        echo "Missing guest power-cut check" >&2
+        exit 1
+    }
     for test in profile execution tracking dnat42000 dnat42001 routing forwarding wire; do
         grep -q "^    --- PASS: TestNetworkModels/$test (" .work/control-go.log || {
             echo "Missing PASS for TestNetworkModels/$test" >&2

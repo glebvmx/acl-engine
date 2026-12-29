@@ -25,6 +25,10 @@ A host with interface-specific rules needs separate coverage for every ingress c
 3. **Apply and observe.** Save an authenticated recovery checkpoint before submitting the exact atomic batch. Keep the lock through readback and generation update. On a lost response, compare the kernel listing, journal and durable state with both revisions before any retry. Stop on an ambiguous result.
 4. **Confirm or recover.** Require independent reachability probes and explicit confirmation bound to that revision and deadline. On timeout or failed checks, restore the checkpoint through the protected writer and verify both policy and management reachability. Recovery must work without the agent, verifier or log exporter.
 
+## Recovery in the test environment
+
+The [recovery tests](backend.md#recovery-tests) integrate a consumer, interrupt the writer after readback, isolate a TCP client on a second link and boot a guest twice across an abrupt power cut. The return path fails while the ACL still matches. The test supervisor controls the fixture and its independent rollback authority.
+
 ## Remaining platform tests
 
 The [namespace tests](linux.md) exercise isolated Linux behavior. Each target still needs an authenticated exporter and independent comparison with its installed rules. Exercise stale authority, a competing writer, changed operator policy, loss of the reverse path, process death between apply and persistence, reboot before confirmation, damaged checkpoints and a full journal. Test containment under load and restrict access to packet evidence. Until these tests and the platform's own review pass, keep the integration advisory and outside the commit path.

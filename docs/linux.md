@@ -73,7 +73,7 @@ export RATTLE_ROOT=/path/to/rattle/rattle
 ./scripts/verify.sh --netns
 ```
 
-The run invalidates its previous completion marker before testing. It publishes `.work/full-e2e.sha256` atomically after verifying the inputs were stable and both `TestLocalVerifier` and `TestEdgeRollbackAndBudget` passed. The marker covers the source manifest, proof manifest and full Go log. A skipped integration test leaves no completion marker.
+The run invalidates its previous completion marker before testing. It publishes `.work/full-e2e.sha256` atomically after verifying the inputs were stable and all required tests passed, including `TestLocalVerifier`, `TestEdgeRollbackAndBudget` and [`TestRecoveryConsumer/power-cut`](backend.md#recovery-tests). The marker covers the source manifest, proof manifest and full Go log. A skipped integration test leaves no completion marker.
 
 The [integration test](../control/verify_test.go) sends the exact bytes returned by Go to an [isolated Go test process](../control/kernel_test.go). The harness checks the approved fixture, then injects a missing chain into the final command of a test-only batch. The rejected batch must leave the old table and handles intact. A valid replacement must pass kernel readback. Restoring the saved default-deny batch must recover the previous ACL semantics. Counters and kernel handles can change on successful replacement.
 

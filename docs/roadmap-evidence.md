@@ -27,7 +27,7 @@ The version labels below identify development milestones. The new commands are a
 | v0.8.0 and v0.9.0 | [Compile the IPv6 example](execution.md#compile-a-dual-stack-acl) | The result identifies rule 2. Altering an earlier IPv4 branch in both generated modules fails the structural check even when the query cannot reach it. The profile fixture compares Go execution with Linux counters. |
 | v0.10.0 through v0.12.0 | [TestSplitForwarding](../control/topology_test.go) and [TestForwarding](../control/forwarding_test.go) | Each DNAT destination uses its own output. The two established replies follow the same asymmetric return path. A changed filter blocks only the second reply. The proof identifies allocation 1 and the missing management permit. |
 
-The compiler proof covers every normalized entry list. The Linux observations cover the tested packets. The writer remains alive during checkpoint recovery. To extend these results to an installation, repeat the [platform tests](gateway.md#remaining-platform-tests) against an authenticated snapshot with a separate management endpoint.
+The compiler proof covers every normalized entry list. The Linux observations cover the tested packets. The lost-response case keeps the writer alive. The [four recovery checks](backend.md#recovery-tests) also cover the public API, writer death, TCP return-path failure and an abrupt guest power cut. To extend these results to an installation, repeat the [platform tests](gateway.md#remaining-platform-tests) against an authenticated snapshot with a separate management endpoint.
 
 ## Tracked forwarding
 
@@ -46,11 +46,11 @@ Use the pinned compiler with the [local setup](verification.md#verify-locally). 
 ```sh
 ./scripts/verify.sh --netns
 sha256sum -c .work/full-e2e.sha256 .work/e2e.sha256 .work/proofs.sha256
-grep -E 'PASS: Test(MeasuredChanges|MeasuredRecheck|RecheckCLI|RecheckDrift|ReadbackJournal|ReadbackFence|SingleWriter|CounterApproval|NetworkModels|ProfileLowering|SplitForwarding)' .work/control-go.log
+grep -E 'PASS: Test(MeasuredChanges|MeasuredRecheck|RecheckCLI|RecheckDrift|ReadbackJournal|ReadbackFence|RecoveryConsumer|SingleWriter|CounterApproval|NetworkModels|ProfileLowering|SplitForwarding)' .work/control-go.log
 ```
 
 The [portable CI job](../.github/workflows/ci.yml) exercises the short Go cases and original archives. The full suite additionally checks the proofs, rejects false claims and runs the isolated kernel tests. An old receipt, missing case, failure or skip leaves verification incomplete.
 
 ## What remains outside these checks
 
-A deployment still needs authenticated collection of live state, crash-safe storage, confirmation from an independent management endpoint and demonstrated recovery after loss of power. See the [platform checklist](gateway.md#remaining-platform-tests). Separate proofs for execution, connection tracking, translation and routing do not compose into a proof of a live multi-table installation. Such a request must remain outside the transaction API.
+A deployment still needs authenticated collection of live state, checks on its actual storage and management endpoint, and a recovery exercise on the intended hardware. See the [platform checklist](gateway.md#remaining-platform-tests). Separate proofs for execution, connection tracking, translation and routing do not compose into a proof of a live multi-table installation. Such a request must remain outside the transaction API.

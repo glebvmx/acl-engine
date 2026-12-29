@@ -87,6 +87,8 @@ The [classifier](src/lib.rt) validates the full rule list and returns the decisi
 
 The [versioned nftables backend](docs/backend.md) verifies an entire running snapshot and issues a single-use local approval for the supported IPv4 input profile. The backend, Linux fixtures and Go adapter are separate from the library target.
 
+The [recovery tests](docs/backend.md#recovery-tests) drive the public Go API through an interrupted write, a failed TCP return path and a virtual power cut. The full run uses disposable namespaces and a private guest disk.
+
 The [Go engine](control/verify.go) generates its own certificate and binding, then invokes the pinned AnTT checker. Its [tests](docs/go.md#verification) exercise the entire path through kernel readback and rollback. It checks proof files at verification time and rechecks the three input files and batch digest at handoff. An unchanged input can return the same batch more than once. This path has no live ruleset or generation check. See the [Linux and rollback guide](docs/linux.md) for the caller's responsibilities.
 
 ## Scope and limits
