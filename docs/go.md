@@ -133,7 +133,13 @@ ACL_REQUIRE_HISTORY=1 scripts/verify.sh --go
 scripts/verify.sh --netns
 ```
 
-The script runs Go packages serially because both the CLI and the library use the same exclusive proof workspace. Use `go test -p 1` for direct multi-package runs. The first command builds the Rattle consumers and runs vet and offline checks. The second runs all Go tests, including [kernel transactions](../control/kernel_test.go), reusing the built wire probe. It requires user and network namespaces, `unshare`, `ip`, `ping` and `nft`. The [traffic test](../control/traffic_test.go) checks permitted and denied TCP, UDP and ICMP and confirms a counter increment at the expected rule. The tests exercise a rejected batch, kernel readback, successful replacement and rollback for 0 → 1 → 0, 0 → 9 → 0, 2 → 3 → 2 and 128 → 131 → 128 rules. The 1,024-rule example first exhausts the default budget, then succeeds with an explicit 5,000,000-unit budget.
+The script runs Go packages serially because both the CLI and the library use the same exclusive proof workspace. Use `go test -p 1 -timeout=20m` for direct multi-package runs. The 20-minute limit applies to each test package. Individual proof builds still have a 90-second deadline.
+
+The first command builds the Rattle consumers and runs vet and offline checks. The second runs Go tests including [kernel transactions](../control/kernel_test.go), reusing the built wire probe. It requires user and network namespaces, `unshare`, `ip`, `ping` and `nft`.
+
+To include the three [guest power cuts](backend.md#recovery-tests) in `--go`, set `ACL_QEMU` to the absolute path of a trusted QEMU executable. With that variable unset, `--go` omits the guest tests. The full `--netns` run can also find `qemu-system-x86_64` on PATH and requires all three guest checks to pass.
+
+The [traffic test](../control/traffic_test.go) checks permitted and denied TCP, UDP and ICMP and confirms a counter increment at the expected rule. The tests exercise a rejected batch, kernel readback, successful replacement and rollback for 0 → 1 → 0, 0 → 9 → 0, 2 → 3 → 2 and 128 → 131 → 128 rules. The 1,024-rule example first exhausts the default budget, then succeeds with an explicit 5,000,000-unit budget.
 
 The benchmark measures the Go semantic comparison of normalized inputs. The generator and policy sizes are fixed in the test. The [lookup comparison](verification.md#lookup-measurements) measures per-packet Rattle classification. See [scaling](scaling.md) for the separate proof benchmark.
 

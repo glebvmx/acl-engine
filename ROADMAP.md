@@ -2,7 +2,7 @@
 
 [Project](README.md) · [Verification guide](docs/verification.md) · [Contributing](CONTRIBUTING.md)
 
-[Engine 0.0.3](docs/release-v0.0.3.md) brings together the Go verifier, CLI and proof workspace. The [standalone core](MODULE.bazel) remains at **0.0.2**. Repository checklists and development milestones have their own numbering. Read the [engine release notes](docs/release-v0.0.3.md) for the scope of the source distribution.
+[Engine 0.0.4](docs/release-v0.0.4.md) adds checked IPv4 measurements, report verification, tracked forwarding and recovery checks to [Engine 0.0.3](docs/release-v0.0.3.md). The [standalone core](MODULE.bazel) remains at **0.0.2**. Repository checklists and development milestones have their own numbering.
 
 **Core releases** · [v0.0.2](https://github.com/glebvmx/rattle-acl-engine/releases/tag/v0.0.2) · [Release checklist and evidence](docs/roadmap-v0.0.2.md) · [v0.0.1 review](docs/review-v0.0.1.md)
 

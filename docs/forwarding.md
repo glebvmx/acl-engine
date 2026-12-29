@@ -6,7 +6,7 @@ A filter at FORWARD sees destination translation before it sees source translati
 
 ## Run the example
 
-Use the development checkout and the [pinned verifier](verification.md#verify-locally). From the repository root run
+Use the [Engine 0.0.4 checkout](release-v0.0.4.md) and the [pinned verifier](verification.md#verify-locally). From the repository root run
 
 ```sh
 set -- examples/tracking-current.json examples/tracking-approved.json examples/tracking-operator.json \

@@ -99,6 +99,16 @@ func TestReplayCLI(t *testing.T) {
 	if !reflect.DeepEqual(first, second) || !reflect.DeepEqual(second, third) {
 		t.Fatal(first, second, third)
 	}
+	// Keep the inputs and witness intact. Only the Coverage.antt digest
+	// comes from v0.0.3, where the same profile produced a valid FAIL.
+	first["coverage_sha256"] = "da21bda1603933ce5c1dcf3e1bd551079c66a29198b0fa0d42fe8da3b39162f8"
+	old := tempJSON(t, encode(t, first))
+	if got := command(t, 2, "replay", input[0], input[1], input[2], old); got["reason"] != "stale model digest" {
+		t.Fatal(got)
+	}
+	if got := command(t, 2, "recheck", "profile", input[0], input[1], input[2], old); got["reason"] != "report differs from fresh verification" {
+		t.Fatal(got)
+	}
 	for i, path := range input {
 		b, err := os.ReadFile(path)
 		if err != nil {

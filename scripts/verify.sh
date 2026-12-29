@@ -17,7 +17,8 @@ run_control() (
     unset ACL_RECOVERY_ROLE
     go vet ./...
     # The CLI and library both exercise the same exclusive proof workspace.
-    go test -p 1 -count=1 -v "$@" ./...
+    # The serial proof and guest tests can exceed Go's 10-minute package limit.
+    go test -p 1 -timeout=20m -count=1 -v "$@" ./...
 )
 # The Go-only entry point never produces a full-suite receipt.
 if [[ ${1:-} == --go ]]; then
