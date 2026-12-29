@@ -19,7 +19,7 @@ NR == FNR {
     if (last != NR-1 || NF != 3 || $2 != pkg[++packages] || $3 !~ /^[0-9]+[.][0-9]+s$/)
         failed = 1
 }
-/^ *--- PASS: Test/ {
+/^ *--- PASS: Test[A-Za-z0-9_]+(\/[A-Za-z0-9_-]+)* \([0-9]+[.][0-9][0-9]s\)$/ {
     depth = split($3, parts, "/") - 1
     if (index($0, "--- PASS: " $3 " (") == 1 + 4 * depth)
         seen[$3] = 1

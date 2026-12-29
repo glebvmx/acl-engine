@@ -9,7 +9,7 @@ This review starts from [the 0.0.4 sources](https://github.com/glebvmx/rattle-ac
 | ID | Reproduction and expected observation |
 | --- | --- |
 | A1 | [TestRouteWitness](../control/paths_test.go) replaces the selected `tun0` with `tun1` in both terms. [Routing](../checks/proofs/Routing.antt) rejects the off-path output. The multipath tests retain valid violations and all-safe decisions. |
-| A2 | [Required results](../scripts/required-tests.txt) retain all 145 names from the 0.0.4 full log, including 16 drift and readback results missing from its script gate. This cycle adds 58 names. The [gate](../scripts/check-results.sh) checks both package summaries, 85 top-level tests and 118 named subtests, including each readback fence and all twelve input drift cases. Its self-test drops each result in turn, truncates package output and injects failures and skips. |
+| A2 | [Required results](../scripts/required-tests.txt) retain all 145 names from the 0.0.4 full log, including 16 drift and readback results missing from its script gate. This cycle adds 58 names. The [gate](../scripts/check-results.sh) checks both package summaries, 85 top-level tests and 118 named subtests, including each readback fence and all twelve input drift cases. Its self-test drops each result in turn, truncates individual PASS lines and package output, and injects failures and skips. |
 | A3 | [TestRecoveryJournal and TestRecoveryConsumer](../control/consumer_test.go) exercise the exact encoded limit, one byte over and an 819,200-byte listing. The oversized checkpoint fails before submission. |
 | B1 | [TestReceiptCompatibility](../control/verify_test.go) retains the original Go receipt. [CLI rechecks](../control/cmd/acl/recheck_test.go) reject changed model identities for PASS and FAIL. Use the [migration instructions](go.md#verification-reports) for older reports. |
 | B2 | [TestAnalysisRecheck](../control/cmd/acl/recheck_test.go) reproduces equivalence, shadow, all-rule and removal reports. Changes to an index, witness, mapping or source during verification invalidate the comparison. No replay creates an approval. |
@@ -23,6 +23,19 @@ This review starts from [the 0.0.4 sources](https://github.com/glebvmx/rattle-ac
 | E1 | [TestRouteOrigin and TestRouteSelection](../control/paths_test.go) preserve the original row across sorting as Go re-parses the captured bytes, including two metrics for one output. A false source position fails. Equal ranks, tunnel loss, fallback and generation changes have separate checks. |
 | E2 | [Live component tests](../control/backend_test.go) change each core proof or compiler between check and use. Both approvals fail closed. [Backend events](../checks/proofs/Backend.antt) preserve the winning index, including explicit deny versus no match. Kernel counter checks are separate. |
 | E3 | Use the procedure below on one tree. Keep the independent review and [push CI run](https://github.com/glebvmx/rattle-acl-engine/actions/workflows/ci.yml) tied to the same published commit. |
+
+## Recorded run
+
+[Implementation commit d9fdb12](https://github.com/glebvmx/rattle-acl-engine/commit/d9fdb12f17e0a220ed339834a748e9b623f8ab8c) passed [push CI](https://github.com/glebvmx/rattle-acl-engine/actions/runs/52509137362) and an independent source review. The offline command passed 75 top-level tests. Both `--go` and `--netns` passed the 203 required results and the two package summaries, without failures or skips. Each run recovered all three interrupted guests. The interpreter block recorded only its initial control probe.
+
+The input manifest matched all 177 Git files. Seven proof artifacts matched the proof manifest. Removing each individual result or either package summary from a copy of the full log invalidated it. These SHA-256 digests identify the recorded run of the implementation commit. Recheck later revisions with their own receipts.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Input manifest | `b549ca10c7805a1dada3f53d90bbe65f8403cdfbaa0651b6e2bec4cf96472639` |
+| Proof manifest | `7139d9525dc08be2754faf6396df11101583f41d517798caef6a1503e4c47e09` |
+| Network run Go log | `0dcad5312f353b4eda2f76efa691687ce416e1f7cca738edf11dc39e4902149a` |
+| Full manifest | `2e8ee3fbfc1c0744538259272d8d1069828ff88a7c98f71b81c0720b96247371` |
 
 ## Reproduce acceptance
 
@@ -51,6 +64,7 @@ export LC_ALL=C
 test "$(git rev-parse HEAD)" = "$revision"
 test "$(git ls-remote --exit-code origin refs/heads/main | cut -f1)" = "$revision"
 printf '%s  .work/full-e2e.sha256\n' "$receipt" | sha256sum -c -
+sha256sum -c .work/full-e2e.sha256 .work/e2e.sha256 .work/proofs.sha256
 git ls-tree -r --name-only "$revision" | sort | while IFS= read -r path; do
     hash=$(git cat-file blob "$revision:$path" | sha256sum)
     printf '%s  ./%s\n' "${hash%% *}" "$path"
