@@ -76,7 +76,9 @@ func run(ctx context.Context, args []string, out io.Writer) int {
 	root := fs.String("root", ".", "repository root")
 	budget := fs.Int("budget", acl.DefaultBudget, "work units")
 	var generation, namespace uint64
-	if args[0] == "backend" || args[0] == "recheck" {
+	if args[0] == "backend" {
+		fs.Uint64Var(&generation, "generation", 0, "running configuration generation")
+	} else if args[0] == "recheck" {
 		// Preserve the backend flag's base-0 generation syntax on recheck.
 		positive := func(dst *uint64, base int) func(string) error {
 			return func(value string) error {
@@ -89,9 +91,7 @@ func run(ctx context.Context, args []string, out io.Writer) int {
 			}
 		}
 		fs.Func("generation", "original configuration generation", positive(&generation, 0))
-		if args[0] == "recheck" {
-			fs.Func("namespace", "original namespace for a counter report", positive(&namespace, 10))
-		}
+		fs.Func("namespace", "original namespace for a counter report", positive(&namespace, 10))
 	}
 	if fs.Parse(args[1:]) != nil {
 		return unknown(usage)

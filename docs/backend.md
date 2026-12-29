@@ -41,7 +41,7 @@ Save the original four files and the complete approval or rejection JSON. Supply
     examples/operator.json examples/backend-running.json .work/decision.json
 ```
 
-For a counter report, add `-namespace ID` before `backend` using the original positive decimal namespace ID. Both commands read generations using Go integer syntax. Use decimal without leading zeros to avoid octal interpretation. Each flag may appear only once. In Go call [`control.RecheckLive(ctx, root, files, namespace, reportPath, budget)`](../control/live_recheck.go) with `LiveFiles.Generation` set. Zero namespace in Go selects exact mode. The CLI requires omitting the flag for that mode.
+For a counter report, add `-namespace ID` before `backend` using the original positive decimal namespace ID. Both commands read generations using Go integer syntax. Use decimal without leading zeros to avoid octal interpretation. For compatibility, `backend` uses the last generation supplied. `recheck` rejects repeated generation or namespace flags. In Go call [`control.RecheckLive(ctx, root, files, namespace, reportPath, budget)`](../control/live_recheck.go) with `LiveFiles.Generation` set. Zero namespace in Go selects exact mode. The CLI requires omitting the flag for that mode.
 
 A match returns PASS (exit 0) or FAIL (exit 1). Any error, mismatch or limit returns an error in Go and UNKNOWN (exit 2) in the CLI. Each policy or operator file is limited to 1 MiB. The report and running listing are each limited to 4 MiB. Preserve the exact input bytes, including counter values. Only `CounterApproval.Consume` can accept a refreshed listing with increasing counters.
 

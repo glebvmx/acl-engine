@@ -28,7 +28,6 @@ func TestRecheckLiveCLI(t *testing.T) {
 		}
 	}
 	command(t, 2, "recheck", "-generation", "7", "backend", "missing", "paths")
-	command(t, 2, append([]string{"backend", "-generation", "7", "-generation", "8"}, files...)...)
 	command(t, 2, append([]string{"backend", "-generation", "8", "-namespace", "19"}, files...)...)
 	command(t, 2, "recheck", "-namespace", "1", "verify", "a", "b", "c", "report")
 	command(t, 2, "recheck", "-generation", "7", "verify", "a", "b", "c", "report")
@@ -42,7 +41,9 @@ func TestRecheckLiveCLI(t *testing.T) {
 			code, status = 1, "FAIL"
 		}
 		generation := []string{"010", "0x8"}[code]
-		first := command(t, code, append([]string{"backend", "-generation", generation}, files...)...)
+		// Backend keeps the last supplied generation. Recheck requires
+		// a single, independently supplied value for the saved report.
+		first := command(t, code, append([]string{"backend", "-generation", "7", "-generation", generation}, files...)...)
 		if first["snapshot"].(record)["generation"] != float64(8) {
 			t.Fatal("inconsistent generation", generation)
 		}

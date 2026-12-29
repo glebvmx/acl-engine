@@ -102,8 +102,19 @@ func TestConflictingObligations(t *testing.T) {
 			continue
 		}
 		measure, err := e.Measure(ctx, "..")
-		if err != nil || measure["impact"].(object)["violating"] != "1" || measure["counts"].(object)["unauthorized"] != "0" {
-			t.Fatal(measure, err)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := object{"unauthorized": "0", "missing_management": "0", "isolation_violation": "0"}
+		want[tc.reason] = "1"
+		counts := measure["counts"].(object)
+		for reason, n := range want {
+			if counts[reason] != n {
+				t.Fatalf("%s: measured %s = %v, want %s", tc.reason, reason, counts[reason], n)
+			}
+		}
+		if measure["impact"].(object)["violating"] != "1" {
+			t.Fatal("wrong union of violations", measure["impact"])
 		}
 		_, err = e.Verify(ctx, "..")
 		var rejection *Rejection
@@ -112,8 +123,8 @@ func TestConflictingObligations(t *testing.T) {
 		}
 		result := document(rejection.Report).(object)
 		hits := result["violations"].(object)
-		if len(hits) != 1 || hits[tc.reason] == nil {
-			t.Fatal(hits)
+		if !sameJSON(hits, document(encodeTest(t, d.Violations))) {
+			t.Fatal("checked witness differs from Compare", hits, d.Violations)
 		}
 		path := filepath.Join(t.TempDir(), "report")
 		write(path, rejection.Report)
