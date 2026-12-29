@@ -28,6 +28,18 @@ Use a canonical destination CIDR and unsigned 32-bit metric. A local route has a
 
 The second module binds the normalized table, packet, inventory, policies and input hashes. Go reads the documents again and retains the rows in source order. AnTT checks that `picked` on the ranked table equals the row at the reported zero-based index in the original order, including its source index, prefix, metric and active outputs. [TestRouteOrigin](../control/paths_test.go) swaps two routes with the same output and different metrics and checks that a stale index fails.
 
-Route collection, parsing, hashing and projection of link availability remain trusted. [TestRouteSelection and TestRouteValidation](../control/paths_test.go) cover local delivery, IPv6, stale generations, missing paths, ties and a forbidden multipath alternative. The [isolated router fixture](../control/topology_test.go) compares local delivery and kernel forwarding lookups as two IPIP links are withdrawn.
+Route collection, parsing, hashing and projection of link availability remain trusted. [TestRouteSelection and TestRouteValidation](../control/paths_test.go) cover local delivery, IPv6, stale generations, missing paths, ties and a forbidden multipath alternative. The [isolated IPv4 router fixture](../control/topology_test.go) checks a local route and compares kernel forwarding lookups as two IPIP links are withdrawn.
+
+## IPv6 fallback and multipath
+
+[TestIPv6RoutePolicy](../control/paths_test.go) adds an IPv6 UDP permit with a matching exception and forbids WAN egress. It checks the selected row in the original table, its metric and all active outputs.
+
+| Active routes | Selected row and metric | Required result |
+| --- | --- | --- |
+| Tunnel and default | Row 1, metric 5 | PASS through `tun1`. Removing the exception must yield FAIL for unauthorized access. |
+| Default only | Row 0, metric 1 | FAIL on `wan0` after withdrawal of row 1 |
+| Tunnel and WAN in one multipath row | Row 1, metric 5 | FAIL on `wan0`. Substituting `tun1` in the witness must fail proof checking. |
+
+Changing the generation in the query must invalidate each case. [TestNetworkModels/routing6](../control/topology_test.go) compares the primary and fallback devices with `ip -6 route get` in a fresh router namespace. A veth stands in for the tunnel device. This checks output selection only. The multipath case is model-only.
 
 Coverage is per submitted packet and pinned table. The profile excludes policy routing, marks, multiple tables, encapsulated traffic semantics, NAT and implicit route resolution. Tunnel link selection does not establish reachability at the remote endpoint. The limits are 12 interfaces, 256 total ACL rules, 1 MiB per input and a 90-second proof deadline.

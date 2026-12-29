@@ -134,6 +134,11 @@ func TestBatchRemoval(t *testing.T) {
 		func(r *Removal) { r.Final = append(bytes.Clone(r.Final), ' ') },
 		func(r *Removal) { r.Binding = one.Binding },
 		func(r *Removal) { r.Certificate = lost.Certificate },
+		func(r *Removal) { r.Schema = equivalenceSchema },
+		func(r *Removal) { r.Coverage = "" },
+		func(r *Removal) { r.Model = r.Sets },
+		func(r *Removal) { r.Sets = r.Model },
+		func(r *Removal) { r.RemovalModel = r.Coverage },
 	} {
 		copy := zero
 		change(&copy)
@@ -163,8 +168,42 @@ func TestBatchRemoval(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	models := filepath.Join(copy.root, "checks", "proofs")
+	if err := os.MkdirAll(models, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"Coverage.antt", "Input.antt", "PacketSets.antt", "Removal.antt"} {
+		data, err := os.ReadFile(filepath.Join(zero.root, "checks", "proofs", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(models, name), data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if _, err := copy.Recommend(ctx, path, []int{0}); err != nil {
 		t.Fatal(err)
+	}
+	t.Run("model-drift", func(t *testing.T) {
+		for _, name := range []string{"Coverage", "Input", "PacketSets", "Removal"} {
+			model := filepath.Join(models, name+".antt")
+			raw, err := os.ReadFile(model)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(model, append(raw, ' '), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if b, err := copy.Recommend(ctx, path, []int{0}); b != nil || err == nil || err.Error() != "proof model changed: "+name {
+				t.Fatal("stale recommendation", name, err)
+			}
+			if err := os.WriteFile(model, raw, 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
+	if _, err := copy.Recommend(ctx, path, []int{0}); err != nil {
+		t.Fatal("restored model files", err)
 	}
 	if err := os.WriteFile(filepath.Join(store, zero.Binding+".antt"), []byte("changed"), 0600); err != nil {
 		t.Fatal(err)

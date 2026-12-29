@@ -1,12 +1,13 @@
 -- SPDX-License-Identifier: Apache-2.0
 -- The prefix contains every rule strictly before the selected rule.
-from Prim.Native.Nat use ℕ, ◌+◌
+from Prim.Native.Nat use ℕ, ◌+◌, ◌/◌, ◌^◌, ◌-◌
+from native.Bool use eqb, leb, ltb
 from std.Bool use Bool, true, false, not, cond, ◌&&◌, ◌||◌
 from std.List use List, [], ◌∷◌
 from std.Option use Option, none, some
 from std.Path use refl, ◌≡◌
 from Rattle.rattle_net_acl.specs use
-  Rule, Packet, Decision, policy_ok, matches, first, classify
+  Rule, Packet, Decision, packet_ok, policy_ok, matches, first, classify
 from Rattle.check_acl.crate.proofs.Coverage use IPv4, Preserved
 from Rattle.check_acl.crate.proofs.PacketSets use Equivalent
 
@@ -126,3 +127,98 @@ removal f valid full p h =
   let v = first_valid p 0 (without f) in
   let eq = removal_index f valid full p h in
   (grind_qf (h.4), grind_qf (h.4), grind_qf)
+
+-- Direct certificates for a list of disjoint rules and partial overlaps.
+-- These are sufficient tests. Inconclusive cases use the individual proofs.
+
+abbrev different : ℕ → ℕ → ℕ → ℕ → Bool
+different a k b j = eqb k j && not (eqb (a / 2 ^ (32 - k)) (b / 2 ^ (32 - j)))
+
+abbrev separated : Rule → Rule → Bool
+separated r s = not (eqb r.protocol s.protocol) ||
+  (not (eqb r.protocol 1) &&
+    (ltb r.dport_hi s.dport_lo || ltb s.dport_hi r.dport_lo ||
+     ltb r.sport_hi s.sport_lo || ltb s.sport_hi r.sport_lo)) ||
+  different r.src r.src_prefix s.src s.src_prefix ||
+  different r.dst r.dst_prefix s.dst s.dst_prefix
+
+no_hit : (p : Packet) (r s : Rule) → matches p r ≡ true →
+    separated r s ≡ true → matches p s ≡ false
+no_hit p r s h apart = grind_qf
+
+abbrev apart : Rule → List Rule → Bool
+apart r [] = true
+apart r (s ∷ ss) = separated r s && apart r ss
+
+no_earlier : (p : Packet) (r : Rule) (rs : List Rule) → matches p r ≡ true →
+    apart r rs ≡ true → earlier p rs ≡ false
+no_earlier p r [] hit ok = refl
+no_earlier p r (s ∷ ss) hit ok =
+  grind_qf (no_hit p r s hit grind_qf, no_earlier p r ss hit grind_qf)
+
+abbrev bounded : Packet → Bool
+bounded p = leb p.src 4294967295 && leb p.dst 4294967295 &&
+    leb p.sport 65535 && leb p.dport 65535 && packet_ok p
+
+in_domain : (p : Packet) → bounded p ≡ true → IPv4 p
+in_domain p h = (grind_qf, grind_qf, grind_qf, grind_qf, grind_qf)
+
+wins : (p : Packet) (i : ℕ) (rs : List Rule) (t : Rule) (tail : List Rule) →
+    earlier p rs ≡ false → matches p t ≡ true →
+    (first p i (append rs (t ∷ tail))).index ≡ some (i + count rs)
+wins p i [] t tail miss hit = grind_qf
+wins p i (s ∷ ss) t tail miss hit =
+  grind_qf (wins p (i + 1) ss t tail grind_qf hit)
+
+pub data Label : Type 0 where
+  clear : Label
+  mixed : Packet → Packet → Label
+
+abbrev check_label : Focus → Label → Bool
+check_label f clear = apart f.target f.prefix
+check_label f (mixed b l) =
+  bounded b && bounded l && matches b f.target && matches l f.target &&
+  earlier b f.prefix && not (earlier l f.prefix)
+
+abbrev meaning : Focus → Label → Type 0
+meaning f clear = Clear f
+meaning f (mixed b l) = Partial f b l
+
+label_ok : (f : Focus) (s : Label) → check_label f s ≡ true →
+    policy_ok (original f) ≡ true → meaning f s
+label_ok f clear h ok = λ p v hit. no_earlier p f.target f.prefix hit h
+label_ok f (mixed b l) h ok =
+  (in_domain b grind_qf, grind_qf, grind_qf, in_domain l grind_qf, grind_qf,
+   grind_qf, grind_qf (wins l 0 f.prefix f.target f.suffix grind_qf grind_qf))
+
+-- Both lists must end together. snoc preserves original prefix order.
+abbrev focus : List Rule → Rule → List Rule → Focus
+focus a t b = record { prefix = a; target = t; suffix = b }
+
+abbrev pub scan : List Rule → List Rule → List Label → Bool
+scan a [] [] = true
+scan a [] (_ ∷ _) = false
+scan a (_ ∷ _) [] = false
+scan a (r ∷ rs) (l ∷ ls) =
+  check_label (focus a r rs) l && scan (append a (r ∷ [])) rs ls
+
+abbrev pub Correct : List Rule → List Rule → List Label → Type 0
+Correct a [] [] = true ≡ true
+Correct a [] (_ ∷ _) = ⊥
+Correct a (_ ∷ _) [] = ⊥
+Correct a (r ∷ rs) (l ∷ ls) =
+  meaning (focus a r rs) l × Correct (append a (r ∷ [])) rs ls
+
+snoc : (a : List Rule) (r : Rule) (rs : List Rule) →
+    append (append a (r ∷ [])) rs ≡ append a (r ∷ rs)
+snoc [] r rs = refl
+snoc (x ∷ xs) r rs = grind_qf (snoc xs r rs)
+
+pub certify_list : (a rs : List Rule) (ls : List Label) →
+    policy_ok (append a rs) ≡ true → scan a rs ls ≡ true → Correct a rs ls
+certify_list a [] [] ok h = refl
+certify_list a [] (_ ∷ _) ok h = grind_qf
+certify_list a (_ ∷ _) [] ok h = grind_qf
+certify_list a (r ∷ rs) (l ∷ ls) ok h =
+  (label_ok (focus a r rs) l grind_qf ok,
+   certify_list (append a (r ∷ [])) rs ls (grind_qf (snoc a r rs)) grind_qf)

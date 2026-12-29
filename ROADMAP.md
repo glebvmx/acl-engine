@@ -2,6 +2,8 @@
 
 [Project](README.md) · [Verification guide](docs/verification.md) · [Contributing](CONTRIBUTING.md)
 
+[**Engine 0.0.6 development**](docs/roadmap-v0.0.6.md) · [Evidence and limits](docs/review-v0.0.6.md). The 15 checks cover grouped shadow proofs, analytical report identity, interrupted checkpoint creation and the nine bounded milestones.
+
 [**Engine 0.0.5**](docs/release-v0.0.5.md) · [15 verification criteria](docs/roadmap-v0.0.5.md) · [Evidence and remaining limits](docs/review-v0.0.5.md). The nine milestones marked *Checked within limits* retain their scope.
 
 Engine 0.0.5 adds [whole-ACL shadow checks](docs/go.md#check-every-rule), more [report comparisons](docs/go.md#recheck-a-report) and [versioned verification reports](docs/go.md#verification-reports). [Engine 0.0.4](docs/release-v0.0.4.md) added checked IPv4 measurements, report verification, tracked forwarding and recovery checks to [Engine 0.0.3](docs/release-v0.0.3.md). The [standalone core](MODULE.bazel) remains at **0.0.2**. Repository checklists and development milestones have their own numbering.
@@ -33,7 +35,7 @@ The [Go control plane](docs/go.md) handles policy comparison, proof generation, 
 | v0.1.0 | IPv4 and port predicates | Checked | [CIDR and interval contracts](src/lib.rt) agree with the [mathematical model](specs/Lib.antt). |
 | v0.2.0 | Ordered classifier | Checked | [Loop invariants](proofs/Invariants.antt) connect the implementation to first-match semantics, including implicit deny. |
 | v0.3.0 | Packet sets | Checked | [Set laws](checks/proofs/PacketSets.antt) cover permit sets and disjoint changes. [Coverage](checks/proofs/Coverage.antt) handles split trees. |
-| v0.4.0 | Semantic diff and equivalence | Checked within limits | [Access equivalence](docs/verification.md#check-access-equivalence) and [single-rule shadowing](docs/verification.md#check-one-rule-for-shadowing) have certificates. [Checked IPv4 volumes](docs/go.md#checked-volumes) distinguish a changed winner from changed access. |
+| v0.4.0 | Semantic diff and equivalence | Checked within limits | [Access equivalence](docs/verification.md#check-access-equivalence) and [whole-policy shadowing](docs/go.md#check-every-rule) have certificates. [Checked IPv4 volumes](docs/go.md#checked-volumes) distinguish a changed winner from changed access. |
 | v0.5.0 | Change verification | Checked within limits | [Certificates](checks/proofs/Certificate.antt), [counterexamples](checks/proofs/Counterexample.antt) and [input equality](checks/proofs/Input.antt) cover the normalized model. [Recheck](docs/go.md#recheck-a-report) verifies saved decisions and the union of violating packets. |
 | v0.6.0 | Optimized classifier | Checked | [Shared validation and indexed lookups](docs/verification.md#indexed-lookups) preserve the full decision. [AnTT proof](proofs/Indexed.antt) and [EDGE-IN comparison](control/fixtures_test.go). |
 | v0.7.0 | Control-plane integration | Checked within limits | [Go adapter and isolated rollback](docs/linux.md#go-control-plane) cover the supported IPv4 table. [Recovery checks](docs/backend.md#uncertain-transaction-outcomes) validate the rollback batch before submission and after a lost response. The [consumer test](control/consumer_test.go) kills the writer before confirmation and restores access from a separate supervisor. |
@@ -134,6 +136,6 @@ For each extension, publish the model, AnTT claims and limits, a working verifie
 - [x] Bind model, profile, toolchain, operator inputs, running state, candidate, transaction and proofs to one result. Reject stale, replayed or incomplete evidence.
 - [x] Run the end-to-end matrix with mutation, budget exhaustion, drift, atomic replacement, failed application and rollback. Document the trusted boundary and measured limits.
 
-The [four recovery checks](docs/backend.md#recovery-tests) exercise the consuming API, writer death, independent TCP reachability and a cold boot from a private ext4 disk. Both interruption tests now cover the points before submission, before readback and before confirmation. The peer checks both the protected and removed TCP services. They cover the supported IPv4 input table on the test system. A deployment must still validate its own management service, writer and storage.
+The [four recovery checks](docs/backend.md#recovery-tests) exercise the consuming API, writer death, independent TCP reachability and a cold boot from a private ext4 disk. Writer and guest interruptions cover five points from file sync through readback. The peer checks both the protected and removed TCP services. They cover the supported IPv4 input table on the test system. A deployment must still validate its own management service, writer and storage.
 
 The consuming control plane owns operator authentication, live snapshots, exclusive commit, recovery and the agent interface. The library supplies checked decisions and diagnostics. A profile covers only the semantics it declares.

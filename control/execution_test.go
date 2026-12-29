@@ -37,6 +37,73 @@ func hookProbes() []hookProbe {
 	return probes
 }
 
+// Independent expectations for the proof trace and the Linux counter deltas.
+// Each step names a chain and its winning rule or policy, then its operation.
+type hookTuple struct {
+	family int
+	path   string
+	port   int
+}
+
+type hookExpected struct{ verdict, steps string }
+
+var hookMatrix = map[hookTuple]hookExpected{
+	{4, "input", 42000}:   {"accept", "before.policy/accept local.0/accept"},
+	{4, "input", 42001}:   {"drop", "before.policy/accept local.policy/drop"},
+	{6, "input", 42000}:   {"drop", "before.policy/accept local.policy/drop"},
+	{6, "input", 42001}:   {"drop", "before.policy/accept local.policy/drop"},
+	{4, "output", 42000}:  {"accept", "send.0/return send.policy/accept after.policy/accept"},
+	{4, "output", 42001}:  {"accept", "send.0/return send.policy/accept after.policy/accept"},
+	{6, "output", 42000}:  {"accept", "send.0/return send.policy/accept after.policy/accept"},
+	{6, "output", 42001}:  {"accept", "send.0/return send.policy/accept after.policy/accept"},
+	{4, "forward", 42000}: {"accept", "before.policy/accept early.0/accept late.0/jump inspect.0/goto finish.0/return late.policy/accept after.policy/accept"},
+	{4, "forward", 42001}: {"drop", "before.policy/accept early.0/accept late.0/jump inspect.0/goto finish.0/return late.1/drop"},
+	{6, "forward", 42000}: {"drop", "before.policy/accept early.0/accept only6.policy/drop"},
+	{6, "forward", 42001}: {"drop", "before.policy/accept early.0/accept only6.policy/drop"},
+}
+
+func (h hookProbe) key() hookTuple { return hookTuple{h.family, h.path, h.port} }
+
+func completeHooks(probes []hookProbe) bool {
+	seen := map[hookTuple]bool{}
+	for _, h := range probes {
+		if _, ok := hookMatrix[h.key()]; !ok || seen[h.key()] {
+			return false
+		}
+		seen[h.key()] = true
+	}
+	return len(seen) == 12 && len(hookMatrix) == len(seen)
+}
+
+func TestHookMatrix(t *testing.T) {
+	rows := hookProbes()
+	if !completeHooks(rows) {
+		t.Fatal("incomplete hook matrix", rows)
+	}
+	for i := range rows {
+		missing := append(append([]hookProbe{}, rows[:i]...), rows[i+1:]...)
+		if completeHooks(missing) || completeHooks(append(missing, missing[0])) || completeHooks(append(rows, rows[i])) {
+			t.Fatal("accepted missing or duplicate hook", rows[i])
+		}
+	}
+}
+
+func checkHookTrace(t *testing.T, h hookProbe, verdict string, trace []object) {
+	t.Helper()
+	want := hookMatrix[h.key()]
+	var steps []string
+	for _, event := range trace {
+		rule := "policy"
+		if event["rule"] != nil {
+			rule = format("%d", event["rule"])
+		}
+		steps = append(steps, format("%s.%s/%s", event["chain"], rule, event["op"]))
+	}
+	if verdict != want.verdict || strings.Join(steps, " ") != want.steps {
+		t.Fatal(h.key(), verdict, steps, "expected", want)
+	}
+}
+
 func (h hookProbe) docs(t *testing.T) documents {
 	d := hookDocs(t)
 	d["query"] = encodeTest(t, object{"src": h.src, "dst": h.dst, "iif": h.iif, "oif": h.oif,
@@ -139,6 +206,7 @@ func TestHookVisibility(t *testing.T) {
 	if len(trace) != 5 || trace[0]["op"] != "continue" || trace[4]["hook"] != "postrouting" {
 		t.Fatal(trace)
 	}
+	var checked []hookProbe
 	for _, h := range hookProbes() {
 		status := "FAIL"
 		if h.path == "output" || h.family == 4 && h.port == 42000 {
@@ -146,6 +214,7 @@ func TestHookVisibility(t *testing.T) {
 		}
 		p := modelCase(t, "execution", h.docs(t), status)
 		trace := p.report["trace"].([]object)
+		checkHookTrace(t, h, str(p.report["verdict"]), trace)
 		var chain string
 		step := len(trace) - 1
 		var rule any
@@ -169,6 +238,10 @@ func TestHookVisibility(t *testing.T) {
 		if step < 0 || step >= len(trace) || trace[step]["base"] != chain || trace[step]["rule"] != rule {
 			t.Fatal(h, trace)
 		}
+		checked = append(checked, h)
+	}
+	if !completeHooks(checked) {
+		t.Fatal("incomplete proof coverage", checked)
 	}
 }
 func TestExecutionValidation(t *testing.T) {

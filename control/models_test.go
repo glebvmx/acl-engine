@@ -50,7 +50,7 @@ func rejectModel(t *testing.T, mode string, d documents, budget int) {
 		t.Fatalf("%s accepted malformed input", mode)
 	}
 }
-func rejectProof(t *testing.T, p proposal, claim, link string) {
+func rejectProof(t *testing.T, p proposal, claim, link string, diagnostics ...string) {
 	t.Helper()
 	if testing.Short() {
 		return
@@ -65,6 +65,11 @@ func rejectProof(t *testing.T, p proposal, claim, link string) {
 	if err != nil || !strings.Contains(string(log), ".antt:") {
 		t.Fatal("no proof diagnostics", err)
 	}
+	for _, want := range diagnostics {
+		if !strings.Contains(string(log), want) {
+			t.Fatalf("expected rejection at %q, see proof-error.log", want)
+		}
+	}
 }
 func mutate(t *testing.T, p proposal, from, to string) {
 	t.Helper()
@@ -78,15 +83,36 @@ func TestProfileDigests(t *testing.T) {
 		d := docsFor(t, "profile", "current", c.candidate, "profile-operator")
 		p := modelCase(t, "profile", d, c.status)
 		for _, key := range []string{"current", "candidate", "operator"} {
-			original := d[key]
-			d[key] = append(d[key], ' ')
-			fresh, err := generate(context.Background(), "profile", d, DefaultBudget)
-			if err != nil || fresh.report["status"] != c.status || fresh.claim == p.claim || fresh.binding == p.binding {
-				t.Fatal(key, c.status, "expected distinct proof documents and identical verdict", err)
-			}
-			rejectProof(t, p, p.claim, fresh.binding)
-			d[key] = original
+			t.Run(c.status+"-"+key, func(t *testing.T) {
+				original := d[key]
+				defer func() { d[key] = original }()
+				d[key] = append(original, ' ')
+				fresh := modelCase(t, "profile", d, c.status)
+				if fresh.claim == p.claim || fresh.binding == p.binding {
+					t.Fatal("input bytes did not change both proof documents")
+				}
+				rejectProof(t, p, p.claim, fresh.binding, "bound_hashes")
+				rejectProof(t, fresh, fresh.claim, p.binding, "bound_hashes")
+			})
 		}
+	}
+}
+
+func TestProfileZoneChange(t *testing.T) {
+	d := docsFor(t, "profile", "current", "profile-approved", "profile-operator")
+	rows := array(document(d["candidate"]))
+	// Pin the IPv6 permit to the original device. Required access follows
+	// the LAN zone, even when its physical interface changes.
+	rows[2].(object)["iif"] = "name:lan0"
+	d["candidate"] = encodeTest(t, rows)
+	modelCase(t, "profile", d, "PASS")
+	op := document(d["operator"]).(object)
+	op["interfaces"] = object{"lan0": "WAN", "wan0": "LAN"}
+	d["operator"] = encodeTest(t, op)
+	p := modelCase(t, "profile", d, "FAIL")
+	w := p.report["violations"].(object)["missing_management"].(object)
+	if w["iif"] != "name:wan0" || w["family"] != 6 || w["direction"] != "input" || w["dport"] != uint64(42000) {
+		t.Fatal(w)
 	}
 }
 

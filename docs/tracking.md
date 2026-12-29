@@ -15,14 +15,14 @@ The first candidate stops accepting new sessions. The second also blocks the req
 
 Each of current, candidate, exceptions, management and forbidden contains exactly the six keys below. Each value is an array of [rules](profile.md#inputs-and-meaning). An empty array means implicit deny. Addresses, ports and interfaces describe the packet at the filter in its observed direction. The operator specifies which existing flows must remain permitted, including any required replies.
 
-| Key | Observation |
-| --- | --- |
-| new | First packet of a flow or original traffic before a reply |
-| established_original | Traffic in the original direction after a reply |
-| established_reply | Reverse traffic for a tracked flow, including the first reply |
-| related_original | An associated error in the original direction |
-| related_reply | An associated error in the reply direction |
-| invalid | No usable connection direction |
+| Key | Observation | AnTT counterexample | Isolated Linux observation |
+| --- | --- | --- | --- |
+| `new` | First packet of a flow or original traffic before a reply | Unauthorized permit | New UDP tuple, including unsolicited reverse traffic |
+| `established_original` | Traffic in the original direction after a reply | Missing management access | Original datagram after a reply |
+| `established_reply` | Reverse traffic for a tracked flow, including the first reply | Missing management access | First reply and replies across policy changes |
+| `related_original` | An associated error in the original direction | Unauthorized ICMP permit | Model only |
+| `related_reply` | An associated error in the reply direction | Unauthorized ICMP permit | ICMP destination-unreachable drop counter |
+| `invalid` | No usable connection direction | Unauthorized permit | Model only |
 
 The [operator document](../examples/tracking-operator.json) must declare the exact assumptions. Include existing entries, allow expiry, exclude untracked and offloaded traffic, disable helpers and limit related events to associated ICMP errors. These assumptions are external obligations. The checker conservatively tests every supported header within each observation, even if some combinations may never occur. It does not infer direction from addresses. Missing observations or assumptions, unsupported features and incomplete certificates yield UNKNOWN.
 
@@ -34,6 +34,8 @@ The theorem `cover` requires one complete preservation proof per observation. Th
 
 [TestTrackingRefutations](../control/network_limits_test.go) builds a separate AnTT counterexample for each of the six views. Removing an established direction breaks required management access. The other cases add an unauthorized permit, using ICMP for related errors. Each subtest calls `Recheck` in tracking mode to reproduce FAIL and requires rejection after changing only the saved state or direction.
 
-The model trusts classification by the tracking subsystem. It does not implement TCP sequence checks, helper expectations, NAT or packet reassembly. [TestNetworkModels/tracking](../control/topology_test.go) compares received packets and state/direction counters across two atomic filter replacements in one isolated router namespace. It covers unsolicited reverse traffic, new traffic, the first reply, subsequent traffic in both directions and a deliberately broken replacement. A UDP datagram to a closed port also triggers a real ICMP destination-unreachable reply. The router must count and deny it as RELATED in the reply direction. **Only the model covers `related_original` and `invalid`.**
+The model trusts classification by the tracking subsystem. It does not implement TCP sequence checks, helper expectations, NAT or packet reassembly.
+
+[TestNetworkModels/tracking](../control/topology_test.go) checks the four Linux observations above and their order in one isolated router namespace. After establishing a UDP flow on port 42000, the test replaces the filter three times. The approved policy preserves both directions, the broken policy drops replies, and restoring the approved policy permits replies again. A new tuple on port 42001 must stay blocked under all three replacements. The test compares UDP delivery with direction-specific counter changes. For a UDP datagram sent to a closed port under the initial policy, a dedicated counter must record the router dropping an ICMP destination-unreachable reply as RELATED.
 
 The checker accepts up to 256 rules total, 12 named interfaces and 1 MiB per input. It divides the work budget equally among the six views, with at most 2,048 leaves per view and one 90-second proof deadline. The default budget is 1,000,000 and the maximum is 10,000,000.

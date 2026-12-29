@@ -1,14 +1,14 @@
 -- SPDX-License-Identifier: Apache-2.0
 -- Check nonempty cuts and evaluate the exact integer sum for each predicate.
-from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌*◌, ◌≤◌, ◌<◌
-from native.Nat use add-mul, mul-add
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌*◌, ◌≤◌, ◌<◌
+from native.Nat use add-mul, mul-add, add-zero, add-suc, mul-zero, mul-suc, one-mul, zero-mul
 from native.Bool use eqb, leb, ltb
 from std.Bool use Bool, true, false, cond, not, ◌&&◌, ◌||◌
 from std.Option use Option, none, some
 from std.Path use ◌≡◌, ap, ◌∙◌, refl, sym
-from Rattle.rattle_net_acl.specs use Packet, Audit, packet_ok
+from Rattle.rattle_net_acl.specs use Packet, Audit, packet_ok, IPv4, ipv4_packet_ok, ipv4_valid
 from Rattle.check_acl.crate.proofs.Coverage use
-  Span, span, Box, Inside, Policies, Axis, Tree, source, destination, source_port,
+  Span, span, In, Box, Inside, Policies, Axis, Tree, source, destination, source_port,
   destination_port, cut, leaf, root, corner, left, right, report, stable, audit_same, choose
 
 abbrev side : Axis → Box → Span
@@ -141,3 +141,193 @@ disjoint_cut source n b p l r = exclusive p.src n l.1.1 r.1.0
 disjoint_cut destination n b p l r = exclusive p.dst n l.2.1 r.2.0
 disjoint_cut source_port n b p l r = exclusive p.sport n l.3.1 r.3.0
 disjoint_cut destination_port n b p l r = exclusive p.dport n l.4.1 r.4.0
+
+-- Independent specification: sum a characteristic function once at each
+-- coordinate. This recursion knows nothing about policies or split trees.
+-- Keep the enumerator opaque so a concrete certificate never expands IPv4.
+enumerate : ℕ → ℕ → (ℕ → ℕ) → ℕ
+enumerate lo zero f = 0
+enumerate lo (suc n) f = enumerate lo n f + f (lo + n)
+
+plus_eq : {a b x y : ℕ} → a ≡ x → b ≡ y → a + b ≡ x + y
+plus_eq {a} {b} {x} {y} l r = ap (λ j. j + b) l ∙ ap (λ j. x + j) r
+
+shuffle : (a b c d : ℕ) → (a + b) + (c + d) ≡ (a + c) + (b + d)
+shuffle a b c d = omega
+
+assoc : (a b c : ℕ) → (a + b) + c ≡ a + (b + c)
+assoc a b c = omega
+
+-- A constant contribution k repeated n times.
+enumerate_const : (lo n : ℕ) (f : ℕ → ℕ) (k : ℕ) →
+    ((x : ℕ) → lo ≤ x → x < lo + n → f x ≡ k) → enumerate lo n f ≡ k * n
+unfolding enumerate
+enumerate_const lo zero f k e = sym (mul-zero k)
+enumerate_const lo (suc n) f k e =
+  plus_eq (enumerate_const lo n f k (λ x l h. e x l omega)) (e (lo + n) omega omega)
+  ∙ sym (mul-suc k n)
+
+-- Pointwise addition distributes over every outer coordinate.
+enumerate_add : (lo n : ℕ) (f g h : ℕ → ℕ) →
+    ((x : ℕ) → f x ≡ g x + h x) → enumerate lo n f ≡ enumerate lo n g + enumerate lo n h
+unfolding enumerate
+enumerate_add lo zero f g h eq = refl
+enumerate_add lo (suc n) f g h eq =
+  plus_eq (enumerate_add lo n f g h eq) (eq (lo + n))
+  ∙ shuffle (enumerate lo n g) (enumerate lo n h) (g (lo + n)) (h (lo + n))
+
+-- Adjacent half-open ranges are one enumeration, with no repeated endpoint.
+enumerate_append : (lo l r : ℕ) (f : ℕ → ℕ) →
+    enumerate lo (l + r) f ≡ enumerate lo l f + enumerate (lo + l) r f
+unfolding enumerate
+enumerate_append lo l zero f =
+  ap (λ j. enumerate lo j f) (add-zero l) ∙ sym (add-zero (enumerate lo l f))
+enumerate_append lo l (suc r) f =
+  ap (λ j. enumerate lo j f) (add-suc l r)
+  ∙ plus_eq (enumerate_append lo l r f) (ap f (sym (assoc lo l r)))
+  ∙ assoc (enumerate lo l f) (enumerate (lo + l) r f) (f ((lo + l) + r))
+
+abbrev sum : Span → (ℕ → ℕ) → ℕ
+sum s f = enumerate s.lo (width s) f
+
+sum_const : (s : Span) (f : ℕ → ℕ) (k : ℕ) →
+    ((x : ℕ) → In x s → f x ≡ k) → sum s f ≡ k * width s
+sum_const s f k eq =
+  enumerate_const s.lo (width s) f k (λ x l h. eq x (l, omega))
+
+sum_add : (s : Span) (f g h : ℕ → ℕ) →
+    ((x : ℕ) → f x ≡ g x + h x) → sum s f ≡ sum s g + sum s h
+sum_add s = enumerate_add s.lo (width s)
+
+split_sum : (s : Span) (n : ℕ) (f : ℕ → ℕ) → s.lo ≤ n → n < s.hi →
+    sum s f ≡ sum (span s.lo n) f + sum (span (n + 1) s.hi) f
+split_sum s n f lo hi =
+  let l = span s.lo n in
+  let r = span (n + 1) s.hi in
+  let start : s.lo + width l ≡ n + 1 = omega in
+  ap (λ j. enumerate s.lo j f) (split_width s n lo hi)
+  ∙ enumerate_append s.lo (width l) (width r) f
+  ∙ ap (λ j. sum l f + enumerate j (width r) f) start
+
+-- Four nested finite sums. Each tuple determines exactly one packet.
+abbrev point : Box → (Packet → ℕ) → ℕ → ℕ → ℕ → ℕ → ℕ
+point b f d s y x =
+  f (record { src = x; dst = y; protocol = b.protocol; sport = s; dport = d })
+
+abbrev addresses : Box → (Packet → ℕ) → ℕ → ℕ → ℕ → ℕ
+addresses b f d s y = sum b.src (point b f d s y)
+
+abbrev pairs : Box → (Packet → ℕ) → ℕ → ℕ → ℕ
+pairs b f d s = sum b.dst (addresses b f d s)
+
+abbrev ports : Box → (Packet → ℕ) → ℕ → ℕ
+ports b f d = sum b.sport (pairs b f d)
+
+abbrev grid : Box → (Packet → ℕ) → ℕ
+grid b f = sum b.dport (ports b f)
+
+-- Split only the affected coordinate and lift through outer sums.
+grid_cut : (a : Axis) (n : ℕ) (b : Box) (f : Packet → ℕ) →
+    (side a b).lo ≤ n → n < (side a b).hi →
+    grid b f ≡ grid (left a n b) f + grid (right a n b) f
+grid_cut source n b f lo hi =
+  let l = left source n b in
+  let r = right source n b in
+  sum_add b.dport (ports b f) (ports l f) (ports r f) (λ d.
+    sum_add b.sport (pairs b f d) (pairs l f d) (pairs r f d) (λ s.
+      sum_add b.dst (addresses b f d s) (addresses l f d s) (addresses r f d s) (λ y.
+        split_sum b.src n (point b f d s y) lo hi)))
+grid_cut destination n b f lo hi =
+  let l = left destination n b in
+  let r = right destination n b in
+  sum_add b.dport (ports b f) (ports l f) (ports r f) (λ d.
+    sum_add b.sport (pairs b f d) (pairs l f d) (pairs r f d) (λ s.
+      split_sum b.dst n (addresses b f d s) lo hi))
+grid_cut source_port n b f lo hi =
+  let l = left source_port n b in
+  let r = right source_port n b in
+  sum_add b.dport (ports b f) (ports l f) (ports r f) (λ d.
+    split_sum b.sport n (pairs b f d) lo hi)
+grid_cut destination_port n b f lo hi = split_sum b.dport n (ports b f) lo hi
+
+grid_const : (b : Box) (f : Packet → ℕ) (k : ℕ) →
+    ((p : Packet) → Inside p b → f p ≡ k) →
+    grid b f ≡ k * width b.src * width b.dst * width b.sport * width b.dport
+grid_const b f k eq =
+  let a = k * width b.src in
+  let z = a * width b.dst in
+  sum_const b.dport (ports b f) (z * width b.sport) (λ d hd.
+    sum_const b.sport (pairs b f d) z (λ s hs.
+      sum_const b.dst (addresses b f d s) a (λ y hy.
+        sum_const b.src (point b f d s y) k (λ x hx.
+          eq (record { src = x; dst = y; protocol = b.protocol; sport = s; dport = d })
+            (refl, hx, hy, hs, hd)))))
+
+abbrev bit : Bool → ℕ
+bit hit = cond hit 1 0
+
+bit_volume : (b : Box) (hit : Bool) →
+    bit hit * width b.src * width b.dst * width b.sport * width b.dport ≡ cond hit (volume b) 0
+bit_volume b true =
+  ap (λ k. k * width b.dst * width b.sport * width b.dport) (one-mul (width b.src))
+bit_volume b false =
+  ap (λ k. k * width b.dst * width b.sport * width b.dport) (zero-mul (width b.src))
+  ∙ ap (λ k. k * width b.sport * width b.dport) (zero-mul (width b.dst))
+  ∙ ap (λ k. k * width b.dport) (zero-mul (width b.sport))
+  ∙ zero-mul (width b.dport)
+
+-- The set argument may be any packet predicate. Each IPv4 header with
+-- a true predicate contributes one. ICMP has only the port pair (0, 0).
+abbrev weight : (Packet → Bool) → Packet → ℕ
+weight member p = cond (ipv4_packet_ok p) (bit (member p)) 0
+
+pub cardinality : (Packet → Bool) → ℕ
+cardinality member = grid (root 6 65535) (weight member) + grid (root 17 65535) (weight member)
+  + grid (root 1 0) (weight member)
+
+abbrev pub selected : (Audit → Bool) → Policies → Packet → Bool
+selected f c p = f (report c p)
+
+abbrev ValidBox : Box → Type 0
+ValidBox b = (p : Packet) → Inside p b → IPv4 p
+
+-- Every point of a checked child is also a point of its parent.
+valid_left : (a : Axis) (n : ℕ) (b : Box) →
+    ValidBox b → n < (side a b).hi → ValidBox (left a n b)
+valid_left source n b vb hi p h = vb p (h.0, (h.1.0, omega), h.2, h.3, h.4)
+valid_left destination n b vb hi p h = vb p (h.0, h.1, (h.2.0, omega), h.3, h.4)
+valid_left source_port n b vb hi p h = vb p (h.0, h.1, h.2, (h.3.0, omega), h.4)
+valid_left destination_port n b vb hi p h = vb p (h.0, h.1, h.2, h.3, (h.4.0, omega))
+
+valid_right : (a : Axis) (n : ℕ) (b : Box) →
+    ValidBox b → (side a b).lo ≤ n → ValidBox (right a n b)
+valid_right source n b vb lo p h = vb p (h.0, (omega, h.1.1), h.2, h.3, h.4)
+valid_right destination n b vb lo p h = vb p (h.0, h.1, (omega, h.2.1), h.3, h.4)
+valid_right source_port n b vb lo p h = vb p (h.0, h.1, h.2, (omega, h.3.1), h.4)
+valid_right destination_port n b vb lo p h = vb p (h.0, h.1, h.2, h.3, (omega, h.4.1))
+
+-- Induction connects the corner-based count to the pointwise definition.
+count_exact : (f : Audit → Bool) (c : Policies) (b : Box) (t : Tree) →
+    ValidBox b → checked c b t ≡ true → count f c b t ≡ grid b (weight (selected f c))
+count_exact f c b leaf vb ok =
+  let hit = f (report c (corner b)) in
+  sym (grid_const b (weight (selected f c)) (bit hit) (λ p h.
+    ap (λ good. cond good (bit (selected f c p)) 0) (ipv4_valid p (vb p h))
+    ∙ ap (λ a. bit (f a)) (uniform_leaf c b p ok h (vb p h).4))
+    ∙ bit_volume b hit)
+count_exact f c b (cut a n l r) vb ok =
+  plus_eq (count_exact f c (left a n b) l (valid_left a n b vb grind_qf) grind_qf)
+          (count_exact f c (right a n b) r (valid_right a n b vb grind_qf) grind_qf)
+  ∙ sym (grid_cut a n b (weight (selected f c)) grind_qf grind_qf)
+
+pub checked_cardinality : (f : Audit → Bool) (c : Policies) (t u i : Tree) →
+    checked c (root 6 65535) t ≡ true →
+    checked c (root 17 65535) u ≡ true →
+    checked c (root 1 0) i ≡ true →
+    total f c t u i ≡ cardinality (selected f c)
+unfolding cardinality
+checked_cardinality f c t u i vt vu vi =
+  plus_eq (plus_eq
+    (count_exact f c (root 6 65535) t (λ p h. (h.1.1, h.2.1, h.3.1, h.4.1, grind_qf)) vt)
+    (count_exact f c (root 17 65535) u (λ p h. (h.1.1, h.2.1, h.3.1, h.4.1, grind_qf)) vu))
+    (count_exact f c (root 1 0) i (λ p h. (h.1.1, h.2.1, omega, omega, grind_qf)) vi)

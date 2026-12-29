@@ -188,16 +188,9 @@ func CheckShadows(ctx context.Context, root, path string, budget int) (object, e
 	}
 	cost := work{ctx, budget - meter.spent}
 	d := documents{"acl": data}
-	rows := make([]object, len(all[1]))
-	for i := range rows {
-		p, err := proveShadow(&cost, data, all[1], i)
-		if err != nil {
-			return nil, err
-		}
-		rows[i], err = p.check(ctx, root, d)
-		if err != nil {
-			return nil, err
-		}
+	rows, err := checkedPositions(ctx, root, data, all[1], &cost)
+	if err != nil {
+		return nil, err
 	}
 	if !sameShadowLabels(rows, len(all[1]), diff.Shadowing) {
 		return nil, errors.New("shadow proofs disagree with diagnostic sweep")

@@ -12,14 +12,17 @@ import (
 	"strconv"
 )
 
+const removalSchema = "ipv4-removal/v2"
+
 // Removal reports the tested proposal, including a counterexample on
 // DIFFERENT. Final is the compared ACL, even when a deletion is unsafe.
 // Only Recommend returns a checked suggestion. Neither is an Approval.
 type Removal struct {
 	Equivalence
-	Removed  []int           `json:"removed"`
-	OldToNew []*int          `json:"old_to_new"`
-	Final    json.RawMessage `json:"final"`
+	RemovalModel string          `json:"removal_sha256"`
+	Removed      []int           `json:"removed"`
+	OldToNew     []*int          `json:"old_to_new"`
+	Final        json.RawMessage `json:"final"`
 
 	root, checked string
 }
@@ -128,6 +131,8 @@ func CheckRemoval(ctx context.Context, root, current string, positions []int, bu
 	if err != nil {
 		return Removal{}, err
 	}
+	r.Schema = removalSchema
+	r.RemovalModel = ids.components[modelKey("Removal")]
 	if r.Status == "EQUIVALENT" {
 		report, err := json.Marshal(r)
 		if err != nil {
@@ -141,8 +146,8 @@ func CheckRemoval(ctx context.Context, root, current string, positions []int, bu
 	return r, nil
 }
 
-// Recommend checks the original bytes, requested set, report and stored
-// evidence again. Serialized reports cannot make recommendations. An operator
+// Recommend checks the original bytes, requested set, report, stored evidence
+// and model files again. Serialized reports cannot make recommendations. An operator
 // still has to verify the proposed policy against the live constraints.
 func (r Removal) Recommend(ctx context.Context, current string, positions []int) ([]byte, error) {
 	if r.checked == "" || r.Status != "EQUIVALENT" {
@@ -166,6 +171,9 @@ func (r Removal) Recommend(ctx context.Context, current string, positions []int)
 		return nil, errors.New("stale removal")
 	}
 	if err := evidenceOK(ctx, r.root, proofIDs{binding: r.Binding, certificate: r.Certificate}); err != nil {
+		return nil, err
+	}
+	if err := r.proofModels.requireCurrent(ctx, r.root, &r.RemovalModel); err != nil {
 		return nil, err
 	}
 	return r.Final, nil

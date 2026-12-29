@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"sync"
@@ -191,6 +192,11 @@ func TestAnalysisRecheck(t *testing.T) {
 			if len(got) != 3 || got["kind"] != "recheck" || got["status"] != tc.status || got["model"] != tc.mode {
 				t.Fatal("unexpected recheck", got)
 			}
+			if tc.mode == "equivalent" || tc.mode == "remove" {
+				t.Run("identity", func(t *testing.T) {
+					checkAnalysisIdentity(t, args, report)
+				})
+			}
 			switch tc.mode {
 			case "shadows":
 				rows := report["rules"].([]any)
@@ -229,6 +235,104 @@ func TestAnalysisRecheck(t *testing.T) {
 				t.Fatal("wrong mismatch", got)
 			}
 		})
+	}
+}
+
+func checkAnalysisIdentity(t *testing.T, args []string, report record) {
+	t.Helper()
+	schema := "ipv4-equivalence/v2"
+	files := map[string]string{
+		"coverage_sha256": "Coverage", "input_model_sha256": "Input", "packet_sets_sha256": "PacketSets",
+	}
+	if args[0] == "remove" {
+		schema = "ipv4-removal/v2"
+		files["removal_sha256"] = "Removal"
+	}
+	if report["schema"] != schema {
+		t.Fatalf("expected %q, got %v", schema, report["schema"])
+	}
+	reject := func(m record, reason string) {
+		t.Helper()
+		a := append([]string{"recheck"}, args...)
+		got := command(t, 2, append(a, tempJSON(t, encode(t, m)))...)
+		if len(got) != 2 || got["reason"] != reason {
+			t.Fatal("unexpected diagnostic", got, reason)
+		}
+	}
+	legacy := maps.Clone(report)
+	delete(legacy, "schema")
+	for key := range files {
+		delete(legacy, key)
+	}
+	reject(legacy, "recheck requires "+schema+", rerun "+args[0]+" on the original inputs")
+	wrong := maps.Clone(report)
+	wrong["schema"] = "rattle-acl-engine/v2"
+	reject(wrong, "recheck requires "+schema+", rerun "+args[0]+" on the original inputs")
+
+	dir := t.TempDir()
+	proofs := filepath.Join(dir, "checks", "proofs")
+	if err := os.MkdirAll(proofs, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for key, name := range files {
+		data, err := os.ReadFile("../../../checks/proofs/" + name + ".antt")
+		if err != nil || report[key] != fmt.Sprintf("%x", sha256.Sum256(data)) {
+			t.Fatal("wrong model identity", key, err)
+		}
+		if err := os.WriteFile(filepath.Join(proofs, name+".antt"), data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		bad := maps.Clone(report)
+		delete(bad, key)
+		reject(bad, "missing or invalid proof model digest: "+name)
+		bad[key] = nil
+		reject(bad, "missing or invalid proof model digest: "+name)
+		bad[key] = fmt.Sprintf("%x", sha256.Sum256(append(data, ' ')))
+		reject(bad, "proof model changed: "+name)
+	}
+
+	// Keep the authentic saved report. Alter only one source file in a
+	// disposable checkout. Every rejection must precede any attempt to build.
+	saved := tempJSON(t, encode(t, report))
+	a := append([]string{"recheck", "-root", dir}, args...)
+	a = append(a, saved)
+	for _, name := range files {
+		file := filepath.Join(proofs, name+".antt")
+		raw, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, append(raw, ' '), 0600); err != nil {
+			t.Fatal(err)
+		}
+		var out bytes.Buffer
+		var got record
+		if run(context.Background(), a, &out) != 2 || json.Unmarshal(out.Bytes(), &got) != nil ||
+			len(got) != 2 || got["status"] != "UNKNOWN" || got["reason"] != "proof model changed: "+name {
+			t.Fatal(name, out.String())
+		}
+		if err := os.WriteFile(file, raw, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Changing only whitespace preserves the normalized rules and witnesses.
+	if report["status"] == "EQUIVALENT" {
+		for i, path := range args[1:] {
+			if i > 0 && args[0] == "remove" {
+				break
+			}
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			b := append([]string{"recheck"}, args...)
+			b[i+2] = tempJSON(t, append(raw, ' '))
+			got := command(t, 2, append(b, saved)...)
+			if got["reason"] != "report differs from fresh verification" {
+				t.Fatal("stale raw input", got)
+			}
+		}
 	}
 }
 

@@ -39,6 +39,11 @@ type liveReading struct {
 	Listing   []byte
 }
 
+type writerSetup struct {
+	Twins  bool
+	Events string
+}
+
 // TestKernelChild alone owns this fresh namespace. The parent supplies
 // the checked transaction and, after a fresh listing, the saved rollback.
 func serveLiveACL(t *testing.T, run command, ns string) {
@@ -56,12 +61,16 @@ func serveLiveACL(t *testing.T, run command, ns string) {
 			t.Fatal("namespace snapshot")
 		}
 	}
-	var twins bool
-	if dec.Decode(&twins) != nil {
+	var mode writerSetup
+	if dec.Decode(&mode) != nil {
 		t.Fatal("initial policy")
 	}
+	if mode.Events != "" {
+		serveLiveEvents(t, mode.Events, run, read, send, dec)
+		return
+	}
 	candidate := livePolicy(t)
-	previous := oldPolicy(t, twins)
+	previous := oldPolicy(t, mode.Twins)
 	policies, err := parsePolicies(snapshot{current: previous, candidate: candidate}, true)
 	if err != nil {
 		t.Fatal(err)
@@ -158,11 +167,11 @@ func TestSingleWriter(t *testing.T) {
 		}
 		return
 	}
-	runWriter(t, false)
+	runWriter(t, writerSetup{})
 }
 
 func TestCounterApproval(t *testing.T) {
-	runWriter(t, true)
+	runWriter(t, writerSetup{Twins: true})
 }
 
 type recoveryObservation struct {
@@ -197,7 +206,7 @@ func checkSavedState(t *testing.T, dir string, obs recoveryObservation, want str
 	return rollback
 }
 
-func runWriter(t *testing.T, twins bool) {
+func runWriter(t *testing.T, mode writerSetup) {
 	if testing.Short() {
 		t.Skip("requires Linux namespaces and Rattle")
 	}
@@ -233,7 +242,7 @@ func runWriter(t *testing.T, twins bool) {
 		}
 	}()
 	enc, dec := json.NewEncoder(in), json.NewDecoder(out)
-	if err := enc.Encode(twins); err != nil {
+	if err := enc.Encode(mode); err != nil {
 		t.Fatal(err)
 	}
 	live := LiveFiles{exampleFiles(t), t.TempDir() + "/listing", 8}
@@ -249,8 +258,12 @@ func runWriter(t *testing.T, twins bool) {
 		}
 		return b
 	}
+	if mode.Events != "" {
+		checkLiveEvents(t, ctx, mode.Events, live, write, listing, enc)
+		return
+	}
 	candidate := livePolicy(t)
-	previous := oldPolicy(t, twins)
+	previous := oldPolicy(t, mode.Twins)
 	write(live.Current, previous)
 	write(live.Candidate, candidate)
 	before := listing()
@@ -303,7 +316,7 @@ func runWriter(t *testing.T, twins bool) {
 	if tx, e := exact.Consume(ctx, live, exact.Report()); e == nil || tx != nil {
 		t.Fatal("reused failed v1 grant")
 	}
-	if twins {
+	if mode.Twins {
 		checkDrift(t, ctx, live, before, after, exact.Report(), grant.Report())
 	}
 	type outcome struct {

@@ -27,7 +27,7 @@ A host with interface-specific rules needs separate coverage for every ingress c
 
 ## Recovery in the test environment
 
-The [recovery tests](backend.md#recovery-tests) integrate a consumer, interrupt the writer after readback, isolate a TCP client on a second link and boot a guest twice across an abrupt power cut. The return path fails while the ACL still matches. The test supervisor controls the fixture and its independent rollback authority.
+The [recovery tests](backend.md#recovery-tests) interrupt a writer at five points from checkpoint creation through readback. A separate guest test repeats each interruption with a power cut and a second boot. When the supervisor witnesses an interruption before directory sync, it checks the [journal and live state](backend.md#interrupted-journal-creation) twice and obtains a fresh grant before a new operation. An isolated TCP client also tests a return-path failure while the ACL still matches. The test supervisor controls the fixture and its independent rollback authority.
 
 ## Remaining platform tests
 

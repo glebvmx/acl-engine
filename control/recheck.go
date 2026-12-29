@@ -28,6 +28,9 @@ func Recheck(ctx context.Context, root, mode string, paths []string, report stri
 	if err != nil {
 		return "", err
 	}
+	if err := checkAnalysisModels(ctx, root, mode, want); err != nil {
+		return "", err
+	}
 	paths = slices.Clone(paths)
 	var fresh []byte
 	switch mode {
@@ -129,10 +132,30 @@ func Recheck(ctx context.Context, root, mode string, paths []string, report stri
 	if err := confirmRecheck(ctx, mode, paths, pins, report, data); err != nil {
 		return "", err
 	}
+	if err := checkAnalysisModels(ctx, root, mode, got); err != nil {
+		return "", err
+	}
 	if mode == "measure" || mode == "shadows" {
 		return "MATCH", nil
 	}
 	return got["status"].(string), nil
+}
+
+// Reject stale models before building. Compare the checked snapshot once
+// more after the proof to catch persistent changes during the build.
+func checkAnalysisModels(ctx context.Context, root, mode string, report object) error {
+	if mode != "equivalent" && mode != "remove" {
+		return nil
+	}
+	var models proofModels
+	models.Coverage, _ = report["coverage_sha256"].(string)
+	models.Model, _ = report["input_model_sha256"].(string)
+	models.Sets, _ = report["packet_sets_sha256"].(string)
+	if mode == "remove" {
+		removal, _ := report["removal_sha256"].(string)
+		return models.requireCurrent(ctx, root, &removal)
+	}
+	return models.requireCurrent(ctx, root, nil)
 }
 
 // A proof can take seconds. Detect persistent drift before returning its
@@ -202,6 +225,13 @@ func reportObject(mode string, data []byte) (object, error) {
 			return m, nil
 		}
 	case "equivalent", "remove":
+		schema := equivalenceSchema
+		if mode == "remove" {
+			schema = removalSchema
+		}
+		if m["schema"] != schema {
+			return nil, errors.New("recheck requires " + schema + ", rerun " + mode + " on the original inputs")
+		}
 		if m["status"] == "EQUIVALENT" || m["status"] == "DIFFERENT" {
 			return m, nil
 		}

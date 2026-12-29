@@ -155,11 +155,7 @@ func checkModelAt(ctx context.Context, root, compilerRoot string, term, binding 
 		}
 	}
 	for _, name := range mods {
-		key := strings.ToLower(name) + "_sha256"
-		if name == "Input" {
-			// input_sha256 is reserved for the submitted document hashes.
-			key = "input_model_sha256"
-		}
+		key := modelKey(name)
 		ids.components[key] = digest(files["proofs/"+name+".antt"])
 	}
 	ids.coverage = digest(files["proofs/Coverage.antt"])
@@ -171,4 +167,25 @@ func checkModelAt(ctx context.Context, root, compilerRoot string, term, binding 
 	}
 	ids.binding, err = saveProof(ctx, workDir, binding)
 	return ids, err
+}
+
+func modelKey(name string) string {
+	// input_sha256 is reserved for the submitted documents.
+	if name == "Input" {
+		return "input_model_sha256"
+	}
+	return strings.ToLower(name) + "_sha256"
+}
+
+func requireModels(ctx context.Context, root string, models map[string]string, names ...string) error {
+	for _, name := range names {
+		data, err := readRegular(ctx, filepath.Join(root, "checks", "proofs", name+".antt"), 4<<20)
+		if err != nil {
+			return err
+		}
+		if digest(data) != models[modelKey(name)] {
+			return errors.New("proof model changed: " + name)
+		}
+	}
+	return ctx.Err()
 }

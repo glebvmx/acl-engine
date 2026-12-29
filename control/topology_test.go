@@ -255,7 +255,7 @@ func TestNetworkModels(t *testing.T) {
 	if testing.Short() {
 		t.Skip("requires Linux network namespaces")
 	}
-	for _, mode := range []string{"profile", "execution", "tracking", "dnat42000", "dnat42001", "routing", "forwarding", "wire"} {
+	for _, mode := range []string{"profile", "execution", "tracking", "dnat42000", "dnat42001", "dnat-reply", "routing", "routing6", "forwarding", "wire"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 			defer cancel()
@@ -305,8 +305,12 @@ func testNetwork(t *testing.T, ctx context.Context, run command, mode string) {
 		probeTracking(t, run, lan, wan)
 	case "dnat42000", "dnat42001":
 		probeNAT(t, run, lan, wan, strings.TrimPrefix(mode, "dnat"))
+	case "dnat-reply":
+		probeNATReply(t, run, lan, wan)
 	case "routing":
 		probeRoutes(t, run)
+	case "routing6":
+		probeIPv6Routes(t, run)
 	default:
 		t.Fatal(mode)
 	}
@@ -446,11 +450,15 @@ table ip6 hooks {
  }
 }
 `), "nft", "-f", "-")
+	var observedHooks []hookProbe
 	for _, h := range hookProbes() {
 		p, packet := parseProgram(h.docs(t))
 		verdict, trace := p.evaluate(packet)
 		expected := counters(run)
+		var steps []object
 		for _, e := range trace {
+			detail, _ := p.describe(e)
+			steps = append(steps, detail)
 			if e.chain == "send" && e.index < 0 {
 				continue
 			}
@@ -460,6 +468,7 @@ table ip6 hooks {
 			}
 			expected[e.chain+"."+key]++
 		}
+		checkHookTrace(t, h, verdict, steps)
 		var observed string
 		send, read := "send", "read"
 		if h.family == 6 {
@@ -481,13 +490,20 @@ table ip6 hooks {
 			observed = wan(request{Op: read, Port: h.port})
 		}
 		observe(t, run, format("IPv%d %s %d %s", h.family, h.path, h.port, verdict), observed, packetSource(h.src, 43000, verdict == "accept"), expected)
+		observedHooks = append(observedHooks, h)
+	}
+	if !completeHooks(observedHooks) {
+		t.Fatal("incomplete live hook matrix", observedHooks)
 	}
 }
 
 func probeTracking(t *testing.T, run command, lan, wan endpoint) {
 	const orig = `iifname "lan0" oifname "wan0" ip saddr 192.0.2.2 ip daddr 198.51.100.2 udp sport 42000-42001 udp dport 42000-42001`
 	const reply = `iifname "wan0" oifname "lan0" ip saddr 198.51.100.2 ip daddr 192.0.2.2 udp sport 42000-42001 udp dport 42000-42001`
-	for _, name := range []string{"current", "approved", "rejected"} {
+	seen := map[string]bool{}
+	var history []string
+	for _, name := range []string{"current", "approved", "rejected", "approved"} {
+		var hits []string
 		v, views := networkPolicies(docsFor(t, "tracking", "tracking-current", "tracking-"+name, "tracking-operator"), true)
 		batch := ""
 		if name != "current" {
@@ -513,6 +529,9 @@ func probeTracking(t *testing.T, run command, lan, wan endpoint) {
 `
 		run([]byte(batch), "nft", "-f", "-")
 		probe := func(view string, reverse bool, port int) {
+			if view == "established_reply" && !reverse || view == "established_original" && reverse {
+				t.Fatal("wrong established direction", name, view, reverse)
+			}
 			tx, rx, i, o, src, dst := lan, wan, v.id("name:lan0"), v.id("name:wan0"), lanIP, wanIP
 			if reverse {
 				tx, rx, i, o, src, dst = rx, tx, o, i, dst, src
@@ -527,6 +546,8 @@ func probeTracking(t *testing.T, run command, lan, wan endpoint) {
 			expected[view+suffix]++
 			tx(request{"send", port, dst, port})
 			observe(t, run, name+" "+view+suffix, rx(request{Op: "read", Port: port}), packetSource(src, port, allow), expected)
+			seen[view] = true
+			hits = append(hits, view+suffix)
 		}
 		if name == "current" {
 			probe("new", true, 42001)
@@ -550,6 +571,8 @@ func probeTracking(t *testing.T, run command, lan, wan endpoint) {
 				time.Sleep(10 * time.Millisecond)
 			}
 			observe(t, run, "related_reply.deny", "", "", want)
+			seen["related_reply"] = true
+			hits = append(hits, "new.allow", "related_reply.deny")
 			wan(request{Op: "reopen", Port: 42001})
 			probe("new", false, 42000)
 			probe("established_reply", true, 42000)
@@ -558,6 +581,21 @@ func probeTracking(t *testing.T, run command, lan, wan endpoint) {
 		}
 		probe("established_original", false, 42000)
 		probe("established_reply", true, 42000)
+		history = append(history, name+" "+strings.Join(hits, " "))
+	}
+	want := []string{
+		"current new.deny new.allow related_reply.deny new.allow established_reply.allow established_original.allow established_reply.allow",
+		"approved new.deny established_original.allow established_reply.allow",
+		"rejected new.deny established_original.allow established_reply.deny",
+		"approved new.deny established_original.allow established_reply.allow",
+	}
+	if !slices.Equal(history, want) || len(seen) != 4 {
+		t.Fatal("tracking history", history)
+	}
+	for _, tc := range trackingMatrix {
+		if seen[tc.view] != tc.live {
+			t.Fatal("unexpected kernel coverage", tc.view, seen[tc.view])
+		}
 	}
 }
 
@@ -585,6 +623,7 @@ table ip bindings {
 }
 `, "PORT", port)), "nft", "-f", "-")
 	tested := 0
+	var retainedPeer string
 	for _, c := range mappings(v, d["bindings"]) {
 		if c.kind == "dnat" && c.port.String() != port || c.kind != "dnat" && port != "42000" {
 			continue
@@ -601,6 +640,12 @@ table ip bindings {
 		sport := int(c.original.point[2].Int64())
 		src, s := asAddr(4, m.point[0]).String(), int(m.point[2].Int64())
 		dst := int(m.point[3].Int64())
+		back := c.restored
+		reply := sets[0].lookup(v, back)[1]
+		peer := packetSource(asAddr(4, back.point[0]).String(), int(back.point[2].Int64()), reply != nil && reply.allow)
+		if c.kind == "dnat" && allow {
+			retainedPeer = peer
+		}
 		for range 2 {
 			lan(request{"send", sport, asAddr(4, c.original.point[1]).String(), int(c.original.point[3].Int64())})
 			var got string
@@ -618,14 +663,16 @@ table ip bindings {
 			} else {
 				wan(request{"send", dst, src, s})
 			}
-			p := c.restored.point
-			observe(t, run, c.kind+" reply", lan(request{Op: "read", Port: sport}), packetSource(asAddr(4, p[0]).String(), int(p[2].Int64()), true), expected)
+			observe(t, run, c.kind+" reply", lan(request{Op: "read", Port: sport}), peer, expected)
 		}
 	}
 	if (port == "42000" && tested != 4) || (port == "42001" && tested != 1) {
 		t.Fatal("missing mappings", tested)
 	}
 	if port == "42000" {
+		if retainedPeer != "192.0.2.1:42001" {
+			t.Fatal("expected a permitted restored reply", retainedPeer)
+		}
 		// Remove the translation rules, keeping the hooks and the filter.
 		// The confirmed tuple must still travel through its old binding.
 		run(nil, "nft", "flush", "chain", "ip", "bindings", "pre")
@@ -634,9 +681,55 @@ table ip bindings {
 		lan(request{"send", 42000, "192.0.2.1", 42001})
 		observe(t, run, "retained DNAT", wan(request{Op: "read", Port: 42000}), packetSource(lanIP, 42000, true), expected)
 		wan(request{"send", 42000, lanIP, 42000})
-		observe(t, run, "retained reply", lan(request{Op: "read", Port: 42000}), packetSource("192.0.2.1", 42001, true), expected)
+		observe(t, run, "retained reply", lan(request{Op: "read", Port: 42000}), retainedPeer, expected)
 	}
 }
+
+func probeNATReply(t *testing.T, run command, lan, wan endpoint) {
+	d := natReplyDocs(t)
+	v, sets := networkPolicies(d, false)
+	c := mappings(v, d["bindings"])[0]
+	out, back := c.translated, c.restored
+	forward, reply := sets[0].lookup(v, out)[1], sets[0].lookup(v, back)[1]
+	if forward == nil || !forward.allow || reply == nil || reply.allow ||
+		back.i != v.id("name:wan0") || back.o != v.id("name:lan0") ||
+		asAddr(4, back.point[0]).String() != "192.0.2.1" || back.point[2].Uint64() != 42001 ||
+		asAddr(4, back.point[1]).String() != lanIP || back.point[3].Uint64() != 42000 {
+		t.Fatal("expected a reply-only denial", describe(back.point))
+	}
+	// Check both interfaces before inverse DNAT. At priority 110 the
+	// router has restored the gateway address and source port.
+	run([]byte(`
+table ip replytest {
+ chain pre {
+  type nat hook prerouting priority dstnat; policy accept;
+  iifname "lan0" ip daddr 192.0.2.1 udp sport 42000 udp dport 42001 counter dnat to 198.51.100.2:42000 comment "dnat"
+ }
+ chain gate {
+  type filter hook forward priority filter; policy drop;
+  ct direction original iifname "lan0" oifname "wan0" ip saddr 192.0.2.2 ip daddr 198.51.100.2 udp sport 42000 udp dport 42000 counter accept comment "out"
+  ct direction reply iifname "wan0" oifname "lan0" ip saddr 198.51.100.2 ip daddr 192.0.2.2 udp sport 42000 udp dport 42000 counter accept comment "back"
+ }
+ chain post {
+  type nat hook postrouting priority srcnat; policy accept;
+ }
+ chain restorecheck {
+  type filter hook postrouting priority 110; policy accept;
+  oifname "lan0" ip saddr 192.0.2.1 ip daddr 192.0.2.2 udp sport 42001 udp dport 42000 counter drop comment "restored"
+ }
+}
+`), "nft", "-f", "-")
+	expected := counters(run)
+	expected["dnat"]++
+	expected["out"]++
+	lan(request{"send", 42000, "192.0.2.1", 42001})
+	observe(t, run, "DNAT forward", wan(request{Op: "read", Port: 42000}), packetSource(asAddr(4, out.point[0]).String(), int(out.point[2].Int64()), forward.allow), expected)
+	expected["back"]++
+	expected["restored"]++
+	wan(request{"send", 42000, lanIP, 42000})
+	observe(t, run, "restored drop", lan(request{Op: "read", Port: 42000}), packetSource(asAddr(4, back.point[0]).String(), int(back.point[2].Int64()), reply.allow), expected)
+}
+
 func probeRoutes(t *testing.T, run command) {
 	local := routeDocs(t, "primary")
 	query := document(local["query"]).(object)
@@ -666,6 +759,34 @@ func probeRoutes(t *testing.T, run command) {
 			t.Fatal(name, r, got)
 		}
 		t.Log(name, dev)
+	}
+}
+
+func probeIPv6Routes(t *testing.T, run command) {
+	if err := os.WriteFile("/proc/sys/net/ipv6/conf/all/forwarding", []byte("1\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	// A veth represents the tunnel egress for route lookup only. We do
+	// not test tunnel transport or endpoint delivery with these queries.
+	run(nil, "ip", "link", "add", "tun1", "type", "veth", "peer", "name", "peer6")
+	run(nil, "ip", "link", "set", "peer6", "up")
+	run(nil, "ip", "link", "set", "tun1", "up")
+	run(nil, "ip", "-6", "addr", "add", lan6+"1/64", "dev", "lan0", "nodad")
+	run(nil, "ip", "-6", "addr", "add", "2001:db8:3::1/64", "dev", "wan0", "nodad")
+	run(nil, "ip", "-6", "addr", "add", "2001:db8:4::1/64", "dev", "tun1", "nodad")
+	run(nil, "ip", "-6", "route", "add", "default", "dev", "wan0", "metric", "1")
+	run(nil, "ip", "-6", "route", "add", wan6+"/64", "dev", "tun1", "metric", "5")
+	for _, name := range []string{"primary", "fallback"} {
+		if name == "fallback" {
+			run(nil, "ip", "link", "delete", "tun1")
+		}
+		r := routeProposal(ipv6RouteDocs(t, name)).report
+		dev := strings.TrimPrefix(str(r["paths"].([]object)[0]["oif"]), "name:")
+		got := array(document(run(nil, "ip", "-6", "-j", "route", "get", wan6+"20", "from", lan6+"2", "iif", "lan0")))
+		if len(got) != 1 || got[0].(object)["dev"] != dev || (r["status"] == "FAIL") != (dev == "wan0") {
+			t.Fatal(name, r, got)
+		}
+		t.Log("IPv6 lookup", name, dev)
 	}
 }
 

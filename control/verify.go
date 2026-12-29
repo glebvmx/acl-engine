@@ -44,6 +44,27 @@ type proofModels struct {
 	Sets     string `json:"packet_sets_sha256"`
 }
 
+// Analytical reports expose the same model fields as verify. Translate the
+// public packet_sets_sha256 spelling to the checker's module key here.
+func (p proofModels) requireCurrent(ctx context.Context, root string, removal *string) error {
+	names := []string{"Coverage", "Input", "PacketSets"}
+	pins := map[string]string{
+		modelKey("Coverage"):   p.Coverage,
+		modelKey("Input"):      p.Model,
+		modelKey("PacketSets"): p.Sets,
+	}
+	if removal != nil {
+		names = append(names, "Removal")
+		pins[modelKey("Removal")] = *removal
+	}
+	for _, name := range names {
+		if !validProofIDs(pins[modelKey(name)]) {
+			return errors.New("missing or invalid proof model digest: " + name)
+		}
+	}
+	return requireModels(ctx, root, pins, names...)
+}
+
 // Approval is bound to immutable bytes from one successful local verifier run.
 type Approval struct {
 	result receipt
@@ -225,8 +246,14 @@ func certify(ctx context.Context, root string, s snapshot, budget int, equiv boo
 	return all, hits, ids, ctx.Err()
 }
 
-// Equivalence reports equality of permit sets. It never authorizes a batch.
+const equivalenceSchema = "ipv4-equivalence/v2"
+
+// Equivalence reports equality of permit sets. Coverage, Model and Sets
+// identify the checked Coverage, Input and PacketSets modules respectively.
+// It never authorizes a batch.
 type Equivalence struct {
+	proofModels
+	Schema      string             `json:"schema"`
 	Status      string             `json:"status"`
 	Changes     map[string]Witness `json:"changes"`
 	Certificate string             `json:"certificate_sha256"`
@@ -257,7 +284,12 @@ func CheckEquivalent(ctx context.Context, root, current, candidate string, budge
 }
 
 func equivalenceResult(s snapshot, hits map[string]Witness, ids proofIDs) (Equivalence, error) {
-	result := Equivalence{"EQUIVALENT", map[string]Witness{}, ids.certificate, ids.binding, digest(s.current), digest(s.candidate)}
+	result := Equivalence{
+		proofModels: proofModels{Coverage: ids.coverage, Model: ids.model, Sets: ids.sets},
+		Schema:      equivalenceSchema, Status: "EQUIVALENT", Changes: map[string]Witness{},
+		Certificate: ids.certificate, Binding: ids.binding,
+		Current: digest(s.current), Candidate: digest(s.candidate),
+	}
 	for name, w := range hits {
 		direction, ok := map[string]string{"unauthorized": "added", "missing_management": "removed"}[name]
 		if !ok {

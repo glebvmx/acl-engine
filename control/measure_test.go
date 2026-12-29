@@ -33,6 +33,11 @@ func TestMeasuredChanges(t *testing.T) {
 	if !sameJSON(p.report["impact"], object{"same_action_new_index": "0", "violating": "4278190080", "unauthorized_and_forbidden": "0"}) {
 		t.Fatal(p.report)
 	}
+	for _, pred := range volumePredicates {
+		if !strings.Contains(p.binding, "pub size_"+pred+" : cardinality (selected "+pred+" (normalized submitted))") {
+			t.Fatal("missing cardinality theorem", pred)
+		}
+	}
 	if !testing.Short() {
 		if _, err := e.Measure(ctx, ".."); err != nil {
 			t.Fatal(err)
@@ -49,6 +54,12 @@ func TestMeasuredChanges(t *testing.T) {
 		if _, err := empty.Measure(ctx, ".."); err != nil {
 			t.Fatal(err)
 		}
+		t.Run("cardinality", func(t *testing.T) {
+			// Keep the checked tree and all eight computed totals intact.
+			// Forge only the claimed size of the set of violating packets.
+			link := strings.Replace(zero.binding, "≡ 0\nsize_violating =", "≡ 1\nsize_violating =", 1)
+			rejectProof(t, zero, zero.claim, link, "size_violating")
+		})
 		for _, pred := range volumePredicates {
 			t.Run(pred, func(t *testing.T) {
 				label := "count_" + pred

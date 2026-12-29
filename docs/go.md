@@ -106,7 +106,24 @@ Use [`control.CheckShadows(ctx, root, path, budget)`](../control/shadow.go) or r
 
 The `ipv4-shadows/v1` report binds `input_sha256.acl` to the original bytes. Its `rules` array contains a [checked result](verification.md#check-one-rule-for-shadowing) for every zero-based position in order. The example yields NONE, PARTIAL, FULL, NONE. The separate `candidate_shadowing` list contains only indices 1 and 2, with labels `partial` and `full`. Go compares this diagnostic list against every AnTT-checked row. Both lists are empty for an empty ACL.
 
+For provably disjoint prefixes and partial overlaps with a live lower corner, [one certificate](../checks/proofs/Shadow.antt) covers the whole ordered list. Rows share the certificate and input binding. The proof pairs every rule with one label and checks both witnesses for partial overlaps. If any row needs a more general argument, the engine uses individual partition proofs for the list. Work already spent still counts. See [measured limits](review-v0.0.6.md#shadow-scans).
+
 The scan and all per-rule checks share a work budget and a 90-second deadline. Any disagreement, unavailable proof or exhausted limit returns UNKNOWN with no partial list. To assess several deletions together, check the final policy with `remove`.
+
+## Analytical reports
+
+Both EQUIVALENT and DIFFERENT identify the exact proof sources. The schema is `ipv4-equivalence/v2` for `equivalent` and `ipv4-removal/v2` for `remove`. Alongside input, certificate and binding hashes, look for `coverage_sha256`, `input_model_sha256` and `packet_sets_sha256`. Removal also includes `removal_sha256`. A difference retains its checked witness.
+
+```go
+eq, err := control.CheckEquivalent(ctx, root, current, candidate, control.DefaultBudget)
+if err != nil { return err }
+fmt.Println(eq.Schema, eq.Status, eq.Coverage, eq.Model, eq.Sets)
+rm, err := control.CheckRemoval(ctx, root, current, positions, control.DefaultBudget)
+if err != nil { return err }
+fmt.Println(rm.Schema, rm.Status, rm.Coverage, rm.Model, rm.Sets, rm.RemovalModel)
+```
+
+For unversioned reports, use the original engine revision and matching sources for historical reproduction. To migrate, run [the CLI commands below](#recheck-a-report) with the original files and removal positions, keeping new and historical reports separate. Adding hash fields by hand cannot attest to an earlier run. A missing, stale or invalid digest makes recheck exit 2. Reproduced equality exits 0 and a reproduced difference exits 1.
 
 ## Batch removal
 
@@ -128,7 +145,7 @@ The first result is EQUIVALENT with `old_to_new` equal to `[null,0,1]`. The seco
 
 [CheckRemoval](../control/removal.go) sorts a copy of the positions and constructs the surviving rules in original order. A checked [AnTT equality](../checks/proofs/Removal.antt) binds the requested positions, exact submitted rows and map to the same documents used for access comparison. The final digest covers the compact JSON array. A DIFFERENT report includes that array only to explain the difference.
 
-In Go, call `r, err := control.CheckRemoval(ctx, root, current, positions, budget)`. On EQUIVALENT, `r.Recommend(ctx, current, positions)` rechecks the original bytes, canonical set, report and both stored proof terms. It snapshots the proposed bytes before validation and returns that checked copy. Callers must synchronize concurrent access to mutable fields. A deserialized report cannot issue a recommendation. Stop on any error. The toolchain, model sources and checker must remain trusted. Check the proposed result separately against the operator policy and live state before any installation.
+In Go, call `r, err := control.CheckRemoval(ctx, root, current, positions, budget)`. On EQUIVALENT, `r.Recommend(ctx, current, positions)` rechecks the original bytes, canonical set, report, current proof models and both stored proof terms. It snapshots the proposed bytes before validation and returns that checked copy. Callers must synchronize concurrent access to mutable fields. A deserialized report cannot issue a recommendation. Stop on any error. The toolchain, model sources and checker must remain trusted. Check the proposed result separately against the operator policy and live state before any installation.
 
 
 ## Extended models
@@ -167,9 +184,9 @@ The script runs Go packages serially because both the CLI and the library use th
 
 The first command builds the Rattle consumers and runs vet and offline checks. The second runs Go tests including [kernel transactions](../control/kernel_test.go), reusing the built wire probe. It requires user and network namespaces, `unshare`, `ip`, `ping` and `nft`.
 
-To include the three [guest power cuts](backend.md#recovery-tests) in `--go`, set `ACL_QEMU` to the absolute path of a trusted QEMU executable. With that variable unset, `--go` omits the guest tests. The full `--netns` run can also find `qemu-system-x86_64` on PATH and requires all three guest checks to pass.
+To include the five [guest power cuts](backend.md#recovery-tests) in `--go`, set `ACL_QEMU` to the absolute path of a trusted QEMU executable. With that variable unset, `--go` omits the guest tests. The full `--netns` run can also find `qemu-system-x86_64` on PATH and requires all five guest checks to pass.
 
-The [traffic test](../control/traffic_test.go) checks permitted and denied TCP, UDP and ICMP and confirms a counter increment at the expected rule. The tests exercise a rejected batch, kernel readback, successful replacement and rollback for 0 → 1 → 0, 0 → 9 → 0, 2 → 3 → 2 and 128 → 131 → 128 rules. The 1,024-rule example first exhausts the default budget, then succeeds with an explicit 5,000,000-unit budget.
+The [traffic test](../control/traffic_test.go) checks permitted and denied TCP, UDP and ICMP and confirms a counter increment at the expected rule. The tests exercise a rejected batch, kernel readback, successful replacement and rollback for 0 → 1 → 0, 0 → 8 → 0 under both live approval modes, 0 → 9 → 0, 2 → 3 → 2 and 128 → 131 → 128 rules. The 1,024-rule example first exhausts the default budget, then succeeds with an explicit 5,000,000-unit budget.
 
 The benchmark measures the Go semantic comparison of normalized inputs. The generator and policy sizes are fixed in the test. The [lookup comparison](verification.md#lookup-measurements) measures per-packet Rattle classification. See [scaling](scaling.md) for the separate proof benchmark.
 
@@ -197,7 +214,7 @@ The separate `impact` object uses the same partition.
 
 Splitting one permit into two can preserve access and change the index for part of its range. A replacement rule at the same position with the same verdict leaves the index count unchanged. Missing management requires denial, so it cannot overlap either violation that requires a permit. To reproduce `violating`, add the three individual violation counts and subtract `unauthorized_and_forbidden`.
 
-[Engine.Measure](../control/measure.go) partitions all three protocols even when a violation is already known. [Measure.antt](../checks/proofs/Measure.antt) requires every cut to be internal and every leaf to have uniform first-match decisions. The checker evaluates the product of the four inclusive widths for each matching leaf. It checks eight sums against the independently decoded input documents. The tree and arithmetic are checked for this instance. The interpretation of rectangular volume as packet cardinality uses the product rule. The scan's bulk shadow labels remain diagnostic.
+[Engine.Measure](../control/measure.go) partitions all three protocols even when a violation is already known. [Measure.antt](../checks/proofs/Measure.antt) requires every cut to be internal and every leaf to have uniform first-match decisions. The checker evaluates the product of the four inclusive widths for each matching leaf. It checks eight sums against the independently decoded input documents. The theorem `checked_cardinality` equates a checked tree sum for any audit predicate with a finite sum of indicator values over normalized packet headers. The binding instantiates it eight times. ICMP contributes only the zero port pair. The scan's bulk shadow labels remain diagnostic.
 
 `input_sha256` records the current, candidate and operator file hashes. The separate `input_model_sha256` field identifies `Input.antt`. Regenerate older development reports that lack `impact` or contain a single string in `input_sha256`. Rechecking requires the full report.
 

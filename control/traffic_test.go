@@ -58,11 +58,46 @@ func TestTraffic(t *testing.T) {
 		t.Fatal(err)
 	}
 	exerciseKernel(t, ctx, tx, files, true)
+	for _, mode := range []string{"exact", "counters"} {
+		t.Run("live-"+mode, func(t *testing.T) {
+			runWriter(t, writerSetup{Events: mode})
+		})
+	}
 }
 
 func expectedDrop(ctx context.Context, err error) bool {
 	var timeout net.Error
 	return ctx.Err() == nil && errors.As(err, &timeout) && timeout.Timeout()
+}
+
+func trafficTCP(t *testing.T, ctx context.Context, tcp *net.TCPListener, source string, sport int) bool {
+	t.Helper()
+	d := net.Dialer{Timeout: 500 * time.Millisecond, LocalAddr: &net.TCPAddr{IP: net.ParseIP(source), Port: sport}}
+	c, err := d.DialContext(ctx, "tcp4", loopback+":42004")
+	if err != nil {
+		if !expectedDrop(ctx, err) {
+			t.Fatal(err)
+		}
+		return false
+	}
+	defer c.Close()
+	tcp.SetDeadline(time.Now().Add(time.Second))
+	peer, err := tcp.AcceptTCP()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer peer.Close()
+	return peer.RemoteAddr().(*net.TCPAddr).IP.Equal(net.ParseIP(source))
+}
+
+func trafficICMP(t *testing.T, ctx context.Context, source string) bool {
+	t.Helper()
+	err := exec.CommandContext(ctx, "ping", "-n", "-c", "1", "-W", "1", "-I", source, loopback).Run()
+	var exit *exec.ExitError
+	if err != nil && (!errors.As(err, &exit) || exit.ExitCode() != 1) {
+		t.Fatal(err)
+	}
+	return err == nil
 }
 
 // Only TestKernelChild calls this after checking namespace isolation,
@@ -91,20 +126,7 @@ func sendTraffic(t *testing.T, ctx context.Context, list func() []byte) {
 			var ok bool
 			switch proto {
 			case "tcp":
-				d := net.Dialer{Timeout: 500 * time.Millisecond, LocalAddr: &net.TCPAddr{IP: net.ParseIP(source)}}
-				c, err := d.DialContext(ctx, "tcp4", loopback+":42004")
-				if err == nil {
-					tcp.SetDeadline(time.Now().Add(time.Second))
-					peer, e := tcp.AcceptTCP()
-					if e != nil {
-						t.Fatal(e)
-					}
-					ok = peer.RemoteAddr().(*net.TCPAddr).IP.Equal(net.ParseIP(source))
-					peer.Close()
-					c.Close()
-				} else if !expectedDrop(ctx, err) {
-					t.Fatal(err)
-				}
+				ok = trafficTCP(t, ctx, tcp, source, 0)
 			case "udp":
 				c, err := net.DialUDP("udp4", &net.UDPAddr{IP: net.ParseIP(source)}, udp.LocalAddr().(*net.UDPAddr))
 				if err != nil {
@@ -123,12 +145,7 @@ func sendTraffic(t *testing.T, ctx context.Context, list func() []byte) {
 					t.Fatal(err)
 				}
 			case "icmp":
-				err := exec.CommandContext(ctx, "ping", "-n", "-c", "1", "-W", "1", "-I", source, loopback).Run()
-				var exit *exec.ExitError
-				if err != nil && (!errors.As(err, &exit) || exit.ExitCode() != 1) {
-					t.Fatal(err)
-				}
-				ok = err == nil
+				ok = trafficICMP(t, ctx, source)
 			}
 			if ok != want || count(idx) <= before {
 				t.Fatalf("%s from %s got %v, expected %v at rule %d", proto, source, ok, want, idx)

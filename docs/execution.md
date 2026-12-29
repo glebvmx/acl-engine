@@ -45,8 +45,16 @@ Queries specify `iif` and `oif` as name selectors, absent or other. They include
 
 [Execution.antt](../checks/proofs/Execution.antt) models finite control flow with explicit continuations. Structural recursion ensures termination. The theorem `preserves` relates decision-tree compilation to interpretation under arbitrary return and accept continuations. The theorem `same_trace` proves the same result for the full schedule, including the ordered sequence of matched rules and base defaults. The generated proof checks strict priority order on the selected path, the full trace and agreement or disagreement with the query. A second module binds the normalized program, packet, event labels, inventory, input hashes and expectation. The JSON front end, acyclic graph expansion and attribution of event numbers to source rules remain trusted.
 
-[TestHookVisibility](../control/execution_test.go) checks 12 UDP queries in Go and AnTT. Each combination of IPv4 or IPv6 and input, output or forward uses destination ports 42000 and 42001. The traces include the `local` input chain, the return to the `send` output policy and the IPv6 `only6` forward policy. The IPv4 forward case on port 42001 still drops after an earlier accept.
+[TestHookVisibility](../control/execution_test.go) checks 12 UDP queries in Go and AnTT. A table independent of the packet generator specifies the expected verdict and ordered trace for every combination of IP family, path and port. [TestHookMatrix](../control/execution_test.go) deletes and duplicates each tuple in turn and requires the coverage check to reject each change.
 
-[TestNetworkModels/execution](../control/topology_test.go) sends the same packets through a router and two endpoints in disposable Linux namespaces. It compares delivery and counters from a separate native ruleset with the Go verdict and trace. Counters establish which rules fired. AnTT checks trace order. The [negative controls](../control/execution_test.go) cover lost events, substituted expectations and verdicts, ambiguous priority, invalid targets and cycles. Run all checks with `scripts/verify.sh --netns`.
+| Family and path | Destination port 42000 | Destination port 42001 |
+| --- | --- | --- |
+| IPv4 input | Accept at `local.0` | Drop by input policy |
+| IPv6 input | Drop by input policy | Drop by input policy |
+| IPv4 and IPv6 output | Return to the `send` accept policy | Return to the `send` accept policy |
+| IPv4 forward | Accept at `early.0` and by the late policy | Accept at `early.0`, then drop at `late.1` |
+| IPv6 forward | Accept at `early.0`, then drop by `only6` policy | Accept at `early.0`, then drop by `only6` policy |
+
+[TestNetworkModels/execution](../control/topology_test.go) sends the same packets through a router and two endpoints in disposable Linux namespaces. Each tuple counts toward coverage only after the test compares delivery and counters from a separate native ruleset with the Go verdict and trace. Counters establish which instrumented rules fired. AnTT checks trace order. The [negative controls](../control/execution_test.go) cover lost events, substituted expectations and verdicts, ambiguous priority, invalid targets and cycles. Run all checks with `scripts/verify.sh --netns`.
 
 The input caps are 1 MiB per file, 12 named links, 32 chains, 128 rules total and 1,024 expanded rule and chain visits across the bases. The 90-second proof deadline also applies.

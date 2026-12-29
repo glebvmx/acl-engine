@@ -67,6 +67,12 @@ var errOversized = errors.New("oversized journal")
 // Callers hold the writer lock in a dedicated directory. A directory sync
 // failure can leave a visible record, but cannot authorize submission.
 func persistThen(dir string, data []byte, fault string, submit func(checkpoint)) error {
+	return persistAt(dir, data, fault, nil, submit)
+}
+
+// barrier runs while the writer still holds its lock, before the record
+// is durable. A process killed at either barrier cannot run deferred cleanup.
+func persistAt(dir string, data []byte, fault string, barrier func(string), submit func(checkpoint)) error {
 	if len(data) > journalLimit {
 		return errOversized
 	}
@@ -108,8 +114,14 @@ func persistThen(dir string, data []byte, fault string, submit func(checkpoint))
 	if fault == "rename" {
 		return syscall.EIO
 	}
+	if barrier != nil {
+		barrier("before-rename")
+	}
 	if err := os.Rename(tmp, path); err != nil {
 		return err
+	}
+	if barrier != nil {
+		barrier("before-dir-sync")
 	}
 	d, err := os.Open(dir)
 	if err != nil {
@@ -175,6 +187,7 @@ func TestRecoveryJournal(t *testing.T) {
 	}}
 	raw, err := json.Marshal(c)
 	must(t, err)
+	checkUnresolvedRecords(t, raw)
 	for _, point := range []string{"limit", "limit-plus-one", "write", "file-sync", "rename", "dir-sync"} {
 		t.Run(point, func(t *testing.T) {
 			dir := t.TempDir()
@@ -423,25 +436,38 @@ type snapshot struct {
 	Listing []byte
 }
 
-func prepare(t *testing.T, ctx context.Context, before snapshot, tx, rollback []byte) checkpoint {
-	f, err := acl.NewReadbackFence(before.NS, generation, before.Listing, tx)
+func prepare(t *testing.T, ctx context.Context, before snapshot, tx, rollback []byte, gen uint64) checkpoint {
+	f, err := acl.NewReadbackFence(before.NS, gen, before.Listing, tx)
 	must(t, err)
 	c := checkpoint{bootID(t), f, before.Listing, tx, rollback}
-	side, err := c.observe(bootID(t), namespace(t), generation, listing(t, ctx))
+	side, err := c.observe(bootID(t), namespace(t), gen, listing(t, ctx))
 	if err != nil || side != "previous" {
 		t.Fatal("preflight", side, err)
 	}
 	return c
 }
 
-var crashPoints = []string{"after-sync", "before-readback", "after-readback"}
+var earlyPoints = []string{"before-rename", "before-dir-sync"}
+var crashPoints = []string{"before-rename", "before-dir-sync", "after-sync", "before-readback", "after-readback"}
 var journalFaults = []string{"write", "file-sync", "rename", "dir-sync"}
 
 // Both the writer and the guest stop at a deterministic boundary. The
 // supervisor gets a test barrier, never an acknowledgement of commit.
-func submitUntil(t *testing.T, ctx context.Context, c checkpoint, point string) {
+func submitUntil(t *testing.T, ctx context.Context, c checkpoint, point string, stop func()) {
 	data, err := json.Marshal(c)
 	must(t, err)
+	if slices.Contains(earlyPoints, point) {
+		barrier := func(stage string) {
+			if stage == point {
+				stop()
+				t.Fatal("writer resumed after a crash barrier")
+			}
+		}
+		must(t, persistAt(".", data, "", barrier, func(checkpoint) {
+			t.Fatal("submission before the crash barrier")
+		}))
+		t.Fatal("missed persistence barrier", point)
+	}
 	if slices.Contains(journalFaults, point) {
 		want := syscall.EIO
 		if point == "write" {
@@ -496,11 +522,14 @@ func interruptedWriter(t *testing.T, ctx context.Context) {
 	must(t, dec.Decode(&point))
 	var batches [2][]byte
 	must(t, dec.Decode(&batches))
-	c := prepare(t, ctx, before, batches[0], batches[1])
-	submitUntil(t, ctx, c, point)
-	must(t, enc.Encode(point))
-	// No commit acknowledgement or generation update before the crash.
-	t.Fatal("unexpected confirmation", dec.Decode(new(string)))
+	c := prepare(t, ctx, before, batches[0], batches[1], generation)
+	stop := func() {
+		must(t, enc.Encode(point))
+		// No commit acknowledgement or generation update before the crash.
+		t.Fatal("unexpected confirmation", dec.Decode(new(string)))
+	}
+	submitUntil(t, ctx, c, point, stop)
+	stop()
 }
 
 // The supervisor retains the writer lock and delegates one rollback attempt.
@@ -587,7 +616,7 @@ func supervise(t *testing.T, ctx context.Context) {
 	must(t, out.Decode(&before))
 	must(t, enc.Encode(before))
 	must(t, dec.Decode(&tx))
-	expected := prepare(t, ctx, before, tx, baseline)
+	expected := prepare(t, ctx, before, tx, baseline, generation)
 	data, err := json.Marshal(expected)
 	must(t, err)
 	must(t, in.Encode(point))
@@ -600,6 +629,10 @@ func supervise(t *testing.T, ctx context.Context) {
 	lockWriter(t, false)
 	killed(t, writer)
 	lockWriter(t, true)
+	if slices.Contains(earlyPoints, point) {
+		resumeInterrupted(t, ctx, parent, point, pin(data), before, baseline, probe, enc, dec)
+		return
+	}
 	if slices.Contains(journalFaults, point) {
 		// Reconcile independently of the failed writer. Only a failed
 		// directory sync leaves the renamed checkpoint visible.
@@ -679,6 +712,9 @@ func TestRecoveryConsumer(t *testing.T) {
 		return
 	case "rollback":
 		rollbackWorker(t, ctx)
+		return
+	case "reconcile":
+		reconcileWorker(t, ctx)
 		return
 	case "router":
 		supervise(t, ctx)
@@ -771,6 +807,9 @@ func TestRecoveryConsumer(t *testing.T) {
 				t.Fatal("different cold-start fixture")
 			}
 			must(t, in.Encode(tx))
+			if slices.Contains(earlyPoints, point) {
+				authorizeFresh(t, ctx, live, fresh.NS, batch, grant, in, out)
+			}
 			var restored []byte
 			must(t, out.Decode(&restored))
 			must(t, router.Wait())

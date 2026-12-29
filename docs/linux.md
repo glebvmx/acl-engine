@@ -28,6 +28,8 @@ The [renderer](../control/render.go) computes addresses and inclusive endpoints 
 
 `scripts/verify.sh --netns` loads the empty policy, the approved 131-rule EDGE-IN policy and the network fixtures inside a fresh namespace. The decoder checks the numeric kernel listing after each replacement, accounting for kernel handles and counter values. UDP delivery and counters are compared with the verified indexed Rattle probe. TCP connection attempts and ICMP echo requests exercise a management address and a guest address. The guest denial precedes a broader permit. Reverse traffic has explicit rules because the ACL has no connection state.
 
+The [live approval tests](backend.md#contract-for-an-external-writer) also compare TCP and ICMP counter changes with first-match event numbers in both exact and monotone-counter mode. Each case checks an explicit deny, implicit deny and a permit with a separate response rule, then restores the empty policy.
+
 AnTT checks the normalized model and its binding to the submitted inputs. Translation checks, JSON decoding and kernel experiments are separate evidence. They do not constitute a formal proof of Linux, nftables or arbitrary rulesets, nor do they establish end-to-end reachability.
 
 ## Go control plane

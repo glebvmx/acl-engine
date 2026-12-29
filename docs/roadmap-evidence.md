@@ -4,7 +4,7 @@
 
 The version labels below identify development milestones. The new commands are available from this checkout. Historical release archives and tags keep their original contents.
 
-See the [0.0.5 evidence review](review-v0.0.5.md) for the new route, volume and backend proofs, report compatibility and recovery experiments.
+See the [0.0.6 verification review](review-v0.0.6.md) for the cardinality theorem, ordered shadow proof, report versioning, five interruption points and new network checks. See the [0.0.5 evidence review](review-v0.0.5.md) for the new route, volume and backend proofs, report compatibility and recovery experiments.
 
 ## What to test
 

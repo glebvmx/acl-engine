@@ -81,11 +81,11 @@ from Rattle.check_acl.crate.proofs.Measure use checked
 	}
 	var link strings.Builder
 	link.WriteString(`from Rattle.check_acl.crate.proofs.Input use Documents, ReadAs, normalized
-from Rattle.check_acl.crate.proofs.Certificate use policies, tcp, udp, icmp
-from Rattle.check_acl.crate.proofs.Measure use total, ` + strings.Join(volumePredicates[:], ", ") + `
+from Rattle.check_acl.crate.proofs.Certificate use policies, tcp, udp, icmp, valid_tcp, valid_udp, valid_icmp
+from Rattle.check_acl.crate.proofs.Measure use total, selected, cardinality, checked_cardinality, ` + strings.Join(volumePredicates[:], ", ") + `
 from std.List use [], ◌∷◌
 from std.Option use none, some
-from std.Path use refl, ◌≡◌
+from std.Path use refl, ◌≡◌, sym, ◌∙◌
 
 abbrev pub submitted : Documents
 submitted = record {
@@ -106,6 +106,10 @@ submitted = record {
 			impact[pred] = value
 		}
 		fmt.Fprintf(&link, "pub count_%s : total %s (normalized submitted) tcp udp icmp ≡ %s\ncount_%s = refl\n", pred, pred, value, pred)
+		// Relate the checked number to direct membership in the IPv4 set.
+		fmt.Fprintf(&link, `pub size_%[1]s : cardinality (selected %[1]s (normalized submitted)) ≡ %[2]s
+size_%[1]s = sym (checked_cardinality %[1]s (normalized submitted) tcp udp icmp valid_tcp valid_udp valid_icmp) ∙ count_%[1]s
+`, pred, value)
 	}
 	info := object{"schema": "ipv4-volumes/v1", "counts": counts, "impact": impact, "leaves": p.leaves}
 	return proposal{info, proof.String(), link.String(), []string{"Input", "Measure"}}, nil
