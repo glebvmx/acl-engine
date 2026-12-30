@@ -30,16 +30,28 @@ export CGO_ENABLED=0 GOTOOLCHAIN=local GOPROXY=off GOWORK=off GOFLAGS= GOENV=off
 run_control() (
     cd control
     unset ACL_RECOVERY_ROLE
-    go vet ./...
+    go vet ./... || exit 1
     # The CLI and library both exercise the same exclusive proof workspace.
     # Hundreds of serial checks can take over 20 minutes on a shared host.
     # This package timeout leaves each proof's 90-second deadline intact.
     go test -p 1 -timeout=40m -count=1 -v "$@" ./...
 )
-# The Go-only entry point never produces a full-suite receipt.
+require_guest() {
+    ACL_QEMU=${ACL_QEMU:-$(command -v qemu-system-x86_64 || true)}
+    if [[ $ACL_QEMU != /* || ! -x $ACL_QEMU || ! -f $ACL_QEMU ]]; then
+        echo "Power-cut check requires an absolute ACL_QEMU or qemu-system-x86_64 in PATH" >&2
+        exit 1
+    fi
+    export ACL_QEMU
+}
+# Verify the same host and guest results without replacing the full-suite log.
 check_entries .work/verify.lock
 if [[ ${1:-} == --go ]]; then
-    run_control
+    require_guest
+    go_log=$(mktemp .work/go-check-XXXXXXXX)
+    trap 'rm -f -- "$go_log"' EXIT
+    run_control 2>&1 | tee "$go_log"
+    bash scripts/check-results.sh "$go_log"
     exit 0
 fi
 exec 9<>.work/verify.lock
@@ -57,12 +69,7 @@ if [[ ${1:-} != --local ]]; then
 fi
 if [[ ${1:-} == --netns ]]; then
     check_entries .work/{control-go.log,inputs.after,proofs.sha256,full-e2e.tmp}
-    ACL_QEMU=${ACL_QEMU:-$(command -v qemu-system-x86_64 || true)}
-    if [[ $ACL_QEMU != /* || ! -x $ACL_QEMU || ! -f $ACL_QEMU ]]; then
-        echo "Power-cut check requires an absolute ACL_QEMU or qemu-system-x86_64 in PATH" >&2
-        exit 1
-    fi
-    export ACL_QEMU
+    require_guest
 fi
 source scripts/toolchain.sh
 if [[ ${1:-} == --local ]]; then

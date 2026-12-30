@@ -353,17 +353,26 @@ pub matches_query : agrees model_expected (run model_packet model_bases) ≡ %t
 matches_query = refl
 `, result, result, actual == f.expected)
 	q, input := parseProgram(d)
-	submitted, _ := q.normalize(d, input, "input")
+	submitted, inputEvents := q.normalize(d, input, "input")
 	symbols := "model_packet, model_bases, model_labels, model_inventory, model_hashes, model_expected, observed, reference, matches_query"
 	bind := equalities("input", "model", "_packet", "_bases", "_labels", "_inventory", "_hashes", "_expected")
+	snapshot := document(d["snapshot"]).(object)
+	links := snapshot["interfaces"].(object)
+	v := sourceInventory(links)
+	var names []string
+	for _, name := range v.links {
+		names = append(names, strconv.Quote(name+"/"+str(links[name])))
+	}
+	bind += format("pub chain_inventory : input_inventory ≡ %s\nchain_inventory = refl\n", list(names))
 	if p.acl != nil {
 		symbols += ", model_rules"
 		bind += equalities("input", "model", "_rules")
-		rows := array(document(d["snapshot"]).(object)["acl"])
-		bind += entryProjection + bindEntries(q.v, "acl", "input_rules", rows)
+		bind += entryProjection + bindEntries(v, "acl", "input_rules", array(snapshot["acl"]))
+	} else {
+		bind += bindChains(v, array(snapshot["chains"]), inputEvents)
 	}
 	link := execImports + "from Rattle.check_acl.crate.proofs.Certificate use " + symbols + "\n" +
-		submitted + q.checkACL("input", result) + bind + bindQuery(q.v, d["query"]) + format(`
+		submitted + q.checkACL("input", result) + bind + bindQuery(v, d["query"]) + format(`
 pub bound : ordered input_packet 0 0 input_bases ≡ true
 bound = refl
 pub checked : run input_packet input_bases ≡ %s

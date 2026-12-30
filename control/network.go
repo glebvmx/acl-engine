@@ -76,7 +76,7 @@ func inventoryOf(v any) inventory {
 // Project the validated operator map again without inventoryOf. The two
 // normalized policies can agree on a wrong name or zone number. Slots 0
 // and 1 are reserved for absent and other, respectively.
-func bindInventory(links object, tracking bool) string {
+func sourceInventory(links object) inventory {
 	var names, zones []string
 	ids := make(map[string]int)
 	for name, zone := range links {
@@ -90,14 +90,22 @@ func bindInventory(links object, tracking bool) string {
 	slices.Sort(zones)
 	for i, zone := range zones {
 		ids[zone] = i + 2
-		zones[i] = strconv.Quote(zone)
 	}
 	var assignment []int
-	for i, name := range names {
+	for _, name := range names {
 		assignment = append(assignment, ids[str(links[name])])
-		names[i] = strconv.Quote(name)
 	}
+	return inventory{names, zones, assignment}
+}
 
+func bindInventory(links object, tracking bool) string {
+	v := sourceInventory(links)
+	for i, name := range v.links {
+		v.links[i] = strconv.Quote(name)
+	}
+	for i, zone := range v.zones {
+		v.zones[i] = strconv.Quote(zone)
+	}
 	var out strings.Builder
 	check := func(name, field, term string) {
 		out.WriteString(format("pub inventory_%s : %s ≡ %s\ninventory_%s = refl\n", name, field, term, name))
@@ -108,9 +116,9 @@ func bindInventory(links object, tracking bool) string {
 	if tracking {
 		key = "submitted_new"
 	}
-	check("links", key+"_links", list(names))
-	check("zones", key+"_zones", list(zones))
-	term := intsTerm(assignment)
+	check("links", key+"_links", list(v.links))
+	check("zones", key+"_zones", list(v.zones))
+	term := intsTerm(v.assignment)
 	if tracking {
 		for _, view := range trackingViews {
 			check(view, "submitted.on_"+view+".zones", term)
@@ -165,9 +173,7 @@ func sourcePredicate(m object) string {
 		f, src, sp, dst, dp, proto, sl, sh, dl, dh, str(m["action"]) == "permit")
 }
 
-// Preserve order and multiplicity in both projections, including skipped
-// rules. Neither list depends on parseEntry or the serialized claim.
-func bindEntries(v inventory, key, field string, rows []any) string {
+func sourceGuard(v inventory, m object) string {
 	side := func(expr string) string {
 		switch expr {
 		case "*":
@@ -185,12 +191,18 @@ func bindEntries(v inventory, key, field string, rows []any) string {
 		require(ok, "invalid guard selector")
 		return format("in_zone %d %t", 2+pick(zone, v.zones...), negative)
 	}
+	dir := pick(opt(m, "direction", "any"), "any", "input", "forward", "output")
+	return format("record { path = %d; ingress = %s; egress = %s }",
+		dir, side(opt(m, "iif", "*")), side(opt(m, "oif", "*")))
+}
+
+// Preserve order and multiplicity in both projections, including skipped
+// rules. Neither list depends on parseEntry or the serialized claim.
+func bindEntries(v inventory, key, field string, rows []any) string {
 	var guards, predicates []string
 	for _, row := range rows {
 		m := row.(object)
-		dir := pick(opt(m, "direction", "any"), "any", "input", "forward", "output")
-		guards = append(guards, format("record { path = %d; ingress = %s; egress = %s }",
-			dir, side(opt(m, "iif", "*")), side(opt(m, "oif", "*"))))
+		guards = append(guards, sourceGuard(v, m))
 		predicates = append(predicates, sourcePredicate(m))
 	}
 	return format("pub guards_%s : entry_guards %s ≡ %s\nguards_%s = refl\n", key, field, list(guards), key) +

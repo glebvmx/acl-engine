@@ -69,7 +69,7 @@ FAIL and UNKNOWN leave no usable approval. A `*control.Rejection` carries a chec
 
 ## Reproduce the Go and rollback tests
 
-Use Go 1.22 or newer and the Linux [verification prerequisites](verification.md#verify-locally). Run `./scripts/verify.sh` first to build the wire probe. Use `./scripts/verify.sh --go` to repeat vet and the Go suite with this probe. The full command below includes the library and extended network checks. A separate suite lock protects the handoff of the proof lock to the Go verifier.
+Use Go 1.22 or newer and the Linux [verification prerequisites](verification.md#verify-locally). Run `./scripts/verify.sh` first to build the wire probe. Use `./scripts/verify.sh --go` to repeat vet and the Go suite with this probe. Both `--go` and `--netns` require QEMU and check the five guest power cuts. The full command below includes the library and extended network checks. A separate suite lock protects the handoff of the proof lock to the Go verifier.
 
 ```sh
 export RATTLE_ROOT=/path/to/rattle/rattle

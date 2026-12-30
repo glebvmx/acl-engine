@@ -157,7 +157,7 @@ func compareTracked(ctx context.Context, all policies, budget int, m *traversalM
 
 const shadowRectangleLimit = 32
 
-// Prefer a complete one-axis cover. Otherwise try a bounded IP × port
+// Prefer a complete one-axis cover. Otherwise try a bounded two-axis
 // cover before falling back to the full shadow traversal.
 func shadowAxisPrefix(rules []rule, bounds box) []rule {
 	var positions []int
@@ -200,27 +200,32 @@ func shadowAxisPrefix(rules []rule, bounds box) []rule {
 			rules = rules[:last+1]
 		}
 	}
-	if complete || len(rules) < 4 || bounds[2].end == 1 {
+	if complete || len(rules) < 4 {
 		return rules
 	}
-	// At most 65 address bands per IP axis. Each band needs a full port
-	// cover, and the latest of their first complete prefixes covers all.
+	// Try each pair once. ICMP has only the two address axes. At most
+	// 65 bands on the first axis need a full cover on the second axis.
+	// The latest of their first complete prefixes covers all bands.
+	dimensions := len(bounds)
+	if bounds[2].end == 1 {
+		dimensions = 2
+	}
 	probe := rules[:min(len(rules)-1, shadowRectangleLimit)]
-	for ip := 0; ip < 2; ip++ {
-		ends := cuts(policies{probe}, bounds[ip], ip)
+	for first := 0; first < dimensions-1; first++ {
+		ends := cuts(policies{probe}, bounds[first], first)
 		if len(ends) == 0 {
 			continue
 		}
-		ends = append(ends, bounds[ip].end)
-		for port := 2; port < 4; port++ {
+		ends = append(ends, bounds[first].end)
+		for second := first + 1; second < dimensions; second++ {
 			cell, last := bounds, 0
 			for _, end := range ends {
-				cell[ip].end = end
-				last = max(last, lastCover(probe, cell, port))
+				cell[first].end = end
+				last = max(last, lastCover(probe, cell, second))
 				if last == len(probe) {
 					break
 				}
-				cell[ip].lo = end
+				cell[first].lo = end
 			}
 			if last < len(probe) && last+1 < len(rules) {
 				rules = rules[:last+1]

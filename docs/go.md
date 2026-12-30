@@ -94,6 +94,8 @@ AnTT checks the modeled claims and their input bindings. The host, parser, proje
 
 PASS also includes the base64-encoded `ruleset` and `ruleset_sha256` over its decoded bytes. FAIL includes `violations` and the two proof paths. A change to any model digest alone makes [recheck](#recheck-a-report) return UNKNOWN.
 
+**Migration to 0.0.15.** Upgrade the CLI and checkout together. Regenerate shadow, execution and backend reports from their original inputs. Request fresh live approvals. Keep all four [live files](backend.md#check-a-snapshot) stable throughout verification. Both full test modes now require the [guest prerequisites](verification.md#verify-locally).
+
 **Migration to 0.0.14.** Upgrade the CLI and checkout together. Regenerate shadow and network reports from the original inputs, including direct ACL execution. Regenerate backend reports and obtain new approvals. Keep both [recheck sources](backend.md#check-a-snapshot) with the verifier.
 
 **Migration to 0.0.13.** Regenerate shadow and network reports, including execution, from the original inputs. Refresh backend reports and live approvals. Keep the same physical checkout through consumption and use an absolute checkout path if the working directory may change. See [checkout identity](backend.md#check-a-snapshot).
@@ -137,7 +139,7 @@ Several rules can jointly cover the full port range. For each protocol the engin
 
 The same test applies to source and destination IPv4 ranges. Each contributing CIDR must span the opposite address space and both port axes. A rule that leaves only `255.255.255.255` uncovered still leaves a possible winner. See the [CIDR examples](review-v0.0.13.md#cidr-coverage) for the exact work budgets.
 
-If no single axis covers the protocol, the engine tries [address and port pairs](review-v0.0.14.md#address-and-port-coverage) in the first 32 rules for that protocol. Each address band needs gapless port coverage from rules spanning both remaining axes. A gap keeps the suffix eligible. The limit applies only to this additional search.
+When one axis is insufficient, the engine tries [pairs of axes](review-v0.0.15.md#two-axis-coverage) in the first 32 rules of the protocol. TCP and UDP have six possible pairs, including the two addresses together and the two ports together. ICMP uses the two addresses. Within each band on the first axis, contributing rules must span the remaining dimensions and cover the second axis without gaps. If coverage is incomplete the sweep retains the suffix. The limit applies only to this additional search.
 
 Both the list sweep and individual containment checks can skip cuts after coverage. AnTT still checks the full original evidence. The [port tests](review-v0.0.12.md#overlapping-ports) include a four-by-four grid and a 128-rule proof. The [earlier examples](review-v0.0.11.md#port-coverage) cover complementary ranges.
 
@@ -215,7 +217,7 @@ The script runs Go packages serially because both the CLI and the library use th
 
 The first command builds the Rattle consumers and runs vet and offline checks. The second runs Go tests including [kernel transactions](../control/kernel_test.go), reusing the built wire probe. It requires user and network namespaces, `unshare`, `ip`, `ping` and `nft`.
 
-To include the five [guest power cuts](backend.md#recovery-tests) in `--go`, set `ACL_QEMU` to the absolute path of a trusted QEMU executable. With that variable unset, `--go` omits the guest tests. The full `--netns` run can also find `qemu-system-x86_64` on PATH and requires all five guest checks to pass.
+Both `--go` and `--netns` require the five [guest power cuts](backend.md#recovery-tests). Set `ACL_QEMU` to an absolute path or put a trusted `qemu-system-x86_64` on PATH. Both modes check every required result. The Go-only run uses a temporary log and leaves the full-suite evidence untouched.
 
 The [traffic test](../control/traffic_test.go) checks permitted and denied TCP, UDP and ICMP and confirms a counter increment at the expected rule. The tests exercise a rejected batch, kernel readback, successful replacement and rollback for 0 → 1 → 0, 0 → 8 → 0 under both live approval modes, 0 → 9 → 0, 2 → 3 → 2 and 128 → 131 → 128 rules. The 1,024-rule example first exhausts the default budget, then succeeds with an explicit 5,000,000-unit budget.
 

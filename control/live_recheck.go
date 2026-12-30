@@ -8,6 +8,8 @@ import (
 	"errors"
 )
 
+var errLiveSnapshotMismatch = errors.New("backend snapshot differs from report")
+
 // RecheckLive repeats a backend decision and returns only PASS or FAIL on a
 // complete match. Any error leaves the outcome unknown. Supply the original
 // generation and namespace independently of the report. Zero namespace selects
@@ -37,6 +39,10 @@ func RecheckLive(ctx context.Context, path string, live LiveFiles, namespace uin
 	// Only compare freshly generated evidence. Neither a grant nor a checked
 	// rejection may escape before comparison with the entire saved report.
 	g, err := checkLive(ctx, root, live, budget, namespace)
+	// Keep the same snapshot diagnostic before, during and after replay.
+	if errors.Is(err, errLiveInputsChanged) {
+		return "", errLiveSnapshotMismatch
+	}
 	var fresh []byte
 	if err == nil {
 		fresh = g.report
@@ -121,7 +127,7 @@ func confirmLiveReport(ctx context.Context, root string, live LiveFiles, namespa
 		state["namespace"] = namespace
 	}
 	if !sameJSON(state, report["snapshot"]) {
-		return errors.New("backend snapshot differs from report")
+		return errLiveSnapshotMismatch
 	}
 	return nil
 }

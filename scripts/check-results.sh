@@ -17,7 +17,7 @@ if [[ $1 != --self-test ]]; then
 fi
 
 # Portable CI also checks the gate, without claiming to run the listed cases.
-dir=$(mktemp -d)
+dir=$(realpath "$(mktemp -d)")
 trap 'rm -rf -- "$dir"' EXIT
 awk -v cli="$cli" -v dir="$dir" '
     BEGIN { split(cli, names, "\n"); for (i in names) cmd[names[i]] = 1 }
@@ -44,6 +44,51 @@ assemble() {
 }
 assemble "$dir/summaries" >"$dir/full"
 check "$dir/full"
+# Exercise the --go entry point in a private checkout. Keep the two
+# package summaries even when the guest subtree vanishes from the log.
+suite=$dir/suite
+mkdir -p "$suite"/{scripts,control/cmd/acl,.work,bin}
+cp scripts/{verify.sh,check-results.sh,check-results.awk,required-tests.txt} "$suite/scripts/"
+sed -n '/^func Test/p' control/*_test.go >"$suite/control/examples_test.go"
+sed -n '/^func Test/p' control/cmd/acl/*_test.go >"$suite/control/cmd/acl/examples_test.go"
+cat >"$suite/bin/go" <<'STUB'
+#!/bin/sh
+case "$1" in
+    vet) exit "$VET_RC" ;;
+    test)
+        if [ "${ACL_QEMU:-}" = "$EXPECTED_QEMU" ]; then cat "$LOG"; else cat "$WITHOUT_GUEST"; fi
+        exit "$TEST_RC" ;;
+    *) exit 99 ;;
+esac
+STUB
+printf '#!/bin/sh\nexit 98\n' >"$suite/bin/qemu-system-x86_64"
+chmod +x "$suite/bin/"*
+grep -Fv 'TestRecoveryConsumer/power-cut' "$dir/full" >"$dir/without-guest"
+go_suite() {
+    PATH="$suite/bin:$PATH" ACL_QEMU="$1" LOG="$dir/$2" WITHOUT_GUEST="$dir/without-guest" \
+        EXPECTED_QEMU="$suite/bin/qemu-system-x86_64" VET_RC="$3" TEST_RC="$4" \
+        bash "$suite/scripts/verify.sh" --go >"$dir/observed" 2>&1
+}
+printf 'preserve\n' >"$suite/.work/control-go.log"
+go_suite "$suite/bin/qemu-system-x86_64" full 0 0
+cmp "$dir/full" "$dir/observed"
+if go_suite "$suite/bin/qemu-system-x86_64" without-guest 0 0; then
+    echo "Accepted --go without guest results" >&2
+    exit 1
+fi
+grep -Fxq 'Missing PASS for TestRecoveryConsumer/power-cut' "$dir/observed"
+go_suite '' full 0 0
+cmp "$dir/full" "$dir/observed"
+if go_suite relative full 0 0; then echo "Accepted relative QEMU path" >&2; exit 1; fi
+grep -Fq 'Power-cut check requires' "$dir/observed"
+if go_suite '' full 17 0; then echo "Ignored vet failure" >&2; exit 1; fi
+if go_suite '' full 0 17; then echo "Ignored test failure" >&2; exit 1; fi
+cmp "$dir/full" "$dir/observed"
+grep -Fxq preserve "$suite/.work/control-go.log"
+test ! -e "$suite/.work/full-e2e.sha256"
+test ! -e "$suite/.work/e2e.sha256"
+test -z "$(find "$suite/.work" -name 'go-check-*' -print -quit)"
+
 # Reject additional host events even if every required result survives.
 for name in TestTraffic/extra TestRecoveryConsumer/power-cut/extra TestRecheckLiveCLI/extra TestTraffic/live-exact#01; do
     for kind in start result pair; do
@@ -162,4 +207,4 @@ for status in SKIP FAIL; do
     { cat "$dir/full"; echo "--- $status: Other (0.01s)"; } >"$dir/status"
     if check "$dir/status"; then exit 1; fi
 done
-echo "Checked every required omission, incomplete lines, package ownership, serial RUN and PASS order, extra events, duplicates, summaries, guest output, SKIP and FAIL"
+echo "Checked the --go entry point, every required omission, incomplete lines, package ownership, serial RUN and PASS order, extra events, duplicates, summaries, guest output, SKIP and FAIL"

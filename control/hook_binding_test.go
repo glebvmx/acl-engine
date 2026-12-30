@@ -30,10 +30,13 @@ func TestHookBinding(t *testing.T) {
 		return strings.Replace(doc, from, to, 1)
 	}
 	t.Run("order", func(t *testing.T) {
-		// Raise the first priority from -1 to +2 in both schedules,
+		// Raise the first priority from -1 to +2 in both schedules and the source check,
 		// leaving the two events in place. Only strict ordering fails.
 		const from, to = "priority = 2147483647;", "priority = 2147483650;"
-		rejectProof(t, p, replace(p.claim, from, to), replace(p.binding, from, to), "sorted")
+		if strings.Count(p.binding, from) != 2 {
+			t.Fatal("expected submitted schedule and source projection")
+		}
+		rejectProof(t, p, replace(p.claim, from, to), strings.ReplaceAll(p.binding, from, to), "sorted")
 	})
 	t.Run("packet", func(t *testing.T) {
 		rejectProof(t, p, p.claim, replace(p.binding, "dport = 42000", "dport = 42001"), "bound_packet")

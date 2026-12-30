@@ -472,6 +472,9 @@ func verifyLive(ctx context.Context, root string, live LiveFiles, budget int, na
 	}
 	return g, nil
 }
+
+var errLiveInputsChanged = errors.New("live inputs changed during verification")
+
 func checkLive(ctx context.Context, path string, live LiveFiles, budget int, namespace uint64) (*grant, error) {
 	if e := validBudget(budget); e != nil {
 		return nil, e
@@ -544,6 +547,15 @@ func checkLive(ctx context.Context, path string, live LiveFiles, budget int, nam
 	}
 	if e = liveEvidenceOK(ctx, root, parts, ids, deps); e != nil {
 		return nil, e
+	}
+	// Both decisions describe one exact snapshot. Only counter consumption
+	// may substitute a refreshed listing, never verification or recheck.
+	_, _, after, e := live.capture(ctx)
+	if e != nil {
+		return nil, e
+	}
+	if !sameJSON(state, after) {
+		return nil, errLiveInputsChanged
 	}
 	if e = checkout.check(); e != nil {
 		return nil, e
