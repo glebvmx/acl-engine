@@ -17,7 +17,7 @@ const profileImports = `-- SPDX-License-Identifier: Apache-2.0
 from Prim.Native.String use String
 from Rattle.check_acl.crate.proofs.Profile use
   Entry, Policy, valid, audit, Row, Cell, Through, begin, extend, cell, certify, refute, Preserved
-from Rattle.check_acl.crate.proofs.Network use Header
+from Rattle.check_acl.crate.proofs.Network use Header, Predicate
 from Rattle.check_acl.crate.proofs.Interfaces use Context, Guard, pair, any_side, no_side, other, named, in_zone
 from Rattle.check_acl.crate.proofs.Coverage use cut, leaf, source, destination, source_port, destination_port
 from std.Path use refl, ◌≡◌
@@ -121,14 +121,53 @@ func bindInventory(links object, tracking bool) string {
 	return out.String()
 }
 
-const guardProjection = `abbrev entry_guards : List Entry → List Guard
+const entryProjection = `abbrev entry_guards : List Entry → List Guard
 entry_guards [] = []
 entry_guards (r ∷ rs) = r.guard ∷ entry_guards rs
+abbrev entry_predicates : List Entry → List Predicate
+entry_predicates [] = []
+entry_predicates (r ∷ rs) = r.predicate ∷ entry_predicates rs
 `
 
-// Read the validated selectors independently of parseEntry and selector.term.
-// Preserve the order and multiplicity of guards, including skipped rules.
-func bindGuards(v inventory, key, field string, rows []any) string {
+// Read validated CIDRs and inclusive endpoints without using entry.term,
+// the classifier's half-open spans or its protocol table.
+func sourcePredicate(m object) string {
+	block := func(key string) (*big.Int, int, int) {
+		text, width, ok := strings.Cut(str(m[key]), "/")
+		addr := parseAddr(text)
+		bits, err := strconv.Atoi(width)
+		require(ok && err == nil && bits >= 0 && bits <= addr.BitLen(), "invalid predicate prefix")
+		n := new(big.Int).SetBytes(addr.AsSlice())
+		shift := uint(addr.BitLen() - bits)
+		n.Rsh(n, shift)
+		return n.Lsh(n, shift), bits, addr.BitLen()
+	}
+	src, sp, width := block("src")
+	dst, dp, other := block("dst")
+	require(width == other, "predicate family mismatch")
+	f := 6
+	if width == 32 {
+		f = 4
+	}
+	proto := [...]int{6, 17, 1, 58}[pick(m["protocol"], "tcp", "udp", "icmp", "icmpv6")]
+	ports := func(key string) (int, int) {
+		if proto == 1 || proto == 58 {
+			return 0, 65535
+		}
+		pair := array(m[key])
+		require(len(pair) == 2, "invalid predicate port range")
+		lo := integer(pair[0], 0, 65535)
+		return lo, integer(pair[1], lo, 65535)
+	}
+	sl, sh := ports("sport")
+	dl, dh := ports("dport")
+	return format("record { family = %d; rule = record { src = %s; src_prefix = %d; dst = %s; dst_prefix = %d; protocol = %d; sport_lo = %d; sport_hi = %d; dport_lo = %d; dport_hi = %d; permit = %t } }",
+		f, src, sp, dst, dp, proto, sl, sh, dl, dh, str(m["action"]) == "permit")
+}
+
+// Preserve order and multiplicity in both projections, including skipped
+// rules. Neither list depends on parseEntry or the serialized claim.
+func bindEntries(v inventory, key, field string, rows []any) string {
 	side := func(expr string) string {
 		switch expr {
 		case "*":
@@ -146,32 +185,34 @@ func bindGuards(v inventory, key, field string, rows []any) string {
 		require(ok, "invalid guard selector")
 		return format("in_zone %d %t", 2+pick(zone, v.zones...), negative)
 	}
-	var guards []string
+	var guards, predicates []string
 	for _, row := range rows {
 		m := row.(object)
 		dir := pick(opt(m, "direction", "any"), "any", "input", "forward", "output")
 		guards = append(guards, format("record { path = %d; ingress = %s; egress = %s }",
 			dir, side(opt(m, "iif", "*")), side(opt(m, "oif", "*"))))
+		predicates = append(predicates, sourcePredicate(m))
 	}
-	return format("pub guards_%s : entry_guards %s ≡ %s\nguards_%s = refl\n", key, field, list(guards), key)
+	return format("pub guards_%s : entry_guards %s ≡ %s\nguards_%s = refl\n", key, field, list(guards), key) +
+		format("pub predicates_%s : entry_predicates %s ≡ %s\npredicates_%s = refl\n", key, field, list(predicates), key)
 }
 
 func bindPolicyInputs(v inventory, d documents, tracking bool) string {
 	op := document(d["operator"]).(object)
 	var out strings.Builder
 	out.WriteString(bindInventory(op["interfaces"].(object), tracking))
-	out.WriteString(guardProjection)
+	out.WriteString(entryProjection)
 	for _, key := range names {
 		rows := op[key]
 		if key == "current" || key == "candidate" {
 			rows = document(d[key])
 		}
 		if !tracking {
-			out.WriteString(bindGuards(v, key, "submitted."+key, array(rows)))
+			out.WriteString(bindEntries(v, key, "submitted."+key, array(rows)))
 			continue
 		}
 		for _, view := range trackingViews {
-			out.WriteString(bindGuards(v, view+"_"+key, "submitted.on_"+view+"."+key, array(rows.(object)[view])))
+			out.WriteString(bindEntries(v, view+"_"+key, "submitted.on_"+view+"."+key, array(rows.(object)[view])))
 		}
 	}
 	return out.String()

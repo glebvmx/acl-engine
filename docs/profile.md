@@ -49,7 +49,9 @@ Both generated AnTT modules include the SHA-256 digests of the exact current, ca
 
 The binding also reads `operator.interfaces` separately from the inventory constructor. AnTT checks sorted interface names, distinct sorted zone names and the zone ID for each interface. Tracking and forwarding share the name tables and check the numeric assignment in all six views. [Inventory tests](../control/state_source_test.go) change both normalized copies while preserving the decision and the original input hashes.
 
-For each of the five rule lists, Go projects the direction and both interface selectors again from the validated rows. AnTT checks the entire ordered list of guards, including skipped rules. Tracking and forwarding include all six views. Execution checks this property for `snapshot.acl`. Arbitrary chain programs retain their existing execution checks. See the [coordinated mutation tests](../control/guard_source_test.go).
+For each of the five rule lists, Go projects the direction and both interface selectors again from the validated rows. AnTT checks the entire ordered list of guards, including skipped rules. Tracking and forwarding include all six views. Execution checks this property for `snapshot.acl`. Arbitrary chain programs retain their existing execution checks. See the [guard tests](../control/guard_source_test.go).
+
+The same lists have a second projection for packet predicates. Go derives the family, masked addresses, prefix lengths, protocol, inclusive port endpoints and action directly from validated rows. AnTT checks the ordered projection against the submitted predicates. [Mutation tests](../control/predicate_source_test.go) change the same field in both generated modules while preserving the observed outcome. Parsing and building the reference list still depend on Go.
 
 [TestProfileZoneChange](../control/models_test.go) pins the IPv6 permit to `lan0` while management requires access from the LAN zone. Swapping the two zone assignments changes PASS to FAIL. The witness is an IPv6 input packet on `wan0` to UDP port 42000.
 

@@ -124,6 +124,9 @@ TestLiveComponents/Indexed
 TestLiveComponents/Invariants
 TestLiveComponents/Lib
 TestLiveComponents/compiler
+TestLiveRecheckInputs
+TestLiveRecheckInputs/counters
+TestLiveRecheckInputs/exact
 TestLiveRejection
 TestLocalVerifier
 TestLookupCosts
@@ -182,6 +185,18 @@ TestPolicyGuardBinding/related_original
 TestPolicyGuardBinding/related_reply
 TestPolicyGuardBinding/routing
 TestPolicyGuardBinding/translation
+TestPolicyPredicateBinding
+TestPolicyPredicateBinding/established_original
+TestPolicyPredicateBinding/established_reply
+TestPolicyPredicateBinding/execution
+TestPolicyPredicateBinding/forwarding
+TestPolicyPredicateBinding/invalid
+TestPolicyPredicateBinding/new
+TestPolicyPredicateBinding/profile
+TestPolicyPredicateBinding/related_original
+TestPolicyPredicateBinding/related_reply
+TestPolicyPredicateBinding/routing
+TestPolicyPredicateBinding/translation
 TestPortPrefixGrid
 TestProfileBoundary
 TestProfileContext
@@ -291,6 +306,7 @@ TestRecoveryJournal/temp-at-wrong-barrier
 TestRecoveryJournal/truncated-temp
 TestRecoveryJournal/unconfirmed-submit
 TestRecoveryJournal/write
+TestRectanglePrefixGrid
 TestRejectBadInput
 TestRejectRehashedBatches
 TestRejectReports
@@ -340,6 +356,9 @@ TestShadowPortGap
 TestShadowPortUnion
 TestShadowPortUnionGap
 TestShadowProtocolBoundary
+TestShadowRectangleGap
+TestShadowRectangleLimit
+TestShadowRectangleUnion
 TestShadowScale
 TestShadowScale/disjoint-approved
 TestShadowScale/disjoint-current

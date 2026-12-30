@@ -233,7 +233,12 @@ func componentsAt(ctx context.Context, root, base string) (object, error) {
 	for _, name := range append([]string{"Coverage"}, backendModules...) {
 		files = append(files, "checks/proofs/"+name+".antt")
 	}
-	for _, name := range []string{"backend", "counters", "batch", "render", "checker", "engine", "measure", "terms", "partition", "policy", "verify", "diff", "network", "profile", "models", "shadow"} {
+	// RecheckLive and reportObject interpret the same evidence as the
+	// verifier. Bind their sources for both approvals and rejections.
+	for _, name := range []string{
+		"backend", "counters", "batch", "render", "checker", "engine", "measure", "terms", "partition",
+		"policy", "verify", "diff", "network", "profile", "models", "shadow", "live_recheck", "recheck",
+	} {
 		files = append(files, "control/"+name+".go")
 	}
 	hashes := map[string]string{}

@@ -155,42 +155,76 @@ func compareTracked(ctx context.Context, all policies, budget int, m *traversalM
 	return compareCells(ctx, all, budget, m, nil)
 }
 
-// Keep the shortest prefix that covers a protocol on one IP or port axis.
-// Sort only the positions of rules spanning every other axis. Coverage
-// grows monotonically with prefix length, even for unordered ranges.
+const shadowRectangleLimit = 32
+
+// Prefer a complete one-axis cover. Otherwise try a bounded IP × port
+// cover before falling back to the full shadow traversal.
 func shadowAxisPrefix(rules []rule, bounds box) []rule {
 	var positions []int
-	for axis := range bounds {
+	// Sort only the positions of rules spanning the cell on every other
+	// axis. Coverage grows monotonically with prefix length.
+	lastCover := func(group []rule, cell box, axis int) int {
 		positions = positions[:0]
-		for i, r := range rules {
+		for i, r := range group {
 			b := r.bounds
-			b[axis] = bounds[axis]
-			if b == bounds {
+			b[axis] = cell[axis]
+			if covers(b, cell) {
 				positions = append(positions, i)
 			}
 		}
 		if len(positions) == 0 {
-			continue
+			return len(group)
 		}
 		slices.SortFunc(positions, func(i, j int) int {
-			return cmp.Compare(rules[i].bounds[axis].lo, rules[j].bounds[axis].lo)
+			return cmp.Compare(group[i].bounds[axis].lo, group[j].bounds[axis].lo)
 		})
-		last := sort.Search(len(rules), func(last int) bool {
-			end := bounds[axis].lo
+		return sort.Search(len(group), func(last int) bool {
+			end := cell[axis].lo
 			for _, i := range positions {
 				if i > last {
 					continue
 				}
-				part := rules[i].bounds[axis]
+				part := group[i].bounds[axis]
 				if part.lo > end {
 					return false
 				}
 				end = max(end, part.end)
 			}
-			return end == bounds[axis].end
+			return end == cell[axis].end
 		})
-		if last < len(rules) {
+	}
+	complete := false
+	for axis := range bounds {
+		if last := lastCover(rules, bounds, axis); last < len(rules) {
+			complete = true
 			rules = rules[:last+1]
+		}
+	}
+	if complete || len(rules) < 4 || bounds[2].end == 1 {
+		return rules
+	}
+	// At most 65 address bands per IP axis. Each band needs a full port
+	// cover, and the latest of their first complete prefixes covers all.
+	probe := rules[:min(len(rules)-1, shadowRectangleLimit)]
+	for ip := 0; ip < 2; ip++ {
+		ends := cuts(policies{probe}, bounds[ip], ip)
+		if len(ends) == 0 {
+			continue
+		}
+		ends = append(ends, bounds[ip].end)
+		for port := 2; port < 4; port++ {
+			cell, last := bounds, 0
+			for _, end := range ends {
+				cell[ip].end = end
+				last = max(last, lastCover(probe, cell, port))
+				if last == len(probe) {
+					break
+				}
+				cell[ip].lo = end
+			}
+			if last < len(probe) && last+1 < len(rules) {
+				rules = rules[:last+1]
+			}
 		}
 	}
 	return rules

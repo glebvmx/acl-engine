@@ -2,6 +2,8 @@
 
 [Project](README.md) · [Verification guide](docs/verification.md) · [Contributing](CONTRIBUTING.md)
 
+[**Engine 0.0.14**](docs/roadmap-v0.0.14.md) · [Evidence and limits](docs/review-v0.0.14.md). Shadow analysis can combine an address range with a port range. AnTT checks ordered packet predicates. Live approvals cover both recheck source files.
+
 [**Engine 0.0.13**](docs/roadmap-v0.0.13.md) · [Evidence and limits](docs/review-v0.0.13.md). Shadow analysis recognizes complete source or destination CIDR coverage. AnTT checks ordered directions and interface selectors. Live grants track checkout identity.
 
 [**Engine 0.0.12**](docs/roadmap-v0.0.12.md) · [Evidence and limits](docs/review-v0.0.12.md). Shadow analysis handles overlapping port ranges in any order. Proofs check interface and zone assignments against the operator input. Live approvals also track the project's Bazel and Go module files.

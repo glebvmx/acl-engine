@@ -22,43 +22,49 @@ NR == FNR {
     if (last != NR-1 || NF != 3 || $2 != pkg[++packages] || $3 !~ /^[0-9]+[.][0-9]+s$/)
         failed = 1
 }
-/^=== RUN   Test[A-Za-z0-9_]+(\/[A-Za-z0-9_-]+)*$/ {
-    if ($3 in required) {
-        split($3, parts, "/")
-        owner = (parts[1] in cmd) ? 2 : 1
-        if (owner != packages + 1 || $3 in started || $3 in seen) {
-            print "Misplaced or duplicate RUN for " $3
-            failed = 1
-        }
-        # Serial Go -v emits all starts in a test family before its results.
-        parent = $3
-        if (!sub(/\/[^/]+$/, "", parent)) current = $3
-        else if (current != parts[1] || current in seen || !(parent in started) || parent in seen) {
-            print "Out-of-order RUN for " $3
-            failed = 1
-        }
-        started[$3] = ++runs
+/^=== RUN/ {
+    if (!($3 in required) || $0 != "=== RUN   " $3) {
+        print "Unexpected or malformed RUN for " $3; failed = 1
+        next
     }
+    split($3, parts, "/")
+    owner = (parts[1] in cmd) ? 2 : 1
+    if (owner != packages + 1 || $3 in started || $3 in seen) {
+        print "Misplaced or duplicate RUN for " $3
+        failed = 1
+    }
+    # Serial Go -v emits all starts in a test family before its results.
+    parent = $3
+    if (!sub(/\/[^/]+$/, "", parent)) current = $3
+    else if (current != parts[1] || current in seen || !(parent in started) || parent in seen) {
+        print "Out-of-order RUN for " $3
+        failed = 1
+    }
+    started[$3] = ++runs
 }
-/^ *--- PASS: Test[A-Za-z0-9_]+(\/[A-Za-z0-9_-]+)* \([0-9]+[.][0-9][0-9]s\)$/ {
+/^ *--- PASS:/ {
     depth = split($3, parts, "/") - 1
-    if (index($0, "--- PASS: " $3 " (") != 1 + 4 * depth) next
+    if (index($0, "--- PASS:") != 1 + 4 * depth) next
+    if (!($3 in required) || $0 !~ /^ *--- PASS: Test[A-Za-z0-9_]+(\/[A-Za-z0-9_-]+)* \([0-9]+[.][0-9][0-9]s\)$/) {
+        print "Unexpected or malformed PASS for " $3; failed = 1
+        next
+    }
     # Each subtest belongs to the package declaring its top-level test.
     # The next package starts only after the previous PASS and ok lines.
     owner = (parts[1] in cmd) ? 2 : 1
-    if (packages >= 2 || ($3 in required && (owner != packages + 1 || $3 in seen))) {
+    if (packages >= 2 || (owner != packages + 1 || $3 in seen)) {
         print "Misplaced or duplicate PASS for " $3
         failed = 1
     }
     # The parent result precedes the indented results for its children.
     parent = $3
-    if ($3 in required && (current != parts[1] || (sub(/\/[^/]+$/, "", parent) && !(parent in seen)))) {
+    if (current != parts[1] || (sub(/\/[^/]+$/, "", parent) && !(parent in seen))) {
         print "Misplaced or duplicate PASS for " $3
         failed = 1
     }
     # The required results follow the observed serial RUN order, including
     # sibling subtests. The manifest itself has no execution order.
-    if ($3 in required && $3 in started && started[$3] != ++results) {
+    if ($3 in started && started[$3] != ++results) {
         print "Out-of-order result for " $3
         failed = 1
     }

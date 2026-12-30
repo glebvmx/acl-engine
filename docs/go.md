@@ -94,6 +94,8 @@ AnTT checks the modeled claims and their input bindings. The host, parser, proje
 
 PASS also includes the base64-encoded `ruleset` and `ruleset_sha256` over its decoded bytes. FAIL includes `violations` and the two proof paths. A change to any model digest alone makes [recheck](#recheck-a-report) return UNKNOWN.
 
+**Migration to 0.0.14.** Upgrade the CLI and checkout together. Regenerate shadow and network reports from the original inputs, including direct ACL execution. Regenerate backend reports and obtain new approvals. Keep both [recheck sources](backend.md#check-a-snapshot) with the verifier.
+
 **Migration to 0.0.13.** Regenerate shadow and network reports, including execution, from the original inputs. Refresh backend reports and live approvals. Keep the same physical checkout through consumption and use an absolute checkout path if the working directory may change. See [checkout identity](backend.md#check-a-snapshot).
 
 **Migration to 0.0.12.** Regenerate shadow, profile, tracking, translation, routing and forwarding reports from the original inputs. The single-rule partition and interface bindings changed. Refresh live approvals and backend reports. Keep the project `.bazelrc` and `control/go.mod` with the checkout used for verification.
@@ -134,6 +136,8 @@ If one rule covers every address and port of a protocol, later rules of that pro
 Several rules can jointly cover the full port range. For each protocol the engine considers source and destination ports separately. Each contributing rule must cover both address spaces and every port on the other axis. The engine sorts a temporary list of range positions, finds the shortest covering prefix and keeps the original rule order for decisions. Overlaps are allowed. An unrelated rule between two ranges stays in the prefix. A single port gap can leave a later rule reachable.
 
 The same test applies to source and destination IPv4 ranges. Each contributing CIDR must span the opposite address space and both port axes. A rule that leaves only `255.255.255.255` uncovered still leaves a possible winner. See the [CIDR examples](review-v0.0.13.md#cidr-coverage) for the exact work budgets.
+
+If no single axis covers the protocol, the engine tries [address and port pairs](review-v0.0.14.md#address-and-port-coverage) in the first 32 rules for that protocol. Each address band needs gapless port coverage from rules spanning both remaining axes. A gap keeps the suffix eligible. The limit applies only to this additional search.
 
 Both the list sweep and individual containment checks can skip cuts after coverage. AnTT still checks the full original evidence. The [port tests](review-v0.0.12.md#overlapping-ports) include a four-by-four grid and a 128-rule proof. The [earlier examples](review-v0.0.11.md#port-coverage) cover complementary ranges.
 

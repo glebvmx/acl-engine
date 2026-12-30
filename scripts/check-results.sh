@@ -44,6 +44,20 @@ assemble() {
 }
 assemble "$dir/summaries" >"$dir/full"
 check "$dir/full"
+# Reject additional host events even if every required result survives.
+for name in TestTraffic/extra TestRecoveryConsumer/power-cut/extra TestRecheckLiveCLI/extra TestTraffic/live-exact#01; do
+    for kind in start result pair; do
+        awk -v name="$name" -v parent="${name%/*}" -v kind="$kind" '
+            { print }
+            $2 == "RUN" && $3 == parent && kind != "result" { print "=== RUN   " name }
+            $2 == "PASS:" && $3 == parent && kind != "start" {
+                printf "%*s--- PASS: %s (0.01s)\n", 4*(split(name, parts, "/")-1), "", name
+            }
+        ' "$dir/full" >"$dir/extra"
+        if check "$dir/extra" >"$dir/error"; then echo "Accepted extra $kind $name" >&2; exit 1; fi
+        grep -Fq "for $name" "$dir/error"
+    done
+done
 for ending in '(' '(0.01s' '(0.01s)extra' '(bad)' '(0.0s)'; do
     sed "s/^--- PASS: TestTraffic .*/--- PASS: TestTraffic $ending/" "$dir/full" >"$dir/partial"
     if check "$dir/partial" >"$dir/error"; then echo "Accepted broken PASS $ending" >&2; exit 1; fi
@@ -148,4 +162,4 @@ for status in SKIP FAIL; do
     { cat "$dir/full"; echo "--- $status: Other (0.01s)"; } >"$dir/status"
     if check "$dir/status"; then exit 1; fi
 done
-echo "Checked every required omission, incomplete lines, package ownership, serial RUN and PASS order, duplicates, summaries, guest output, SKIP and FAIL"
+echo "Checked every required omission, incomplete lines, package ownership, serial RUN and PASS order, extra events, duplicates, summaries, guest output, SKIP and FAIL"
