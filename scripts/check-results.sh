@@ -24,6 +24,7 @@ awk -v cli="$cli" -v dir="$dir" '
     {
         n = split($0, a, "/")
         file = dir ((a[1] in cmd) ? "/cli" : "/control")
+        print "=== RUN   " $0 > file
         printf "%*s--- PASS: %s (0.01s)\n", 4*(n-1), "", $0 > file
     }
 ' "$list"
@@ -56,6 +57,17 @@ if check "$dir/no-host" >"$dir/error"; then echo "Accepted guest for host" >&2; 
 grep -Fxq 'Missing PASS for TestTraffic' "$dir/error"
 
 for name in TestTraffic TestTraffic/live-exact TestRecheckLiveCLI TestRecheckLiveCLI/drift-PASS; do
+    start="=== RUN   $name"
+    grep -Fxv "$start" "$dir/full" >"$dir/no-run"
+    awk -v start="$start" '{ print; if ($0 == start) print }' "$dir/full" >"$dir/two-runs"
+    awk -v start="$start" -v line="--- PASS: $name (" '
+        $0 != start { print; if (index($0, line)) print start }
+    ' "$dir/full" >"$dir/late-run"
+    { printf '    %s\n' "$start"; cat "$dir/no-run"; } >"$dir/nested-run"
+    for fault in no-run two-runs late-run nested-run; do
+        if check "$dir/$fault" >"$dir/error"; then echo "Accepted $fault for $name" >&2; exit 1; fi
+        grep -Fq "RUN for $name" "$dir/error"
+    done
     # Relocate a real result without changing the set of test names.
     line=$(grep -F -- "--- PASS: $name (" "$dir/full")
     grep -Fv -- "--- PASS: $name (" "$dir/full" >"$dir/rest"
@@ -83,4 +95,4 @@ for status in SKIP FAIL; do
     { cat "$dir/full"; echo "--- $status: Other (0.01s)"; } >"$dir/status"
     if check "$dir/status"; then exit 1; fi
 done
-echo "Checked every required omission, incomplete lines, package ownership, duplicates, summaries, guest output, SKIP and FAIL"
+echo "Checked every required omission, incomplete lines, package ownership, paired RUN lines, duplicates, summaries, guest output, SKIP and FAIL"

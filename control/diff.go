@@ -153,6 +153,23 @@ func compareTracked(ctx context.Context, all policies, budget int, m *traversalM
 	return compareCells(ctx, all, budget, m, nil)
 }
 
+// Two adjacent half-open port ranges can also decide an entire protocol.
+// Both rules must span each other axis. Keep the original rules separate
+// so their actions, winning positions and witnesses survive the sweep.
+func portCover(a, b, bounds box) bool {
+	for axis := 2; axis < len(bounds); axis++ {
+		lower, upper := a[axis], b[axis]
+		if lower.lo > upper.lo {
+			lower, upper = upper, lower
+		}
+		if lower.lo == 0 && lower.end == upper.lo && upper.end == bounds[axis].end {
+			a[axis], b[axis] = bounds[axis], bounds[axis]
+			return a == bounds && b == bounds
+		}
+	}
+	return false
+}
+
 // Only the whole-list shadow checker asks for a candidate packet per
 // winning rule. Keep the first cell in deterministic traversal order.
 func compareCells(ctx context.Context, all policies, budget int, m *traversalMeter, live []point) (Diff, error) {
@@ -176,12 +193,13 @@ func compareCells(ctx context.Context, all policies, budget int, m *traversalMet
 					continue
 				}
 				active[i] = append(active[i], r)
-				// Only the shadow sweep needs winning packets. Once a
-				// candidate rule covers this entire protocol, later rules
-				// cannot win or contribute a useful partition boundary.
-				// Keep the complete ACL for proof generation and replay.
-				if live != nil && i == 1 && r.bounds == bounds {
-					break
+				// Only the shadow sweep can omit cuts after a complete
+				// cover. Proof generation and replay keep the full ACL.
+				if live != nil && i == 1 {
+					prev := len(active[i]) - 2
+					if r.bounds == bounds || prev >= 0 && portCover(active[i][prev].bounds, r.bounds, bounds) {
+						break
+					}
 				}
 			}
 		}

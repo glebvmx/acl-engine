@@ -32,6 +32,8 @@ Collect the actual ingress for both directions. Replies default to the reversed 
 | DNAT | Translated tuple | Reverse of translated tuple |
 | SNAT or masquerade | Original tuple | Reverse of original tuple |
 
+The `active_inputs` check requires an active named ingress for the original packet and for the reply of every choice. The [asymmetric reply test](../control/flow_source_test.go) withdraws an interface used only by the second reply in the generated binding. Even a rejected policy must supply a consistent path for every choice.
+
 For each declared choice the verifier requires a unique active route in both directions. Each output must agree with the declared path. The [AnTT model](../checks/proofs/Forwarding.antt) checks route ranking and the two headers. It checks unauthorized expansion, required management and isolation for new and established original packets and established replies. It checks every listed alternative before returning PASS. The report contains the tuples at the filter, both interface pairs (`iif`, `oif`, `reply_iif`, `reply_oif`), both zero-based route indices, the input hashes and proof references.
 
 Go validates the input grammar, inventory, link state and pins. The proof uses the normalized policies, active routes and declared choices. For both legs of each choice, AnTT checks the selected row against its [position before sorting](routing.md#checking-the-selected-path). [TestForwarding](../control/forwarding_test.go) substitutes incorrect route indices for the original and reply legs.

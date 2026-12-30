@@ -340,11 +340,15 @@ func backendReport(ids proofIDs, state, parts object, batch []byte, namespace ui
 	return canonical(r)
 }
 func evidenceOK(ctx context.Context, root string, ids proofIDs) error {
+	work := filepath.Join(root, ".work")
+	if err := checkWorkspace(work); err != nil {
+		return err
+	}
 	for _, id := range []string{ids.binding, ids.certificate} {
-		path := filepath.Join(root, ".work", id+".antt")
+		path := filepath.Join(work, id+".antt")
 		st, e := os.Lstat(path)
-		if e != nil || !st.Mode().IsRegular() {
-			return errors.New("missing proof")
+		if e != nil || !workspaceFile(st) {
+			return errors.New("missing or invalid proof file")
 		}
 		b, e := readRegular(ctx, path, 4<<20)
 		if e != nil || digest(b) != id {

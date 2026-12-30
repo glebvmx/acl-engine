@@ -9,7 +9,7 @@ from Rattle.rattle_net_acl.specs use Packet
 from Rattle.check_acl.crate.proofs.Network use header_ok
 from Rattle.check_acl.crate.proofs.Translation use Choice, is_dnat, translated, reply
 from Rattle.check_acl.crate.proofs.Translation use reverse as flip
-from Rattle.check_acl.crate.proofs.Routing use Route, Ingress, ranked, lookup, picked, source_best, safe
+from Rattle.check_acl.crate.proofs.Routing use Route, Ingress, ranked, lookup, picked, source_best, safe, occurs
 from Rattle.check_acl.crate.proofs.Tracking use
   Snapshot, select, observe, empty, pending, seen_reply, outbound, reverse
 
@@ -38,6 +38,11 @@ aligned rs (c ∷ cs) = routed rs (original_leg c) c.path.outgoing &&
     routed rs (return_leg c) c.return_path.outgoing && aligned rs cs
 
 -- Check the complete choice list even when one violation suffices for FAIL.
+abbrev pub active_inputs : List ℕ → List Choice → Bool
+active_inputs up [] = true
+active_inputs up (c ∷ cs) = occurs (original_leg c).input up &&
+    occurs (return_leg c).input up && active_inputs up cs
+
 abbrev pub optimal_legs : (Choice → Ingress) → List Route → List Route → List Choice → Bool
 optimal_legs direction rs source [] = true
 optimal_legs direction rs source (c ∷ cs) =

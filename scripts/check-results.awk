@@ -22,6 +22,17 @@ NR == FNR {
     if (last != NR-1 || NF != 3 || $2 != pkg[++packages] || $3 !~ /^[0-9]+[.][0-9]+s$/)
         failed = 1
 }
+/^=== RUN   Test[A-Za-z0-9_]+(\/[A-Za-z0-9_-]+)*$/ {
+    if ($3 in required) {
+        split($3, parts, "/")
+        owner = (parts[1] in cmd) ? 2 : 1
+        if (owner != packages + 1 || $3 in started || $3 in seen) {
+            print "Misplaced or duplicate RUN for " $3
+            failed = 1
+        }
+        started[$3] = 1
+    }
+}
 /^ *--- PASS: Test[A-Za-z0-9_]+(\/[A-Za-z0-9_-]+)* \([0-9]+[.][0-9][0-9]s\)$/ {
     depth = split($3, parts, "/") - 1
     if (index($0, "--- PASS: " $3 " (") != 1 + 4 * depth) next
@@ -38,6 +49,10 @@ END {
     for (name in required) {
         split(name, parts, "/")
         if (!(parts[1] in required)) failed = 1
+        if (!(name in started)) {
+            print "Missing RUN for " name
+            failed = 1
+        }
         if (!(name in seen)) {
             print "Missing PASS for " name
             failed = 1

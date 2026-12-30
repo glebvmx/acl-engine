@@ -1,3 +1,7 @@
+TestActiveIngress
+TestActiveIngress/forward
+TestActiveIngress/reply
+TestActiveIngress/routing
 TestAnalysisRecheck
 TestAnalysisRecheck/equivalent-DIFFERENT
 TestAnalysisRecheck/equivalent-DIFFERENT/identity
@@ -69,6 +73,9 @@ TestEdgeRollbackAndBudget
 TestEngineBoundary
 TestEngineCLI
 TestEngineSnapshot
+TestEvidenceAliases
+TestEvidenceAliases/hardlink
+TestEvidenceAliases/workspace
 TestExecutionContext
 TestExecutionReportOwnership
 TestExecutionSource
@@ -85,6 +92,9 @@ TestForwardingRouteBounds
 TestForwardingWithdrawal
 TestFullSizeEquivalence
 TestGatewayBoundary
+TestGrantEvidence
+TestGrantEvidence/counters
+TestGrantEvidence/exact
 TestHiddenLabels
 TestHookBinding
 TestHookBinding/order
@@ -280,6 +290,10 @@ TestRouteOrigin
 TestRouteOutputs
 TestRouteOutputs/forwarding
 TestRouteOutputs/routing
+TestRouteQueryBinding
+TestRouteQueryBinding/ingress
+TestRouteQueryBinding/ipv6-witness
+TestRouteQueryBinding/sport
 TestRouteSelection
 TestRouteValidation
 TestRouteWitness
@@ -293,6 +307,8 @@ TestShadowGrouping/mixed-131
 TestShadowGrouping/unequal-128
 TestShadowList
 TestShadowPins
+TestShadowPortCover
+TestShadowPortGap
 TestShadowProtocolBoundary
 TestShadowScale
 TestShadowScale/disjoint-approved

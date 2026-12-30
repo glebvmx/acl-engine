@@ -61,6 +61,13 @@ func workspaceFile(info os.FileInfo) bool {
 	return ok && info.Mode().IsRegular() && st.Nlink == 1 && st.Uid == uint32(os.Geteuid())
 }
 
+func checkWorkspace(work string) error {
+	if info, err := os.Lstat(work); err != nil || !info.IsDir() {
+		return errors.New("invalid verification workspace")
+	}
+	return nil
+}
+
 func saveProofError(work string, log []byte) error {
 	path := filepath.Join(work, "proof-error.log")
 	if info, err := os.Lstat(path); err == nil {
@@ -99,6 +106,9 @@ func saveProof(ctx context.Context, work string, data []byte) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
+	if err := checkWorkspace(work); err != nil {
+		return "", err
+	}
 	id := digest(data)
 	path := filepath.Join(work, id+".antt")
 	info, err := os.Lstat(path)
@@ -115,7 +125,9 @@ func saveProof(ctx context.Context, work string, data []byte) (string, error) {
 		}
 		info, err = os.Lstat(path)
 	}
-	if err != nil || !info.Mode().IsRegular() {
+	// The temporary link is gone after successful publication. A second
+	// name left by an interrupted writer needs explicit reconciliation.
+	if err != nil || !workspaceFile(info) {
 		return "", errors.New("invalid evidence file")
 	}
 	got, err := readRegular(ctx, path, 4<<20)
@@ -159,8 +171,8 @@ func checkModelAt(ctx context.Context, root, compilerRoot string, term, binding 
 	if err := os.MkdirAll(workDir, 0700); err != nil {
 		return ids, err
 	}
-	if info, err := os.Lstat(workDir); err != nil || !info.IsDir() {
-		return ids, errors.New("invalid verification workspace")
+	if err := checkWorkspace(workDir); err != nil {
+		return ids, err
 	}
 	// LOCK_NB only covers flock. In particular, opening a FIFO for writing
 	// can block before a descriptor exists, outside the build deadline.

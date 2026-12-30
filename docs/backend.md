@@ -66,6 +66,12 @@ The generation is an external monotonic fence. The caller supplies authenticated
 
 Both approval versions include `proofs/Lib.antt`, `proofs/Indexed.antt` and `proofs/Invariants.antt` in `model_sha256`. The compiler must be a readable, nonempty regular file. [TestLiveComponents](../control/backend_test.go) changes each proof separately and checks a missing compiler and a FIFO. A failed consumption spends the grant even if the original files are restored.
 
+## Proof storage
+
+Keep `.work` in a trusted checkout with one writer. The directory itself must be a real directory. The verifier publishes a closed temporary file with a hard link to the final digest name, then removes the temporary name. When reusing a proof or consuming either approval, it requires a regular file owned by the effective user, with one remaining link and the expected digest.
+
+An interrupted publication can leave a second name. Stop the writer and reconcile both names before retrying verification. The [evidence tests](../control/evidence_test.go) check that a second link blocks consumption even when the bytes still match. A failed attempt spends the grant. Obtain a fresh approval after recovery. These checks assume other processes cannot replace trusted paths during the operation.
+
 ## Optional counter comparison
 
 For active traffic, a Go consumer can explicitly choose [`VerifyLiveCounters`](../control/counters.go). Keep the same lock and recovery procedure. Hold the network namespace open for the entire operation and obtain its trusted positive `uint64` identity, for example the inode number of that pinned namespace. Check the identity again on refresh. Never rely on a namespace name or an inode after the namespace has been released.

@@ -2,10 +2,11 @@
 
 package control
 
-const forwardingImports = trackingImports + `from Rattle.check_acl.crate.proofs.Translation use Choice, dnat, snat, masquerade
+const forwardingImports = trackingImports + `from Prim.Native.Nat use ℕ
+from Rattle.check_acl.crate.proofs.Translation use Choice, dnat, snat, masquerade
 from Rattle.check_acl.crate.proofs.Routing use Route, picked, at_position, active_outputs
 from Rattle.check_acl.crate.proofs.Forwarding use
-  original_leg, return_leg, aligned, optimal_legs, Protected, approve_forward, deny_forward
+  original_leg, return_leg, aligned, active_inputs, optimal_legs, Protected, approve_forward, deny_forward
 `
 
 // FORWARD runs after destination translation and before source translation.
@@ -112,7 +113,9 @@ denied = deny_forward snapshot snapshot_table snapshot_choices refl
 	link += forwardModel(d, "submitted") + equalities("submitted", "snapshot", "", "_hashes", "_new_links", "_new_zones", "_choices", "_table", "_source", "_network_hashes")
 	link += bindChoices(v, d["bindings"])
 	link += bindRouteOutputs(v, d["routes"], "submitted_source")
-	link += `pub forward_optimal : optimal_legs original_leg submitted_table submitted_source submitted_choices ≡ true
+	link += `pub ingress_up : active_inputs active_links submitted_choices ≡ true
+ingress_up = refl
+pub forward_optimal : optimal_legs original_leg submitted_table submitted_source submitted_choices ≡ true
 forward_optimal = refl
 pub return_optimal : optimal_legs return_leg submitted_table submitted_source submitted_choices ≡ true
 return_optimal = refl

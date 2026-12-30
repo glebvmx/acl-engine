@@ -2,6 +2,8 @@
 
 [Project](README.md) · [Verification guide](docs/verification.md) · [Contributing](CONTRIBUTING.md)
 
+[**Engine 0.0.11**](docs/roadmap-v0.0.11.md) · [Evidence and limits](docs/review-v0.0.11.md). The shadow sweep recognizes two complementary port ranges. Routing checks the submitted packet against the query. Forwarding checks active ingress on both legs. Approvals require proof files with a single name.
+
 [**Engine 0.0.10**](docs/roadmap-v0.0.10.md) · [Evidence and limits](docs/review-v0.0.10.md). Shadow analysis skips cuts that cannot change the winner after a rule covers an entire protocol. The engine checks query fields and active next hops against separate projections. Recovery and test evidence have stricter checks.
 
 [**Engine 0.0.9**](docs/roadmap-v0.0.9.md) · [Evidence and limits](docs/review-v0.0.9.md). The engine can prove that several earlier rules jointly cover a later one. It also checks the order and contents of declared translations and all reasons for rejecting a witness packet. The nine bounded milestones retain their scope.

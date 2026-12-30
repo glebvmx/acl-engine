@@ -261,7 +261,7 @@ The theorem `ipv4_match` establishes equality with the existing IPv4 matching pr
 
 Use Linux x86-64, Go 1.22 or newer, Bazel 9.3.1, a populated Bazel dependency cache and [the pinned Rattle revision](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56) at `3237c1496bb7566637d2bacf51c67d8c984d4e56`. Set `RATTLE_ROOT` to the absolute path of the directory with Rattle's `MODULE.bazel` and prebuilt `build/rattle`. The verification script checks the source revision and the exact SHA-256 of the prebuilt compiler. It disables repository downloads and takes an exclusive lock for this workspace.
 
-Engine 0.0.10 uses the offline control A build of Rattle. Its `build/rattle` must have SHA-256 `d1f3a4fe775e090cf5aea9930d5a35e694679372661772f3e90e0321d9f6937f`. Matching the source revision alone is insufficient. Use a separate checkout to reproduce older engine results. The engine source distribution does not include the compiler. A change of toolchain requires fresh verification and new live approvals.
+Engine 0.0.11 uses the offline control A build of Rattle. Its `build/rattle` must have SHA-256 `d1f3a4fe775e090cf5aea9930d5a35e694679372661772f3e90e0321d9f6937f`. Matching the source revision alone is insufficient. Use a separate checkout to reproduce older engine results. The engine source distribution does not include the compiler. A change of toolchain requires fresh verification and new live approvals.
 
 ```sh
 export RATTLE_ROOT=/path/to/rattle/rattle
@@ -282,7 +282,7 @@ The default and `--netns` modes build an [external Rattle consumer](library.md) 
 
 The extended kernel fixtures need veth, IPIP, IPv6, conntrack and NAT support in disposable namespaces. They include a router and two endpoints, route withdrawals and the [single-use backend matrix](backend.md). These requirements apply to the test environment only.
 
-The [0.0.10 checks](review-v0.0.10.md) require 334 named results, including 122 top-level tests, in the full Go log. [The log checker](../scripts/check-results.sh) derives the owning package from the test sources and requires each name exactly once at its expected depth before that package's summary. It rejects duplicates, misplaced results and missing host lines even if a guest printed the same name. Portable CI exercises the parser on synthetic logs. Only the full suite exercises the namespace and guest fixtures.
+The [0.0.11 checks](review-v0.0.11.md) require 350 named results, including 128 top-level tests, in the full Go log. [The log checker](../scripts/check-results.sh) derives the owning package from the test sources and requires exactly one host `=== RUN` for each named result followed by its `--- PASS` at the expected depth before that package's summary. It rejects duplicates, misplaced results and missing host lines even if a guest printed the same name. Portable CI exercises the parser on synthetic logs. Only the full suite exercises the namespace and guest fixtures.
 
 Use a trusted, single-writer checkout. The suite checks fixed output paths and lock files for links, special files and unexpected owners before use. A rejected workspace entry stops the suite with exit 73. Verification requires a fresh successful result for the intended inputs.
 

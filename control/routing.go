@@ -6,9 +6,11 @@ import (
 	"net/netip"
 	"slices"
 	"strconv"
+	"strings"
 )
 
-const routeImports = profileImports + `from Rattle.check_acl.crate.proofs.Routing use
+const routeImports = profileImports + `from Prim.Native.Nat use ℕ
+from Rattle.check_acl.crate.proofs.Routing use
   Ingress, Route, ranked, lookup, picked, at_position, source_best, occurs, active_outputs, Preserves, certify_path, reject_path
 `
 
@@ -104,7 +106,7 @@ func parseRoutes(v inventory, raw []byte) routeTable {
 func bindRouteOutputs(v inventory, raw []byte, source string) string {
 	doc := document(raw).(object)
 	links := doc["links"].(object)
-	up := []int{0} // local delivery
+	var up []int // Local delivery (0) is an output only.
 	for _, name := range v.links {
 		if links[name].(object)["up"] == true {
 			up = append(up, v.id("name:"+name))
@@ -122,10 +124,10 @@ func bindRouteOutputs(v inventory, raw []byte, source string) string {
 				via = append(via, v.id("name:"+str(name)))
 			}
 		}
-		rows = append(rows, format("record { source_index = %d; family = %d; network = %s; length = %d; metric = %d; outputs = active_outputs (%s) (%s) }",
-			i, family(net.Addr()), addrNumber(net.Addr()), net.Bits(), integer(r["metric"], 0, 1<<32-1), intsTerm(up), intsTerm(via)))
+		rows = append(rows, format("record { source_index = %d; family = %d; network = %s; length = %d; metric = %d; outputs = active_outputs (0 ∷ active_links) (%s) }",
+			i, family(net.Addr()), addrNumber(net.Addr()), net.Bits(), integer(r["metric"], 0, 1<<32-1), intsTerm(via)))
 	}
-	return format("abbrev declared_rows : List Route\ndeclared_rows = %s\npub outputs_complete : %s ≡ declared_rows\noutputs_complete = refl\n", list(rows), source)
+	return format("abbrev active_links : List ℕ\nactive_links = %s\nabbrev declared_rows : List Route\ndeclared_rows = %s\npub outputs_complete : %s ≡ declared_rows\noutputs_complete = refl\n", intsTerm(up), list(rows), source)
 }
 
 func (r route) term() string {
@@ -162,6 +164,26 @@ func routeQuery(v inventory, d documents, generation int) flow {
 	row["oif"] = "absent"
 	row["expected"] = "accept"
 	return parseFlow(v, row)
+}
+
+// A policy-equivalent packet can have the same winning route. Compare
+// the normalized ingress against the validated query without parseFlow.
+func bindRouteQuery(v inventory, raw []byte) string {
+	q := document(raw).(object)["packet"].(object)
+	src, dst := parseAddr(q["src"]), parseAddr(q["dst"])
+	var out strings.Builder
+	check := func(name, field string, value any) {
+		out.WriteString(format("pub route_%s : submitted_flow.%s ≡ %v\nroute_%s = refl\n", name, field, value, name))
+	}
+	check("input", "input", v.id(str(q["iif"])))
+	check("family", "header.family", family(src))
+	check("fragment", "header.fragment", false)
+	check("src", "header.packet.src", addrNumber(src))
+	check("dst", "header.packet.dst", addrNumber(dst))
+	check("protocol", "header.packet.protocol", stackNumbers[str(q["protocol"])])
+	check("sport", "header.packet.sport", integer(q["sport"], 0, 65535))
+	check("dport", "header.packet.dport", integer(q["dport"], 0, 65535))
+	return out.String()
 }
 
 func routingModel(d documents, name string, v inventory, g groups, table routeTable, f flow) string {
@@ -215,6 +237,8 @@ denied = reject_path policy policy_flow policy_table context.outgoing on_route r
 	link += format("abbrev source_rows : List Route\nsource_rows = %s\npub original_row : picked submitted_flow submitted_table ≡ at_position %d source_rows\noriginal_row = refl\n", source.term(), selected.index)
 	link += "pub source_optimal : source_best submitted_flow (picked submitted_flow submitted_table) source_rows ≡ true\nsource_optimal = refl\n"
 	link += bindRouteOutputs(inv, d["routes"], "source_rows")
+	link += bindRouteQuery(inv, d["query"])
+	link += "pub ingress_up : occurs submitted_flow.input active_links ≡ true\ningress_up = refl\n"
 	link += modelConclusion(bad, "Preserves submitted submitted_flow submitted_table")
 	result := object{"schema": "routing/v1", "status": failed(bad != nil), "violations": badDetails(bad), "generation": generation, "skipped_down": skipped, "route_index": selected.index, "prefix": selected.net.String(), "metric": selected.metric, "ingress": v.label(f.i), "paths": paths, "violating_output": violating}
 	return proposal{result, proof, link, analysisDeps["routing"]}

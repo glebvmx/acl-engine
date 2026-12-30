@@ -94,6 +94,8 @@ AnTT checks the modeled claims and their input bindings. The host, parser, proje
 
 PASS also includes the base64-encoded `ruleset` and `ruleset_sha256` over its decoded bytes. FAIL includes `violations` and the two proof paths. A change to any model digest alone makes [recheck](#recheck-a-report) return UNKNOWN.
 
+**Migration to 0.0.11.** Regenerate routing and forwarding reports. The routing query and active inputs now have additional proof obligations. Refresh live approvals. The verifier checks ownership and link count when reusing proof files and when consuming an approval. See [proof storage](backend.md#proof-storage).
+
 **Migration to 0.0.10.** Regenerate execution, routing and forwarding reports from the original files. Their binding terms or proof models changed. Keep `.work` on a trusted local filesystem that supports hard links. The verifier closes a new proof file before publishing its digest name. A different file under the same name stops verification. The operator must resolve that conflict.
 
 **Migration to 0.0.9.** Regenerate shadow reports, translation and forwarding reports and any rejected profile, tracking or routing report. The shadow model and generated proof terms changed. Use a trusted local `.work` directory. The verifier requires a regular lock file owned by the current user with a single link. Invalid workspace entries can cause UNKNOWN.
@@ -124,6 +126,8 @@ When no single rule covers the target and no winning packet is available, the gr
 The scan and all per-rule checks share a work budget and a 90-second deadline. Any disagreement, unavailable proof or exhausted limit returns UNKNOWN with no partial list. To assess several deletions together, check the final policy with `remove`.
 
 If one rule covers every address and port of a protocol, later rules of that protocol cannot win. The shadow sweep keeps that rule and omits subsequent cuts for that protocol. The [proof and reference tests](review-v0.0.10.md#shadow-analysis) still check each original position. A rule restricted to a subnet or one port cannot trigger this shortcut. The public `diff` command continues to count every cell of the full partition.
+
+Two consecutive rules for the same protocol can also end the sweep for that protocol. Their source port ranges or their destination port ranges must cover 0–65535 with neither a gap nor an overlap. Each rule must cover both full address spaces and every port on the other axis. Rules for a different protocol may sit between the two. The engine keeps both decisions and their rule indices, even if the actions differ. The [port tests](review-v0.0.11.md#port-coverage) include a one-port gap that leaves a later rule reachable.
 
 ## Analytical reports
 
