@@ -43,6 +43,8 @@ Queries specify `iif` and `oif` as name selectors, absent or other. They include
 
 ## Checked boundary
 
+The binding generator reads the query again and checks its addresses, protocol, ports, path, family and expected verdict against the submitted frame and expectation. It also checks the zone assignment and the absence of fragmentation. [TestExecutionSource](../control/source_binding_test.go) changes both normalized copies while keeping the observed verdict and events fixed. AnTT must reject the changed field even when both copies agree.
+
 [Execution.antt](../checks/proofs/Execution.antt) models finite control flow with explicit continuations. Structural recursion ensures termination. The theorem `preserves` relates decision-tree compilation to interpretation under arbitrary return and accept continuations. The theorem `same_trace` proves the same result for the full schedule, including the ordered sequence of matched rules and base defaults. The generated proof checks strict priority order on the selected path, the full trace and agreement or disagreement with the query. A second module binds the normalized program, packet, event labels, inventory, input hashes and expectation. The JSON front end, acyclic graph expansion and attribution of event numbers to source rules remain trusted.
 
 [TestHookVisibility](../control/execution_test.go) checks 12 UDP queries in Go and AnTT. A table independent of the packet generator specifies the expected verdict and ordered trace for every combination of IP family, path and port. [TestHookMatrix](../control/execution_test.go) deletes and duplicates each tuple in turn and requires the coverage check to reject each change.

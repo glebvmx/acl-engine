@@ -169,7 +169,22 @@ func compareCells(ctx context.Context, all policies, budget int, m *traversalMet
 		if err := cost.spend(1 + all.size()); err != nil {
 			return Diff{}, err
 		}
-		active := all.selectRules(func(r *rule) bool { return r.protocol == proto })
+		var active policies
+		for i, rules := range all {
+			for _, r := range rules {
+				if r.protocol != proto {
+					continue
+				}
+				active[i] = append(active[i], r)
+				// Only the shadow sweep needs winning packets. Once a
+				// candidate rule covers this entire protocol, later rules
+				// cannot win or contribute a useful partition boundary.
+				// Keep the complete ACL for proof generation and replay.
+				if live != nil && i == 1 && r.bounds == bounds {
+					break
+				}
+			}
+		}
 		var visit func(policies, box, int) error
 		visit = func(g policies, b box, dim int) error {
 			if m != nil {

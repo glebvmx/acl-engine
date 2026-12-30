@@ -94,6 +94,8 @@ AnTT checks the modeled claims and their input bindings. The host, parser, proje
 
 PASS also includes the base64-encoded `ruleset` and `ruleset_sha256` over its decoded bytes. FAIL includes `violations` and the two proof paths. A change to any model digest alone makes [recheck](#recheck-a-report) return UNKNOWN.
 
+**Migration to 0.0.10.** Regenerate execution, routing and forwarding reports from the original files. Their binding terms or proof models changed. Keep `.work` on a trusted local filesystem that supports hard links. The verifier closes a new proof file before publishing its digest name. A different file under the same name stops verification. The operator must resolve that conflict.
+
 **Migration to 0.0.9.** Regenerate shadow reports, translation and forwarding reports and any rejected profile, tracking or routing report. The shadow model and generated proof terms changed. Use a trusted local `.work` directory. The verifier requires a regular lock file owned by the current user with a single link. Invalid workspace entries can cause UNKNOWN.
 
 **Migration to 0.0.8.** Recreate reports with the current proof sources. The shadow and routing models changed. Recheck validates the required model digests before opening the policy inputs and again after reproducing the evidence. For a backend decision, use [`RecheckLive`](backend.md#recheck-a-backend-report) and supply the original generation and comparison mode.
@@ -120,6 +122,8 @@ For NONE, two CIDRs are disjoint if their addresses differ on the shorter prefix
 When no single rule covers the target and no winning packet is available, the group can contain a partition proof. For example, two earlier rules for complementary `/1` sources cover a later `/0` when the other fields match. AnTT filters the original prefix to rules that intersect the target, proves that this preserves the existence of an earlier match on the target, then checks coverage over TCP, UDP and ICMP. An inconclusive grouping attempt can fall back to a separate proof for that position. See the [union and gap checks](review-v0.0.9.md#shadow-lists).
 
 The scan and all per-rule checks share a work budget and a 90-second deadline. Any disagreement, unavailable proof or exhausted limit returns UNKNOWN with no partial list. To assess several deletions together, check the final policy with `remove`.
+
+If one rule covers every address and port of a protocol, later rules of that protocol cannot win. The shadow sweep keeps that rule and omits subsequent cuts for that protocol. The [proof and reference tests](review-v0.0.10.md#shadow-analysis) still check each original position. A rule restricted to a subnet or one port cannot trigger this shortcut. The public `diff` command continues to count every cell of the full partition.
 
 ## Analytical reports
 
@@ -191,7 +195,7 @@ ACL_REQUIRE_HISTORY=1 scripts/verify.sh --go
 scripts/verify.sh --netns
 ```
 
-The script runs Go packages serially because both the CLI and the library use the same exclusive proof workspace. Use `go test -p 1 -timeout=20m` for direct multi-package runs. The 20-minute limit applies to each test package. Individual proof builds still have a 90-second deadline.
+The script runs Go packages serially because both the CLI and the library use the same exclusive proof workspace. Use `go test -p 1 -timeout=40m` for direct multi-package runs. The 40-minute limit applies to each test package. Individual proof builds still have a 90-second deadline.
 
 The first command builds the Rattle consumers and runs vet and offline checks. The second runs Go tests including [kernel transactions](../control/kernel_test.go), reusing the built wire probe. It requires user and network namespaces, `unshare`, `ip`, `ping` and `nft`.
 

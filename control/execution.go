@@ -304,6 +304,28 @@ pub %[1]s_tree : walk %[1]s_packet (compile (lower 0 %[1]s_rules) (result defaul
 `, name, list(entries), slices.Index(hooks, p.order[0].hook)+1, observed)
 }
 
+// Check each field against the validated query, independently of parseFlow
+// and the two normalizations. An unchanged trace need not identify a packet.
+func bindQuery(v inventory, raw []byte) string {
+	q := document(raw).(object)
+	src, dst := parseAddr(q["src"]), parseAddr(q["dst"])
+	var out strings.Builder
+	check := func(name, field string, value any) {
+		out.WriteString(format("pub query_%s : input_%s ≡ %v\nquery_%s = refl\n", name, field, value, name))
+	}
+	check("path", "packet.path", format("pair %d %d", v.id(str(q["iif"])), v.id(str(q["oif"]))))
+	check("zones", "packet.zones", intsTerm(v.assignment))
+	check("family", "packet.header.family", family(src))
+	check("fragment", "packet.header.fragment", false)
+	check("src", "packet.header.packet.src", addrNumber(src))
+	check("dst", "packet.header.packet.dst", addrNumber(dst))
+	check("protocol", "packet.header.packet.protocol", stackNumbers[str(q["protocol"])])
+	check("sport", "packet.header.packet.sport", integer(q["sport"], 0, 65535))
+	check("dport", "packet.header.packet.dport", integer(q["dport"], 0, 65535))
+	check("expected", "expected", q["expected"] == "accept")
+	return out.String()
+}
+
 func executionProposal(d documents) proposal {
 	p, f := parseProgram(d)
 	actual, trace := p.evaluate(f)
@@ -339,7 +361,7 @@ matches_query = refl
 		bind += equalities("input", "model", "_rules")
 	}
 	link := execImports + "from Rattle.check_acl.crate.proofs.Certificate use " + symbols + "\n" +
-		submitted + q.checkACL("input", result) + bind + format(`
+		submitted + q.checkACL("input", result) + bind + bindQuery(q.v, d["query"]) + format(`
 pub bound : ordered input_packet 0 0 input_bases ≡ true
 bound = refl
 pub checked : run input_packet input_bases ≡ %s

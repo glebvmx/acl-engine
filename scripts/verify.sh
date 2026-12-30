@@ -6,22 +6,25 @@ if (( $# > 1 )) || [[ $# == 1 && $1 != --netns && $1 != --go && $1 != --local ]]
     echo "Usage: scripts/verify.sh [--netns|--go|--local]" >&2
     exit 2
 fi
-invalid_lock() { echo "Invalid verification workspace or lock" >&2; exit 73; }
-[[ ! -L .work ]] || invalid_lock
+invalid_entry() { echo "Invalid verification workspace or lock ($1)" >&2; exit 73; }
+[[ ! -L .work ]] || invalid_entry .work
 mkdir -p .work
-# Lock files live in a trusted directory. Refuse stale aliases and special
-# files before opening them, never truncate, then check the opened inode.
-valid_lock() {
+# A single writer owns the trusted workspace. Reject stale aliases and
+# special files before opening a lock or redirecting a suite output.
+valid_entry() {
     [[ ! -L $1 && -f $1 && -O $1 && $(stat -c %h -- "$1") == 1 ]]
 }
-check_lock() {
-    [[ ! -L $1 && ! -e $1 ]] || valid_lock "$1" || invalid_lock
+check_entries() {
+    local path
+    for path in "$@"; do
+        [[ ! -L $path && ! -e $path ]] || valid_entry "$path" || invalid_entry "$path"
+    done
 }
 # The live Go verifier takes verify.lock itself. Serialize the full suite
 # separately so another run cannot publish results during that handoff.
-check_lock .work/e2e.lock
+check_entries .work/e2e.lock
 exec 8<>.work/e2e.lock
-valid_lock .work/e2e.lock && [[ .work/e2e.lock -ef /proc/self/fd/8 ]] || invalid_lock
+valid_entry .work/e2e.lock && [[ .work/e2e.lock -ef /proc/self/fd/8 ]] || invalid_entry .work/e2e.lock
 flock -n 8 || { echo "Test suite is already running" >&2; exit 73; }
 export CGO_ENABLED=0 GOTOOLCHAIN=local GOPROXY=off GOWORK=off GOFLAGS= GOENV=off
 run_control() (
@@ -29,20 +32,31 @@ run_control() (
     unset ACL_RECOVERY_ROLE
     go vet ./...
     # The CLI and library both exercise the same exclusive proof workspace.
-    # The serial proof and guest tests can exceed Go's 10-minute package limit.
-    go test -p 1 -timeout=20m -count=1 -v "$@" ./...
+    # Hundreds of serial checks can take over 20 minutes on a shared host.
+    # This package timeout leaves each proof's 90-second deadline intact.
+    go test -p 1 -timeout=40m -count=1 -v "$@" ./...
 )
 # The Go-only entry point never produces a full-suite receipt.
+check_entries .work/verify.lock
 if [[ ${1:-} == --go ]]; then
     run_control
     exit 0
 fi
-check_lock .work/verify.lock
 exec 9<>.work/verify.lock
-valid_lock .work/verify.lock && [[ .work/verify.lock -ef /proc/self/fd/9 ]] || invalid_lock
+valid_entry .work/verify.lock && [[ .work/verify.lock -ef /proc/self/fd/9 ]] || invalid_entry .work/verify.lock
 flock -n 9 || { echo "Verification is already running" >&2; exit 73; }
 if [[ ${1:-} == --netns ]]; then
-    rm -f -- .work/full-e2e.sha256 .work/e2e.sha256
+    # Retire the old receipt even if another output fails preflight.
+    check_entries .work/full-e2e.sha256
+    rm -f -- .work/full-e2e.sha256
+    check_entries .work/e2e.sha256
+    rm -f -- .work/e2e.sha256
+fi
+if [[ ${1:-} != --local ]]; then
+    check_entries .work/inputs.before .work/negative{,_index,_mutation,_network,_domain}.log
+fi
+if [[ ${1:-} == --netns ]]; then
+    check_entries .work/{control-go.log,inputs.after,proofs.sha256,full-e2e.tmp}
     ACL_QEMU=${ACL_QEMU:-$(command -v qemu-system-x86_64 || true)}
     if [[ $ACL_QEMU != /* || ! -x $ACL_QEMU || ! -f $ACL_QEMU ]]; then
         echo "Power-cut check requires an absolute ACL_QEMU or qemu-system-x86_64 in PATH" >&2

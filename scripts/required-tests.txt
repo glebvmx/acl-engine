@@ -71,6 +71,9 @@ TestEngineCLI
 TestEngineSnapshot
 TestExecutionContext
 TestExecutionReportOwnership
+TestExecutionSource
+TestExecutionSource/expected
+TestExecutionSource/packet
 TestExecutionTrace
 TestExecutionValidation
 TestExportEdge
@@ -163,6 +166,7 @@ TestProofErrorLog/hardlink
 TestProofErrorLog/replace
 TestProofErrorLog/symlink
 TestProofExamples
+TestProofPublish
 TestProofWorkspaceLock
 TestProofWorkspaceLock/busy
 TestProofWorkspaceLock/directory
@@ -236,8 +240,11 @@ TestRecoveryConsumer/write
 TestRecoveryJournal
 TestRecoveryJournal/altered-temp
 TestRecoveryJournal/checkpoint
+TestRecoveryJournal/dangling-after-rename
 TestRecoveryJournal/dir-sync
+TestRecoveryJournal/duplicate-after-rename
 TestRecoveryJournal/empty-temp
+TestRecoveryJournal/fifo-after-rename
 TestRecoveryJournal/file-sync
 TestRecoveryJournal/limit
 TestRecoveryJournal/limit-plus-one
@@ -270,6 +277,9 @@ TestRouteOmission/ipv6
 TestRouteOmission/return
 TestRouteOmission/routing
 TestRouteOrigin
+TestRouteOutputs
+TestRouteOutputs/forwarding
+TestRouteOutputs/routing
 TestRouteSelection
 TestRouteValidation
 TestRouteWitness
@@ -283,6 +293,7 @@ TestShadowGrouping/mixed-131
 TestShadowGrouping/unequal-128
 TestShadowList
 TestShadowPins
+TestShadowProtocolBoundary
 TestShadowScale
 TestShadowScale/disjoint-approved
 TestShadowScale/disjoint-current
@@ -290,6 +301,7 @@ TestShadowScale/disjoint-rejected
 TestShadowScale/overlap-approved
 TestShadowScale/overlap-current
 TestShadowScale/overlap-rejected
+TestShadowTail
 TestShadowUnion
 TestShadowUnion/covered-128
 TestShadowUnion/gap-128
@@ -305,6 +317,10 @@ TestStrictReadback
 TestSuiteLocks
 TestSuiteLocks/e2e
 TestSuiteLocks/verify
+TestSuiteOutputs
+TestSuiteOutputs/go
+TestSuiteOutputs/netns
+TestSuiteOutputs/offline
 TestTrackingRefutations
 TestTrackingRefutations/established_original
 TestTrackingRefutations/established_reply

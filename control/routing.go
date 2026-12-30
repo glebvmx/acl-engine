@@ -9,7 +9,7 @@ import (
 )
 
 const routeImports = profileImports + `from Rattle.check_acl.crate.proofs.Routing use
-  Ingress, Route, ranked, lookup, picked, at_position, source_best, occurs, Preserves, certify_path, reject_path
+  Ingress, Route, ranked, lookup, picked, at_position, source_best, occurs, active_outputs, Preserves, certify_path, reject_path
 `
 
 type route struct {
@@ -98,6 +98,36 @@ func parseRoutes(v inventory, raw []byte) routeTable {
 	return sourceRoutes(v, raw).ranked()
 }
 
+// Both normalized tables use sourceRoutes, which removes down next hops.
+// Re-read the validated snapshot in file order and let AnTT filter each
+// original via list before comparing all source rows, including unused ones.
+func bindRouteOutputs(v inventory, raw []byte, source string) string {
+	doc := document(raw).(object)
+	links := doc["links"].(object)
+	up := []int{0} // local delivery
+	for _, name := range v.links {
+		if links[name].(object)["up"] == true {
+			up = append(up, v.id("name:"+name))
+		}
+	}
+	var rows []string
+	for i, item := range array(doc["routes"]) {
+		r := item.(object)
+		net := prefix(str(r["prefix"]))
+		var via []int
+		if r["via"] == "local" {
+			via = []int{0}
+		} else {
+			for _, name := range array(r["via"]) {
+				via = append(via, v.id("name:"+str(name)))
+			}
+		}
+		rows = append(rows, format("record { source_index = %d; family = %d; network = %s; length = %d; metric = %d; outputs = active_outputs (%s) (%s) }",
+			i, family(net.Addr()), addrNumber(net.Addr()), net.Bits(), integer(r["metric"], 0, 1<<32-1), intsTerm(up), intsTerm(via)))
+	}
+	return format("abbrev declared_rows : List Route\ndeclared_rows = %s\npub outputs_complete : %s ≡ declared_rows\noutputs_complete = refl\n", list(rows), source)
+}
+
 func (r route) term() string {
 	return format("record { source_index = %d; family = %d; network = %s; length = %d; metric = %d; outputs = %s }",
 		r.index, family(r.net.Addr()), addrNumber(r.net.Addr()), r.net.Bits(), r.metric, intsTerm(r.outputs))
@@ -184,6 +214,7 @@ denied = reject_path policy policy_flow policy_table context.outgoing on_route r
 	link += equalities("submitted", "policy", "", "_links", "_zones", "_table", "_flow", "_hashes")
 	link += format("abbrev source_rows : List Route\nsource_rows = %s\npub original_row : picked submitted_flow submitted_table ≡ at_position %d source_rows\noriginal_row = refl\n", source.term(), selected.index)
 	link += "pub source_optimal : source_best submitted_flow (picked submitted_flow submitted_table) source_rows ≡ true\nsource_optimal = refl\n"
+	link += bindRouteOutputs(inv, d["routes"], "source_rows")
 	link += modelConclusion(bad, "Preserves submitted submitted_flow submitted_table")
 	result := object{"schema": "routing/v1", "status": failed(bad != nil), "violations": badDetails(bad), "generation": generation, "skipped_down": skipped, "route_index": selected.index, "prefix": selected.net.String(), "metric": selected.metric, "ingress": v.label(f.i), "paths": paths, "violating_output": violating}
 	return proposal{result, proof, link, analysisDeps["routing"]}

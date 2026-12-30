@@ -78,7 +78,8 @@ func guestBoot(t *testing.T, ctx context.Context) {
 	}
 }
 
-// Only a cut before directory sync permits the old name or no entry.
+// Only a cut before directory sync permits the temporary name or no
+// entry. Later cuts use the same exclusive pending check as the writer.
 // The trusted cold-start baseline is independent of the surviving names.
 func bootJournal(t *testing.T) (checkpoint, bool) {
 	point, trusted := os.Getenv("ACL_POINT"), os.Getenv("ACL_PIN")

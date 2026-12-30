@@ -72,12 +72,19 @@ func saveProofError(work string, log []byte) error {
 	}
 	// Never open the old destination for writing. Publish the complete
 	// diagnostic by replacing its directory entry under the proof lock.
-	f, err := os.CreateTemp(work, ".proof-error-*")
+	return publishProofFile(work, ".proof-error-*", log, func(tmp string) error {
+		return os.Rename(tmp, path)
+	})
+}
+
+// Only a complete, closed file can become visible under the final name.
+func publishProofFile(work, pattern string, data []byte, publish func(string) error) error {
+	f, err := os.CreateTemp(work, pattern)
 	if err != nil {
 		return err
 	}
 	defer os.Remove(f.Name())
-	_, writeErr := f.Write(log)
+	_, writeErr := f.Write(data)
 	closeErr := f.Close()
 	if writeErr != nil {
 		return writeErr
@@ -85,26 +92,29 @@ func saveProofError(work string, log []byte) error {
 	if closeErr != nil {
 		return closeErr
 	}
-	return os.Rename(f.Name(), path)
+	return publish(f.Name())
 }
 
 func saveProof(ctx context.Context, work string, data []byte) (string, error) {
-	id := digest(data)
-	path := filepath.Join(work, id+".antt")
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0600)
-	if err == nil {
-		_, writeErr := f.Write(data)
-		closeErr := f.Close()
-		if writeErr != nil {
-			return "", writeErr
-		}
-		if closeErr != nil {
-			return "", closeErr
-		}
-	} else if !errors.Is(err, os.ErrExist) {
+	if err := ctx.Err(); err != nil {
 		return "", err
 	}
+	id := digest(data)
+	path := filepath.Join(work, id+".antt")
 	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		err = publishProofFile(work, ".proof-*", data, func(tmp string) error {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			// Link never replaces evidence that appeared after Lstat.
+			return os.Link(tmp, path)
+		})
+		if err != nil && !errors.Is(err, os.ErrExist) {
+			return "", err
+		}
+		info, err = os.Lstat(path)
+	}
 	if err != nil || !info.Mode().IsRegular() {
 		return "", errors.New("invalid evidence file")
 	}

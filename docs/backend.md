@@ -143,6 +143,8 @@ The test supervisor and the host running the emulator are trusted. The digest de
 
 ### Interrupted journal creation
 
+After a successful rename and directory sync, the [example consumer](../control/consumer_test.go) expects a single `pending` journal. A remaining `pending.tmp` makes the outcome ambiguous, even if both names contain the same bytes. The consumer preserves both entries and refuses submission and reload. Its supervisor must reconcile the state before another attempt.
+
 The [restart fixture](../control/recovery006_test.go) requires a supervisor that witnessed the writer stop before submission. A filename alone cannot establish this. After file sync but before rename, the expected record is `pending.tmp`. After rename but before directory sync, it is `pending`. No submission may occur at either barrier.
 
 Under the recovered lock, a fresh observer verifies the digest, boot, namespace, generation, rollback batch and previous policy. It also checks that handles match and no counter decreased. It archives the record, syncs the directory and reads the archive back. A second observer must reach the same result without submitting anything. Empty, truncated, changed or conflicting records and filenames inconsistent with the witnessed barrier block a new write and remain available for investigation.

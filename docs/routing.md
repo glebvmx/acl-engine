@@ -24,6 +24,8 @@ Use a canonical destination CIDR and unsigned 32-bit metric. A local route has a
 
 ## Checking the selected path
 
+For both routing and [tracked forwarding](forwarding.md#what-the-proof-covers), the binding reads the original next hops and link states again. AnTT filters the declared next hops to active outputs in source order and compares every row, including unused routes. Local delivery uses output zero. A route with all links down has no active outputs. [TestRouteOutputs](../control/source_binding_test.go) removes an active tunnel and reorders the outputs of an unused route.
+
 [Routing.antt](../checks/proofs/Routing.antt) checks the winning route against every eligible alternative. PASS requires preservation on every active output. For FAIL the witness context must use the reported `violating_output`. The proof checks that this output occurs in `lookup` and that the packet violates policy there. [TestRouteWitness](../control/paths_test.go) replaces the only selected tunnel with another unsafe tunnel in both modules. The proof must reject that substitution.
 
 The second module binds the normalized table, packet, inventory, policies and input hashes. Go reads the documents again and retains the rows in source order. AnTT checks that `picked` on the ranked table equals the row at the reported zero-based index in the original order, including its source index, prefix, metric and active outputs. [TestRouteOrigin](../control/paths_test.go) swaps two routes with the same output and different metrics and checks that a stale index fails.

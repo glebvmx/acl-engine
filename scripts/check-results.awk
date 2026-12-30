@@ -4,6 +4,9 @@
 BEGIN {
     pkg[1] = "github.com/glebvmx/rattle-acl-engine/control"
     pkg[2] = pkg[1] "/cmd/acl"
+    if (!length(cli)) failed = 1
+    split(cli, names, "\n")
+    for (i in names) cmd[names[i]] = 1
 }
 NR == FNR {
     if ($0 !~ /^Test[A-Za-z0-9_]+(\/[A-Za-z0-9_-]+)*$/ || $0 in required) {
@@ -21,14 +24,24 @@ NR == FNR {
 }
 /^ *--- PASS: Test[A-Za-z0-9_]+(\/[A-Za-z0-9_-]+)* \([0-9]+[.][0-9][0-9]s\)$/ {
     depth = split($3, parts, "/") - 1
-    if (index($0, "--- PASS: " $3 " (") == 1 + 4 * depth)
-        seen[$3] = 1
+    if (index($0, "--- PASS: " $3 " (") != 1 + 4 * depth) next
+    # Each subtest belongs to the package declaring its top-level test.
+    # The next package starts only after the previous PASS and ok lines.
+    owner = (parts[1] in cmd) ? 2 : 1
+    if (packages >= 2 || ($3 in required && (owner != packages + 1 || $3 in seen))) {
+        print "Misplaced or duplicate PASS for " $3
+        failed = 1
+    }
+    seen[$3] = 1
 }
 END {
-    for (name in required)
+    for (name in required) {
+        split(name, parts, "/")
+        if (!(parts[1] in required)) failed = 1
         if (!(name in seen)) {
             print "Missing PASS for " name
             failed = 1
         }
+    }
     if (failed || passes != 2 || packages != 2 || !("TestLocalVerifier" in required)) exit 1
 }

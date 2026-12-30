@@ -130,53 +130,102 @@ func TestProofWorkspaceLock(t *testing.T) {
 	})
 }
 
-func TestSuiteLocks(t *testing.T) {
+// Exercise only the suite preflight. The temporary root has no project
+// sources. A stub stands in for Go, the toolchain and the guest launcher.
+func rejectSuiteEntry(t *testing.T, name string, flags ...string) {
+	t.Helper()
 	script, err := os.ReadFile("../scripts/verify.sh")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"e2e", "verify"} {
-		t.Run(name, func(t *testing.T) {
-			root := t.TempDir()
-			for _, dir := range []string{"scripts", ".work"} {
-				if err := os.Mkdir(filepath.Join(root, dir), 0700); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if err := os.WriteFile(filepath.Join(root, "scripts/verify.sh"), script, 0600); err != nil {
-				t.Fatal(err)
-			}
-			path := filepath.Join(root, ".work", name+".lock")
-			target := filepath.Join(root, "unrelated")
-			if err := os.WriteFile(target, []byte("unchanged"), 0600); err != nil {
-				t.Fatal(err)
-			}
-			for _, create := range []func() error{
-				func() error { return syscall.Mkfifo(path, 0600) },
-				func() error { return os.Symlink(target, path) },
-				func() error { return os.Link(target, path) },
-			} {
-				if err := create(); err != nil {
-					t.Fatal(err)
-				}
-				ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-				cmd := exec.CommandContext(ctx, "bash", "scripts/verify.sh", "--local")
-				cmd.Dir = root
-				out, err := cmd.CombinedOutput()
-				cancel()
-				var exit *exec.ExitError
-				if !errors.As(err, &exit) || exit.ExitCode() != 73 || !bytes.Contains(out, []byte("Invalid verification workspace or lock")) {
-					t.Fatal("suite did not reject invalid lock", err, string(out))
-				}
-				if err := os.Remove(path); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if raw, err := os.ReadFile(target); err != nil || string(raw) != "unchanged" {
-				t.Fatal("suite truncated an unrelated file", err)
-			}
-		})
+	root := t.TempDir()
+	for _, dir := range []string{"scripts", "control", ".work"} {
+		if err := os.Mkdir(filepath.Join(root, dir), 0700); err != nil {
+			t.Fatal(err)
+		}
 	}
+	bin := filepath.Join(root, "scripts")
+	if err := os.WriteFile(filepath.Join(bin, "verify.sh"), script, 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range []string{"go", "toolchain.sh"} {
+		if err := os.WriteFile(filepath.Join(bin, tool), []byte("#!/bin/sh\nexit 92\n"), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	path := filepath.Join(root, ".work", name)
+	receipt := filepath.Join(root, ".work", "full-e2e.sha256")
+	retire := len(flags) == 1 && flags[0] == "--netns" && path != receipt
+	target := filepath.Join(root, "unrelated")
+	if retire && name == "inputs.before" {
+		// Both input snapshots must stay independent for the final cmp.
+		target = filepath.Join(root, ".work", "inputs.after")
+	}
+	if err := os.WriteFile(target, []byte("unchanged"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, create := range []func() error{
+		func() error { return syscall.Mkfifo(path, 0600) },
+		func() error { return os.Symlink(target, path) },
+		func() error { return os.Symlink(target+".missing", path) },
+		func() error { return os.Link(target, path) },
+		func() error { return os.Mkdir(path, 0700) },
+	} {
+		if err := create(); err != nil {
+			t.Fatal(err)
+		}
+		if retire {
+			if err := os.WriteFile(receipt, []byte("stale"), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		before, err := os.Lstat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		cmd := exec.CommandContext(ctx, "bash", append([]string{"scripts/verify.sh"}, flags...)...)
+		cmd.Dir = root
+		cmd.Env = []string{"PATH=" + bin + ":/usr/bin:/bin", "ACL_QEMU=" + filepath.Join(bin, "go")}
+		out, err := cmd.CombinedOutput()
+		cancel()
+		var exit *exec.ExitError
+		if !errors.As(err, &exit) || exit.ExitCode() != 73 || !bytes.Contains(out, []byte("Invalid verification workspace or lock (.work/"+name+")")) {
+			t.Fatal("suite did not reject invalid entry", name, err, string(out))
+		}
+		if after, err := os.Lstat(path); err != nil || !os.SameFile(before, after) {
+			t.Fatal("suite replaced invalid entry", name, err)
+		}
+		if _, err := os.Lstat(receipt); retire && !errors.Is(err, os.ErrNotExist) {
+			t.Fatal("suite retained stale receipt", name, err)
+		}
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if raw, err := os.ReadFile(target); err != nil || string(raw) != "unchanged" {
+		t.Fatal("suite truncated an unrelated file", err)
+	}
+}
+
+func TestSuiteLocks(t *testing.T) {
+	for _, name := range []string{"e2e", "verify"} {
+		t.Run(name, func(t *testing.T) { rejectSuiteEntry(t, name+".lock", "--local") })
+	}
+}
+
+func TestSuiteOutputs(t *testing.T) {
+	t.Run("go", func(t *testing.T) { rejectSuiteEntry(t, "verify.lock", "--go") })
+	t.Run("offline", func(t *testing.T) {
+		for _, name := range []string{"inputs.before", "negative.log", "negative_index.log", "negative_mutation.log", "negative_network.log", "negative_domain.log"} {
+			rejectSuiteEntry(t, name)
+		}
+	})
+	t.Run("netns", func(t *testing.T) {
+		for _, name := range []string{"inputs.before", "control-go.log", "inputs.after", "proofs.sha256", "e2e.sha256", "full-e2e.tmp", "full-e2e.sha256"} {
+			rejectSuiteEntry(t, name, "--netns")
+		}
+	})
 }
 
 func TestProofErrorLog(t *testing.T) {

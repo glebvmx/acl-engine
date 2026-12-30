@@ -4,10 +4,12 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 export LC_ALL=C
 list=scripts/required-tests.txt
-check() { awk -f scripts/check-results.awk "$list" "$1"; }
+test_names() { sed -n 's/^func \(Test[A-Za-z0-9_]*\)(.*/\1/p' "$@"; }
+cli=$(test_names control/cmd/acl/*_test.go)
+check() { awk -v cli="$cli" -f scripts/check-results.awk "$list" "$1"; }
 # Refuse a top-level omission even if both the log and the list lose it.
 sort -cu "$list"
-diff -u <(sed -n 's/^func \(Test[A-Za-z0-9_]*\)(.*/\1/p' control/{,cmd/acl/}*_test.go | sort) <(grep -v / "$list")
+diff -u <({ test_names control/*_test.go; printf '%s\n' "$cli"; } | sort) <(grep -v / "$list")
 if [[ $# != 1 ]]; then echo "Expected one full test log or --self-test" >&2; exit 2; fi
 if [[ $1 != --self-test ]]; then
     check "$1"
@@ -17,9 +19,23 @@ fi
 # Portable CI also checks the gate, without claiming to run the listed cases.
 dir=$(mktemp -d)
 trap 'rm -rf -- "$dir"' EXIT
-awk '{n = split($0, a, "/"); printf "%*s--- PASS: %s (0.01s)\n", 4*(n-1), "", $0}' "$list" >"$dir/full"
+awk -v cli="$cli" -v dir="$dir" '
+    BEGIN { split(cli, names, "\n"); for (i in names) cmd[names[i]] = 1 }
+    {
+        n = split($0, a, "/")
+        file = dir ((a[1] in cmd) ? "/cli" : "/control")
+        printf "%*s--- PASS: %s (0.01s)\n", 4*(n-1), "", $0 > file
+    }
+' "$list"
 pkg=github.com/glebvmx/rattle-acl-engine/control
-printf 'PASS\nok  %s  0.01s\n' "$pkg" "$pkg/cmd/acl" >>"$dir/full"
+printf 'PASS\nok  %s  0.01s\n' "$pkg" "$pkg/cmd/acl" >"$dir/summaries"
+assemble() {
+    cat "$dir/control"
+    head -n 2 "$1"
+    cat "$dir/cli"
+    tail -n +3 "$1"
+}
+assemble "$dir/summaries" >"$dir/full"
 check "$dir/full"
 for ending in '(' '(0.01s' '(0.01s)extra' '(bad)' '(0.0s)'; do
     sed "s/^--- PASS: TestTraffic .*/--- PASS: TestTraffic $ending/" "$dir/full" >"$dir/partial"
@@ -27,8 +43,33 @@ for ending in '(' '(0.01s' '(0.01s)extra' '(bad)' '(0.0s)'; do
     grep -Fxq 'Missing PASS for TestTraffic' "$dir/error"
 done
 for edit in '1,2d' '3,4d' '1d' '2d' '3d' '4d' '4s|/cmd/acl||' '4s/0.01s/(cached)/'; do
-    { head -n -4 "$dir/full"; tail -n 4 "$dir/full" | sed "$edit"; } >"$dir/truncated"
-    if check "$dir/truncated"; then echo "Accepted broken package result $edit" >&2; exit 1; fi
+    sed "$edit" "$dir/summaries" >"$dir/broken"
+    assemble "$dir/broken" >"$dir/truncated"
+    if check "$dir/truncated" >"$dir/error"; then echo "Accepted broken package result $edit" >&2; exit 1; fi
+done
+# Additional diagnostics, including a nested guest's output, cannot
+# replace a host result. Only correctly indented lines count.
+{ printf '    --- PASS: TestTraffic (0.01s)\n'; cat "$dir/full"; } >"$dir/guest"
+check "$dir/guest"
+sed '/^--- PASS: TestTraffic /d' "$dir/guest" >"$dir/no-host"
+if check "$dir/no-host" >"$dir/error"; then echo "Accepted guest for host" >&2; exit 1; fi
+grep -Fxq 'Missing PASS for TestTraffic' "$dir/error"
+
+for name in TestTraffic TestTraffic/live-exact TestRecheckLiveCLI TestRecheckLiveCLI/drift-PASS; do
+    # Relocate a real result without changing the set of test names.
+    line=$(grep -F -- "--- PASS: $name (" "$dir/full")
+    grep -Fv -- "--- PASS: $name (" "$dir/full" >"$dir/rest"
+    if [[ $name == TestTraffic* ]]; then
+        { head -n -2 "$dir/rest"; echo "$line"; tail -n 2 "$dir/rest"; } >"$dir/moved"
+    else
+        { echo "$line"; cat "$dir/rest"; } >"$dir/moved"
+    fi
+    awk -v line="$line" '{ print; if ($0 == line) print }' "$dir/full" >"$dir/duplicate"
+    { cat "$dir/rest"; echo "$line"; } >"$dir/appended"
+    for fault in moved duplicate appended; do
+        if check "$dir/$fault" >"$dir/error"; then echo "Accepted $fault result $name" >&2; exit 1; fi
+        grep -Fxq "Misplaced or duplicate PASS for $name" "$dir/error"
+    done
 done
 while IFS= read -r name; do
     grep -Fv -- "--- PASS: $name (" "$dir/full" >"$dir/short"
@@ -42,4 +83,4 @@ for status in SKIP FAIL; do
     { cat "$dir/full"; echo "--- $status: Other (0.01s)"; } >"$dir/status"
     if check "$dir/status"; then exit 1; fi
 done
-echo "Checked every required omission, incomplete lines, package summaries, SKIP and FAIL"
+echo "Checked every required omission, incomplete lines, package ownership, duplicates, summaries, guest output, SKIP and FAIL"

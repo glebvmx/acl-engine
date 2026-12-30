@@ -91,6 +91,13 @@ abbrev pub occurs : ℕ → List ℕ → Bool
 occurs o [] = false
 occurs o (x ∷ xs) = eqb o x || occurs o xs
 
+-- Project the original next hops onto the active links, preserving order.
+-- The binding includes local delivery (0) in the active inventory.
+abbrev pub active_outputs : List ℕ → List ℕ → List ℕ
+active_outputs up [] = []
+active_outputs up (o ∷ os) =
+  let rest = active_outputs up os in cond (occurs o up) (o ∷ rest) rest
+
 -- A refutation must use the reported output, not merely some unsafe path.
 at_output : (p : Policy) (q : Ingress) (o : ℕ) (os : List ℕ) →
     occurs o os ≡ true → All p q os → safe p q o ≡ true

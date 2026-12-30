@@ -89,7 +89,12 @@ func persistAt(dir string, data []byte, fault string, barrier func(string), subm
 	if err != nil {
 		return err
 	}
-	defer os.Remove(tmp)
+	renamed := false
+	defer func() {
+		if !renamed {
+			os.Remove(tmp)
+		}
+	}()
 	if fault == "write" {
 		_, err = f.Write(data[:len(data)/2])
 		if err == nil {
@@ -120,6 +125,7 @@ func persistAt(dir string, data []byte, fault string, barrier func(string), subm
 	if err := os.Rename(tmp, path); err != nil {
 		return err
 	}
+	renamed = true // A later pending.tmp is a different, unresolved record.
 	if barrier != nil {
 		barrier("before-dir-sync")
 	}
@@ -134,7 +140,7 @@ func persistAt(dir string, data []byte, fault string, barrier func(string), subm
 	if err := d.Sync(); err != nil {
 		return err
 	}
-	saved, err := readJournal(path, trusted)
+	saved, err := readPending(dir, trusted)
 	if err != nil {
 		return err
 	}
@@ -182,8 +188,18 @@ func readJournal(path, trusted string) (checkpoint, error) {
 	return restore(data, trusted)
 }
 
+// After directory sync there must be one active journal. Even a broken
+// link under the temporary name leaves the writer's state unresolved.
+func readPending(dir, trusted string) (checkpoint, error) {
+	path := filepath.Join(dir, "pending")
+	if _, err := os.Lstat(path + ".tmp"); !errors.Is(err, os.ErrNotExist) {
+		return checkpoint{}, errors.New("unresolved temporary journal")
+	}
+	return readJournal(path, trusted)
+}
+
 func reload(t *testing.T, trusted string) checkpoint {
-	c, err := readJournal("pending", trusted)
+	c, err := readPending(".", trusted)
 	must(t, err)
 	tampered := c
 	tampered.Fence.Generation++
@@ -195,6 +211,51 @@ func reload(t *testing.T, trusted string) checkpoint {
 	return c
 }
 
+func checkPendingConflict(t *testing.T, raw []byte) {
+	for _, kind := range []string{"duplicate", "dangling", "fifo"} {
+		t.Run(kind+"-after-rename", func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "pending")
+			tmp := path + ".tmp"
+			var before os.FileInfo
+			// Simulate a conflicting directory entry at the last barrier.
+			// Both names can even hold the same correctly pinned bytes.
+			barrier := func(stage string) {
+				if stage != "before-dir-sync" {
+					return
+				}
+				switch kind {
+				case "duplicate":
+					must(t, os.WriteFile(tmp, raw, 0600))
+				case "dangling":
+					must(t, os.Symlink("absent", tmp))
+				case "fifo":
+					must(t, syscall.Mkfifo(tmp, 0600))
+				}
+				var err error
+				before, err = os.Lstat(tmp)
+				must(t, err)
+			}
+			submit := func(checkpoint) { t.Fatal("submitted with two journal entries") }
+			if err := persistAt(dir, raw, "", barrier, submit); err == nil || before == nil {
+				t.Fatal("missed conflict after rename", err)
+			}
+			if _, err := readPending(dir, pin(raw)); err == nil {
+				t.Fatal("reloaded ambiguous journal")
+			}
+			if err := persistThen(dir, raw, "", submit); err == nil {
+				t.Fatal("retried unresolved transaction")
+			}
+			after, err := os.Lstat(tmp)
+			must(t, err)
+			if !os.SameFile(before, after) || !bytes.Equal(read(t, path), raw) ||
+				kind == "duplicate" && !bytes.Equal(read(t, tmp), raw) {
+				t.Fatal("lost journal evidence")
+			}
+		})
+	}
+}
+
 func TestRecoveryJournal(t *testing.T) {
 	prev, next := []byte("before"), []byte("after")
 	c := checkpoint{Boot: "test", Previous: prev, Transaction: next, Rollback: prev, Fence: acl.ReadbackFence{
@@ -203,6 +264,7 @@ func TestRecoveryJournal(t *testing.T) {
 	raw, err := json.Marshal(c)
 	must(t, err)
 	checkUnresolvedRecords(t, raw)
+	checkPendingConflict(t, raw)
 	t.Run("checkpoint", func(t *testing.T) {
 		dir := t.TempDir()
 		wrong := c
