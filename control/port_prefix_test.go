@@ -23,7 +23,34 @@ func TestPortPrefixGrid(t *testing.T) {
 	if len(choices) != 20 {
 		t.Fatal("port choices", len(choices))
 	}
-	for n := 0; n < 160000; n++ {
+	checkPrefixGrid(t, choices, 2)
+}
+
+// All /0, /1 and /2 blocks on either address axis. Count the /0 choice
+// on each axis separately, for 14^4 ordered lists.
+func TestCIDRPrefixGrid(t *testing.T) {
+	var choices []box
+	for axis := 0; axis <= 1; axis++ {
+		for width := uint64(ipEnd); width >= ipEnd/4; width /= 2 {
+			for lo := uint64(0); lo < ipEnd; lo += width {
+				b := domain("tcp")
+				b[axis] = interval{lo, lo + width}
+				choices = append(choices, b)
+			}
+		}
+	}
+	if len(choices) != 14 {
+		t.Fatal("CIDR choices", len(choices))
+	}
+	checkPrefixGrid(t, choices, 0)
+}
+
+func checkPrefixGrid(t *testing.T, choices []box, axis int) {
+	t.Helper()
+	full := domain("tcp")
+	end := full[axis].end
+	pairs := len(choices) * len(choices)
+	for n := 0; n < pairs*pairs; n++ {
 		var acl [4]rule
 		code := n
 		for i := range acl {
@@ -33,11 +60,13 @@ func TestPortPrefixGrid(t *testing.T) {
 		// A prefix covers the grid once it contains each first winner.
 		// A single implicit deny requires retaining the complete ACL.
 		want := 0
-		for src := uint64(0); src < portEnd; src += width {
-			for dst := uint64(0); dst < portEnd; dst += width {
+		for src := uint64(0); src < end; src += end / 4 {
+			for dst := uint64(0); dst < end; dst += end / 4 {
+				var packet point
+				packet[axis], packet[axis+1] = src, dst
 				first := len(acl)
 				for j, r := range acl {
-					if r.bounds.contains(point{0, 0, src, dst}) {
+					if r.bounds.contains(packet) {
 						first = j + 1
 						break
 					}
@@ -46,7 +75,7 @@ func TestPortPrefixGrid(t *testing.T) {
 			}
 		}
 		original := acl
-		got := shadowPortPrefix(acl[:], full)
+		got := shadowAxisPrefix(acl[:], full)
 		if len(got) != want || original != acl {
 			t.Fatalf("case %d: got %d, want %d, input %v", n, len(got), want, original)
 		}

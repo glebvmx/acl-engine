@@ -312,9 +312,50 @@ func (l LiveFiles) capture(ctx context.Context) (snapshot, []byte, object, error
 	return s, data, state, nil
 }
 
+// Resolve before Join or Abs can collapse a symlink followed by "..".
+// Proof generation and hashing must use the same physical checkout.
+type liveCheckout struct {
+	path, root string
+	info       os.FileInfo
+}
+
+func resolveLiveCheckout(path string) (liveCheckout, error) {
+	if path == "" {
+		path = "."
+	}
+	full := path
+	if !filepath.IsAbs(path) {
+		cwd, err := os.Getwd()
+		if err != nil {
+			return liveCheckout{}, err
+		}
+		full = cwd + string(os.PathSeparator) + path
+	}
+	root, err := filepath.EvalSymlinks(full)
+	if err != nil {
+		return liveCheckout{}, err
+	}
+	info, err := os.Stat(root)
+	if err != nil || !info.IsDir() {
+		return liveCheckout{}, errors.New("invalid live checkout")
+	}
+	return liveCheckout{path, root, info}, nil
+}
+
+// Detect a retargeted caller path or a replacement at the resolved name.
+// The caller still owns the writer lock throughout each operation.
+func (c liveCheckout) check() error {
+	for _, name := range []string{c.path, c.root} {
+		if now, err := os.Stat(name); err != nil || !os.SameFile(c.info, now) {
+			return errors.New("live checkout changed")
+		}
+	}
+	return nil
+}
+
 type grant struct {
+	liveCheckout
 	used          atomic.Bool
-	root          string
 	batch, report []byte
 	ids           proofIDs
 	counters      *counterSnapshot
@@ -403,6 +444,9 @@ func (g *grant) consume(ctx context.Context, live LiveFiles, namespace uint64, r
 	if e = evidenceOK(ctx, g.root, g.ids); e != nil {
 		return nil, e
 	}
+	if e = g.check(); e != nil {
+		return nil, e
+	}
 	if e = ctx.Err(); e != nil {
 		return nil, e
 	}
@@ -423,7 +467,7 @@ func verifyLive(ctx context.Context, root string, live LiveFiles, budget int, na
 	}
 	return g, nil
 }
-func checkLive(ctx context.Context, root string, live LiveFiles, budget int, namespace uint64) (*grant, error) {
+func checkLive(ctx context.Context, path string, live LiveFiles, budget int, namespace uint64) (*grant, error) {
 	if e := validBudget(budget); e != nil {
 		return nil, e
 	}
@@ -435,6 +479,11 @@ func checkLive(ctx context.Context, root string, live LiveFiles, budget int, nam
 	if e != nil {
 		return nil, e
 	}
+	checkout, e := resolveLiveCheckout(path)
+	if e != nil {
+		return nil, e
+	}
+	root := checkout.root
 	parts, e := componentsAt(ctx, root, base)
 	if e != nil {
 		return nil, e
@@ -491,6 +540,9 @@ func checkLive(ctx context.Context, root string, live LiveFiles, budget int, nam
 	if e = liveEvidenceOK(ctx, root, parts, ids, deps); e != nil {
 		return nil, e
 	}
+	if e = checkout.check(); e != nil {
+		return nil, e
+	}
 	if len(hits) > 0 {
 		result := object{
 			"schema": "rattle-nft-rejection/v1", "status": "FAIL", "violations": hits,
@@ -518,7 +570,7 @@ func checkLive(ctx context.Context, root string, live LiveFiles, budget int, nam
 	if e != nil {
 		return nil, e
 	}
-	return &grant{root: root, batch: batch, report: report, ids: ids, counters: counters}, nil
+	return &grant{liveCheckout: checkout, batch: batch, report: report, ids: ids, counters: counters}, nil
 }
 
 // Both outcomes must describe the captured components and the actual proof

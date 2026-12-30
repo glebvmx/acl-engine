@@ -140,11 +140,15 @@ func TestShadowGrouping(t *testing.T) {
 func TestShadowUnion(t *testing.T) {
 	ctx := context.Background()
 	const anyIP = "0.0.0.0/0"
+	// Only the two /1s contribute cuts in the covered case. The sweep
+	// charges three protocol scans, two empty protocols, the TCP split
+	// and three remaining axes for each half. Label costs are unchanged.
+	const covered = 3*129 + 2*8 + 3*3 + 2*3*2*2 + 52545 + 128
 	for _, tc := range []struct {
 		name, upper, pin string
 		partials, budget int
 	}{
-		{"covered-128", "128.0.0.0/1", "0a561ad27603c829b76063f88df2926c59f03c8363cebbbcead4370371875d04", 0, 87511},
+		{"covered-128", "128.0.0.0/1", "0a561ad27603c829b76063f88df2926c59f03c8363cebbbcead4370371875d04", 0, covered},
 		{"gap-128", "128.0.0.0/2", "7a6eea75be640a24f92f70f2d3cb518e7151cace8842b5d2202edb6ac6eeed31", 126, 76622},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -185,7 +189,7 @@ func TestShadowUnion(t *testing.T) {
 						}
 					}
 				}
-				// The single-rule oracle uses the unfiltered original prefix.
+				// The single-rule certificate binds the complete original prefix.
 				ref, err := proveShadow(&work{ctx, DefaultBudget}, data, rules, i)
 				if err != nil || row["status"] != want || !strings.HasPrefix(terms[i], label) || !sameJSON(row, ref.report) {
 					t.Fatal("single-rule reference", i, row, ref.report, err)
@@ -224,6 +228,11 @@ func TestShadowUnion(t *testing.T) {
 				}
 			}
 			if tc.partials == 0 {
+				// Reports must also replay at the previous exact budget.
+				report := filepath.Join(filepath.Dir(path), "report")
+				if status, err := Recheck(ctx, "..", "shadows", []string{path}, report, 87511); status != "MATCH" || err != nil {
+					t.Fatal("previous work budget", status, err)
+				}
 				rejectProof(t, group, strings.Replace(group.claim, terms[2], "(joined leaf leaf leaf)", 1), group.binding, "checked")
 			} else {
 				// A genuine tree for the /1 pair must fail with the /2 gap.

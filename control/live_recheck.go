@@ -13,7 +13,7 @@ import (
 // generation and namespace independently of the report. Zero namespace selects
 // exact comparison. Even for counter approvals the original listing must match
 // byte for byte. Only CounterApproval.Consume may accept a refreshed listing.
-func RecheckLive(ctx context.Context, root string, live LiveFiles, namespace uint64, reportPath string, budget int) (string, error) {
+func RecheckLive(ctx context.Context, path string, live LiveFiles, namespace uint64, reportPath string, budget int) (string, error) {
 	if err := validBudget(budget); err != nil {
 		return "", err
 	}
@@ -25,6 +25,11 @@ func RecheckLive(ctx context.Context, root string, live LiveFiles, namespace uin
 	if err != nil {
 		return "", err
 	}
+	checkout, err := resolveLiveCheckout(path)
+	if err != nil {
+		return "", err
+	}
+	root := checkout.root
 	if err := confirmLiveReport(ctx, root, live, namespace, want); err != nil {
 		return "", err
 	}
@@ -55,6 +60,9 @@ func RecheckLive(ctx context.Context, root string, live LiveFiles, namespace uin
 	}
 	if !bytes.Equal(saved, now) {
 		return "", errors.New("report changed during recheck")
+	}
+	if err := checkout.check(); err != nil {
+		return "", err
 	}
 	if err := ctx.Err(); err != nil {
 		return "", err

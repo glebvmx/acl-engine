@@ -106,6 +106,25 @@ for name in TestTraffic/live-exact TestRecoveryConsumer/power-cut/after-sync Tes
         grep -Fq "for $name" "$dir/error"
     done
 done
+# Preserve parent order but exchange two sibling starts or results.
+for pair in TestTraffic/live-exact,live-counters TestRecoveryConsumer/power-cut/after-sync,before-readback TestRecheckLiveCLI/drift-PASS,drift-FAIL; do
+    a=${pair%,*}
+    b=${a%/*}/${pair#*,}
+    for marker in RUN PASS:; do
+        awk -v a="$a" -v b="$b" -v marker="$marker" '
+            $2 == marker && $3 == a { first = NR }
+            $2 == marker && $3 == b { second = NR }
+            { lines[NR] = $0 }
+            END {
+                if (!first || !second) exit 1
+                for (i = 1; i <= NR; i++)
+                    print lines[i == first ? second : (i == second ? first : i)]
+            }
+        ' "$dir/full" >"$dir/swapped"
+        if check "$dir/swapped" >"$dir/error"; then echo "Accepted swapped $marker for $a" >&2; exit 1; fi
+        grep -Fq "Out-of-order result for $a" "$dir/error"
+    done
+done
 while IFS= read -r name; do
     grep -Fv -- "--- PASS: $name (" "$dir/full" >"$dir/short"
     if check "$dir/short" >"$dir/error"; then
@@ -118,4 +137,4 @@ for status in SKIP FAIL; do
     { cat "$dir/full"; echo "--- $status: Other (0.01s)"; } >"$dir/status"
     if check "$dir/status"; then exit 1; fi
 done
-echo "Checked every required omission, incomplete lines, package ownership, paired RUN lines, duplicates, summaries, guest output, SKIP and FAIL"
+echo "Checked every required omission, incomplete lines, package ownership, serial RUN and PASS order, duplicates, summaries, guest output, SKIP and FAIL"

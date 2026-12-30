@@ -155,12 +155,12 @@ func compareTracked(ctx context.Context, all policies, budget int, m *traversalM
 	return compareCells(ctx, all, budget, m, nil)
 }
 
-// Keep the shortest prefix that covers the protocol on either port axis.
+// Keep the shortest prefix that covers a protocol on one IP or port axis.
 // Sort only the positions of rules spanning every other axis. Coverage
-// grows monotonically with prefix length, even when the ports are unordered.
-func shadowPortPrefix(rules []rule, bounds box) []rule {
+// grows monotonically with prefix length, even for unordered ranges.
+func shadowAxisPrefix(rules []rule, bounds box) []rule {
 	var positions []int
-	for axis := 2; axis < len(bounds); axis++ {
+	for axis := range bounds {
 		positions = positions[:0]
 		for i, r := range rules {
 			b := r.bounds
@@ -169,7 +169,7 @@ func shadowPortPrefix(rules []rule, bounds box) []rule {
 				positions = append(positions, i)
 			}
 		}
-		if len(positions) < 2 {
+		if len(positions) == 0 {
 			continue
 		}
 		slices.SortFunc(positions, func(i, j int) int {
@@ -227,7 +227,7 @@ func compareCells(ctx context.Context, all policies, budget int, m *traversalMet
 			}
 		}
 		if live != nil {
-			active[1] = shadowPortPrefix(active[1], bounds)
+			active[1] = shadowAxisPrefix(active[1], bounds)
 		}
 		var visit func(policies, box, int) error
 		visit = func(g policies, b box, dim int) error {

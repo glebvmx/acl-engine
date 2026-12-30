@@ -15,7 +15,7 @@ from Rattle.check_acl.crate.proofs.Execution use
   Frame, Base, Code, branch, leave, verdict, jump, guarded, unconditional, run, execute, ordered, same_trace, agrees,
   lower, compiled_first, outcome, walk, compile, result, default_drop, finish
 from Rattle.check_acl.crate.proofs.Profile use Key, Entry, winner
-from Rattle.check_acl.crate.proofs.Interfaces use pair, any_side, other, named, in_zone, no_side
+from Rattle.check_acl.crate.proofs.Interfaces use Guard, pair, any_side, other, named, in_zone, no_side
 from Rattle.check_acl.crate.proofs.Network use header_ok
 from std.Bool use Bool, true, false
 from std.Path use refl, sym, ◌≡◌, ◌∙◌
@@ -359,6 +359,8 @@ matches_query = refl
 	if p.acl != nil {
 		symbols += ", model_rules"
 		bind += equalities("input", "model", "_rules")
+		rows := array(document(d["snapshot"]).(object)["acl"])
+		bind += guardProjection + bindGuards(q.v, "acl", "input_rules", rows)
 	}
 	link := execImports + "from Rattle.check_acl.crate.proofs.Certificate use " + symbols + "\n" +
 		submitted + q.checkACL("input", result) + bind + bindQuery(q.v, d["query"]) + format(`

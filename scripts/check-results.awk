@@ -37,7 +37,7 @@ NR == FNR {
             print "Out-of-order RUN for " $3
             failed = 1
         }
-        started[$3] = 1
+        started[$3] = ++runs
     }
 }
 /^ *--- PASS: Test[A-Za-z0-9_]+(\/[A-Za-z0-9_-]+)* \([0-9]+[.][0-9][0-9]s\)$/ {
@@ -54,6 +54,12 @@ NR == FNR {
     parent = $3
     if ($3 in required && (current != parts[1] || (sub(/\/[^/]+$/, "", parent) && !(parent in seen)))) {
         print "Misplaced or duplicate PASS for " $3
+        failed = 1
+    }
+    # The required results follow the observed serial RUN order, including
+    # sibling subtests. The manifest itself has no execution order.
+    if ($3 in required && $3 in started && started[$3] != ++results) {
+        print "Out-of-order result for " $3
         failed = 1
     }
     seen[$3] = 1

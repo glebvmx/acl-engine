@@ -49,6 +49,8 @@ Both generated AnTT modules include the SHA-256 digests of the exact current, ca
 
 The binding also reads `operator.interfaces` separately from the inventory constructor. AnTT checks sorted interface names, distinct sorted zone names and the zone ID for each interface. Tracking and forwarding share the name tables and check the numeric assignment in all six views. [Inventory tests](../control/state_source_test.go) change both normalized copies while preserving the decision and the original input hashes.
 
+For each of the five rule lists, Go projects the direction and both interface selectors again from the validated rows. AnTT checks the entire ordered list of guards, including skipped rules. Tracking and forwarding include all six views. Execution checks this property for `snapshot.acl`. Arbitrary chain programs retain their existing execution checks. See the [coordinated mutation tests](../control/guard_source_test.go).
+
 [TestProfileZoneChange](../control/models_test.go) pins the IPv6 permit to `lan0` while management requires access from the LAN zone. Swapping the two zone assignments changes PASS to FAIL. The witness is an IPv6 input packet on `wan0` to UDP port 42000.
 
 Go remains trusted for hashing, JSON parsing, normalization and name interning. The toolchain and supplied inventory are also trusted. The [namespace fixture](../control/topology_test.go) compares UDP delivery and per-rule counters on a renamed loopback link to the model for both families and both candidates. Source ports immediately below and above 43000 must miss on each link. This tests the examples only.

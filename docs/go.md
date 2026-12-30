@@ -94,6 +94,8 @@ AnTT checks the modeled claims and their input bindings. The host, parser, proje
 
 PASS also includes the base64-encoded `ruleset` and `ruleset_sha256` over its decoded bytes. FAIL includes `violations` and the two proof paths. A change to any model digest alone makes [recheck](#recheck-a-report) return UNKNOWN.
 
+**Migration to 0.0.13.** Regenerate shadow and network reports, including execution, from the original inputs. Refresh backend reports and live approvals. Keep the same physical checkout through consumption and use an absolute checkout path if the working directory may change. See [checkout identity](backend.md#check-a-snapshot).
+
 **Migration to 0.0.12.** Regenerate shadow, profile, tracking, translation, routing and forwarding reports from the original inputs. The single-rule partition and interface bindings changed. Refresh live approvals and backend reports. Keep the project `.bazelrc` and `control/go.mod` with the checkout used for verification.
 
 **Migration to 0.0.11.** Regenerate routing and forwarding reports. The routing query and active inputs now have additional proof obligations. Refresh live approvals. The verifier checks ownership and link count when reusing proof files and when consuming an approval. See [proof storage](backend.md#proof-storage).
@@ -127,11 +129,13 @@ When no single rule covers the target and no winning packet is available, the gr
 
 The scan and all per-rule checks share a work budget and a 90-second deadline. Any disagreement, unavailable proof or exhausted limit returns UNKNOWN with no partial list. To assess several deletions together, check the final policy with `remove`.
 
-If one rule covers every address and port of a protocol, later rules of that protocol cannot win. The shadow sweep keeps that rule and omits subsequent cuts for that protocol. The [proof and reference tests](review-v0.0.10.md#shadow-analysis) still check each original position. A rule restricted to a subnet or one port cannot trigger this shortcut. The public `diff` command continues to count every cell of the full partition.
+If one rule covers every address and port of a protocol, later rules of that protocol cannot win. The shadow sweep keeps that rule and omits subsequent cuts for that protocol. The [proof and reference tests](review-v0.0.10.md#shadow-analysis) still check each original position. A rule restricted to a subnet or one port cannot trigger this shortcut by itself. The public `diff` command continues to count every cell of the full partition.
 
 Several rules can jointly cover the full port range. For each protocol the engine considers source and destination ports separately. Each contributing rule must cover both address spaces and every port on the other axis. The engine sorts a temporary list of range positions, finds the shortest covering prefix and keeps the original rule order for decisions. Overlaps are allowed. An unrelated rule between two ranges stays in the prefix. A single port gap can leave a later rule reachable.
 
-Both the list sweep and individual containment checks can skip cuts after coverage. AnTT still checks the full original evidence. The [new port tests](review-v0.0.12.md#overlapping-ports) include a four-by-four grid and a 128-rule proof. The [earlier examples](review-v0.0.11.md#port-coverage) cover complementary ranges.
+The same test applies to source and destination IPv4 ranges. Each contributing CIDR must span the opposite address space and both port axes. A rule that leaves only `255.255.255.255` uncovered still leaves a possible winner. See the [CIDR examples](review-v0.0.13.md#cidr-coverage) for the exact work budgets.
+
+Both the list sweep and individual containment checks can skip cuts after coverage. AnTT still checks the full original evidence. The [port tests](review-v0.0.12.md#overlapping-ports) include a four-by-four grid and a 128-rule proof. The [earlier examples](review-v0.0.11.md#port-coverage) cover complementary ranges.
 
 ## Analytical reports
 

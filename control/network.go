@@ -16,9 +16,9 @@ import (
 const profileImports = `-- SPDX-License-Identifier: Apache-2.0
 from Prim.Native.String use String
 from Rattle.check_acl.crate.proofs.Profile use
-  Policy, valid, audit, Row, Cell, Through, begin, extend, cell, certify, refute, Preserved
+  Entry, Policy, valid, audit, Row, Cell, Through, begin, extend, cell, certify, refute, Preserved
 from Rattle.check_acl.crate.proofs.Network use Header
-from Rattle.check_acl.crate.proofs.Interfaces use Context, pair, any_side, no_side, other, named, in_zone
+from Rattle.check_acl.crate.proofs.Interfaces use Context, Guard, pair, any_side, no_side, other, named, in_zone
 from Rattle.check_acl.crate.proofs.Coverage use cut, leaf, source, destination, source_port, destination_port
 from std.Path use refl, ◌≡◌
 from std.Bool use true, false
@@ -76,8 +76,7 @@ func inventoryOf(v any) inventory {
 // Project the validated operator map again without inventoryOf. The two
 // normalized policies can agree on a wrong name or zone number. Slots 0
 // and 1 are reserved for absent and other, respectively.
-func bindInventory(raw []byte, tracking bool) string {
-	links := document(raw).(object)["interfaces"].(object)
+func bindInventory(links object, tracking bool) string {
 	var names, zones []string
 	ids := make(map[string]int)
 	for name, zone := range links {
@@ -118,6 +117,62 @@ func bindInventory(raw []byte, tracking bool) string {
 		}
 	} else {
 		check("assignment", "submitted.zones", term)
+	}
+	return out.String()
+}
+
+const guardProjection = `abbrev entry_guards : List Entry → List Guard
+entry_guards [] = []
+entry_guards (r ∷ rs) = r.guard ∷ entry_guards rs
+`
+
+// Read the validated selectors independently of parseEntry and selector.term.
+// Preserve the order and multiplicity of guards, including skipped rules.
+func bindGuards(v inventory, key, field string, rows []any) string {
+	side := func(expr string) string {
+		switch expr {
+		case "*":
+			return "any_side"
+		case "absent":
+			return "no_side"
+		case "other":
+			return "other"
+		}
+		label, negative := strings.CutPrefix(expr, "!")
+		if name, ok := strings.CutPrefix(label, "name:"); ok {
+			return format("named %d %t", 2+pick(name, v.links...), negative)
+		}
+		zone, ok := strings.CutPrefix(label, "zone:")
+		require(ok, "invalid guard selector")
+		return format("in_zone %d %t", 2+pick(zone, v.zones...), negative)
+	}
+	var guards []string
+	for _, row := range rows {
+		m := row.(object)
+		dir := pick(opt(m, "direction", "any"), "any", "input", "forward", "output")
+		guards = append(guards, format("record { path = %d; ingress = %s; egress = %s }",
+			dir, side(opt(m, "iif", "*")), side(opt(m, "oif", "*"))))
+	}
+	return format("pub guards_%s : entry_guards %s ≡ %s\nguards_%s = refl\n", key, field, list(guards), key)
+}
+
+func bindPolicyInputs(v inventory, d documents, tracking bool) string {
+	op := document(d["operator"]).(object)
+	var out strings.Builder
+	out.WriteString(bindInventory(op["interfaces"].(object), tracking))
+	out.WriteString(guardProjection)
+	for _, key := range names {
+		rows := op[key]
+		if key == "current" || key == "candidate" {
+			rows = document(d[key])
+		}
+		if !tracking {
+			out.WriteString(bindGuards(v, key, "submitted."+key, array(rows)))
+			continue
+		}
+		for _, view := range trackingViews {
+			out.WriteString(bindGuards(v, view+"_"+key, "submitted.on_"+view+"."+key, array(rows.(object)[view])))
+		}
 	}
 	return out.String()
 }

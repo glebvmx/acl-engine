@@ -269,6 +269,6 @@ func profileProposal(ctx context.Context, d documents, tracking bool, budget int
 		}
 		link = trackingImports + "from Rattle.check_acl.crate.proofs.Certificate use snapshot, snapshot_hashes, snapshot_new_links, snapshot_new_zones, " + symbols + "\n" + trackingDoc(d, v2, copyViews, "submitted") + equalities("submitted", "snapshot", "", "_hashes", "_new_links", "_new_zones") + link
 	}
-	link += bindInventory(d["operator"], tracking)
+	link += bindPolicyInputs(v2, d, tracking)
 	return proposal{info, claim, link, deps}
 }

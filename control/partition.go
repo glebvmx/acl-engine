@@ -210,10 +210,10 @@ func (p *partition) propose(equiv bool) (map[string]Witness, [3]string, error) {
 	}
 	for i, proto := range protocols {
 		group := all.selectRules(func(r *rule) bool { return r.protocol == proto })
-		// A shadow proof may omit cuts after a complete port cover in
+		// A shadow proof may omit cuts after a complete axis cover in
 		// the earlier rules. The certificate still checks the entire prefix.
 		if p.shadow {
-			group[0] = shadowPortPrefix(group[0], domain(proto))
+			group[0] = shadowAxisPrefix(group[0], domain(proto))
 		}
 		tree, err := p.visit(proto, group, domain(proto))
 		if err != nil {

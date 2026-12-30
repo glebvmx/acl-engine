@@ -26,6 +26,7 @@ TestBatchProjection
 TestBatchRemoval
 TestBatchRemoval/model-drift
 TestBudgetsAndReplay
+TestCIDRPrefixGrid
 TestCancelBuild
 TestCertificateBinding
 TestCertificateBoundaries
@@ -113,6 +114,11 @@ TestIndependentBinding
 TestInputDeadline
 TestKernelChild
 TestLiveApproval
+TestLiveCheckoutReplacement
+TestLiveCheckoutRetarget
+TestLiveCheckoutRetarget/counters
+TestLiveCheckoutRetarget/exact
+TestLiveCheckoutRoot
 TestLiveComponents
 TestLiveComponents/Indexed
 TestLiveComponents/Invariants
@@ -164,6 +170,18 @@ TestOperatorInventory/routing
 TestOperatorInventory/translation
 TestPartitionMatrix
 TestPartitionStorage
+TestPolicyGuardBinding
+TestPolicyGuardBinding/established_original
+TestPolicyGuardBinding/established_reply
+TestPolicyGuardBinding/execution
+TestPolicyGuardBinding/forwarding
+TestPolicyGuardBinding/invalid
+TestPolicyGuardBinding/new
+TestPolicyGuardBinding/profile
+TestPolicyGuardBinding/related_original
+TestPolicyGuardBinding/related_reply
+TestPolicyGuardBinding/routing
+TestPolicyGuardBinding/translation
 TestPortPrefixGrid
 TestProfileBoundary
 TestProfileContext
@@ -306,6 +324,8 @@ TestRouteSelection
 TestRouteValidation
 TestRouteWitness
 TestShadowBatch
+TestShadowCIDRGap
+TestShadowCIDRUnion
 TestShadowCertificates
 TestShadowGrouping
 TestShadowGrouping/lower-128
