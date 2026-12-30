@@ -9,7 +9,7 @@ from std.Option use Option, none, some
 from std.Path use refl, sym, ap, ◌∙◌, ◌≡◌
 from Rattle.rattle_net_acl.specs use
   Rule, Packet, Decision, packet_ok, policy_ok, same_block, matches, first, classify
-from Rattle.check_acl.crate.proofs.Coverage use IPv4, Preserved
+from Rattle.check_acl.crate.proofs.Coverage use IPv4, Policies, Preserved, Tree, root, check, certify
 from Rattle.check_acl.crate.proofs.PacketSets use Equivalent
 
 pub record Focus : Type 0 where
@@ -64,10 +64,13 @@ region_ok : (p : Packet) (rs : List Rule) (i : ℕ) →
 region_ok p [] i = refl
 region_ok p (r ∷ rs) i = grind_qf (region_ok p rs (i + 1))
 
-pub full_check : (f : Focus) → Preserved (record {
+abbrev containment : Focus → Policies
+containment f = record {
     current = region f.prefix; candidate = positive f.target ∷ [];
     exceptions = []; management = []; forbidden = [];
-  }) → Full f
+  }
+
+pub full_check : (f : Focus) → Preserved (containment f) → Full f
 full_check f ok p h hit = grind_qf (ok p h, h.4, region_ok p f.prefix 0)
 
 pub clear_check : (f : Focus) → Preserved (record {
@@ -181,6 +184,36 @@ no_earlier p r [] hit ok = refl
 no_earlier p r (s ∷ ss) hit ok =
   grind_qf (no_hit p r s hit grind_qf, no_earlier p r ss hit grind_qf)
 
+-- A union certificate only needs the rules touching the target. Filtering
+-- the original prefix here keeps unrelated cuts out of the partition.
+abbrev touching : Rule → List Rule → List Rule
+touching r [] = []
+touching r (s ∷ ss) =
+  let rest = touching r ss in cond (separated r s) rest (s ∷ rest)
+
+touching_ok : (p : Packet) (r : Rule) (rs : List Rule) → matches p r ≡ true →
+    earlier p (touching r rs) ≡ earlier p rs
+touching_ok p r [] hit = refl
+touching_ok p r (s ∷ ss) hit =
+  let tail = touching_ok p r ss hit in
+  choose (separated r s)
+    (λ yes. grind_qf (tail, no_hit p r s hit yes))
+    (λ no. grind_qf (tail))
+
+abbrev relevant : Focus → Focus
+relevant f = record { prefix = touching f.target f.prefix; target = f.target; suffix = f.suffix }
+
+abbrev union_check : Focus → Tree → Tree → Tree → Bool
+union_check f t u i =
+  let c = containment (relevant f) in
+  check c (root 6 65535) t && check c (root 17 65535) u && check c (root 1 0) i
+
+union_ok : (f : Focus) (t u i : Tree) → union_check f t u i ≡ true → Full f
+union_ok f t u i ok p v hit =
+  let c = containment (relevant f) in
+  let safe = certify c t u i grind_qf grind_qf grind_qf in
+  sym (touching_ok p f.target f.prefix hit) ∙ full_check (relevant f) safe p v hit
+
 -- An earlier rule with enclosing address blocks and port ranges
 -- covers the target regardless of either action. ICMP ignores ports.
 abbrev encloses : Rule → Rule → Bool
@@ -222,10 +255,12 @@ wins p i (s ∷ ss) t tail miss hit =
 pub data Label : Type 0 where
   clear : Label
   hidden : Label
+  joined : Tree → Tree → Tree → Label
   mixed : Packet → Packet → Label
 
 abbrev check_label : Focus → Label → Bool
 check_label f hidden = covered f.target f.prefix
+check_label f (joined t u i) = union_check f t u i
 check_label f clear = apart f.target f.prefix
 check_label f (mixed b l) =
   bounded b && bounded l && matches b f.target && matches l f.target &&
@@ -233,12 +268,14 @@ check_label f (mixed b l) =
 
 abbrev meaning : Focus → Label → Type 0
 meaning f hidden = Full f
+meaning f (joined t u i) = Full f
 meaning f clear = Clear f
 meaning f (mixed b l) = Partial f b l
 
 label_ok : (f : Focus) (s : Label) → check_label f s ≡ true →
     policy_ok (original f) ≡ true → meaning f s
 label_ok f hidden h ok = λ p v hit. has_earlier p f.target f.prefix hit h
+label_ok f (joined t u i) h ok = union_ok f t u i h
 label_ok f clear h ok = λ p v hit. no_earlier p f.target f.prefix hit h
 label_ok f (mixed b l) h ok =
   (in_domain b grind_qf, grind_qf, grind_qf, in_domain l grind_qf, grind_qf,

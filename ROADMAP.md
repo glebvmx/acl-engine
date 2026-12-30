@@ -2,6 +2,8 @@
 
 [Project](README.md) · [Verification guide](docs/verification.md) · [Contributing](CONTRIBUTING.md)
 
+[**Engine 0.0.9**](docs/roadmap-v0.0.9.md) · [Evidence and limits](docs/review-v0.0.9.md). The engine can prove that several earlier rules jointly cover a later one. It also checks the order and contents of declared translations and all reasons for rejecting a witness packet. The nine bounded milestones retain their scope.
+
 [**Engine 0.0.8**](docs/roadmap-v0.0.8.md) · [Evidence and limits](docs/review-v0.0.8.md). The 15 checks cover mixed-prefix shadow proofs, route selection against the original table and [backend report verification](docs/backend.md#recheck-a-backend-report). The nine bounded milestones retain their scope.
 
 [**Engine 0.0.7**](docs/release-v0.0.7.md) · [15 verification criteria](docs/roadmap-v0.0.7.md) · [Evidence and limits](docs/review-v0.0.7.md). The engine groups proofs for nested IPv4 rules, checks the shared specification on every report recheck and identifies rejected backend attempts. The nine bounded milestones retain their scope.

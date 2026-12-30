@@ -2,7 +2,10 @@
 
 package control
 
-import "math/big"
+import (
+	"math/big"
+	"strings"
+)
 
 const natImports = profileImports + `from Rattle.check_acl.crate.proofs.Translation use
   Choice, All, dnat, snat, masquerade, redirect, translated, reply, is_dnat, check, cover, reject
@@ -102,6 +105,40 @@ func mappings(v inventory, raw []byte) []choice {
 	}
 	return out
 }
+
+// After mappings has validated the document, read the original rows again.
+// Emit one literal per target in source order, independently of the flattened
+// choices and their generated names in both proof documents.
+func bindChoices(v inventory, raw []byte) string {
+	var source strings.Builder
+	source.WriteString("abbrev source_choices : List Choice\nsource_choices = ")
+	link := func(name any) int { return v.id("name:" + str(name)) }
+	for _, item := range array(document(raw).(object)["flows"]) {
+		row := item.(object)
+		packet := format("record { src = %s; dst = %s; protocol = %d; sport = %d; dport = %d }",
+			unicast(row["src"]), unicast(row["dst"]), stackNumbers[str(row["protocol"])],
+			integer(row["sport"], 1, 65535), integer(row["dport"], 1, 65535))
+		in := link(row["iif"])
+		for _, entry := range array(row["targets"]) {
+			target := entry.(object)
+			out := 0 // Redirect has no egress interface.
+			if row["oif"] != nil {
+				out = link(row["oif"])
+			} else if target["oif"] != nil {
+				out = link(target["oif"])
+			}
+			backIn, backOut := out, in
+			if path, ok := target["return_path"].(object); ok {
+				backIn, backOut = link(path["iif"]), link(path["oif"])
+			}
+			source.WriteString(format("record { kind = %s; original = %s; path = pair %d %d; return_path = pair %d %d; address = %s; port = %d } ∷ ",
+				str(row["kind"]), packet, in, out, backIn, backOut, unicast(target["address"]), integer(target["port"], 1, 65535)))
+		}
+	}
+	source.WriteString("[]\npub choices_complete : submitted_choices ≡ source_choices\nchoices_complete = refl\n")
+	return source.String()
+}
+
 func natProposal(d documents) proposal {
 	v, pol := networkPolicies(d, false)
 	choices := mappings(v, d["bindings"])
@@ -152,6 +189,7 @@ outer:
 	} else {
 		proof += "pub approved : All policy policy_choices\napproved = cover policy policy_choices refl\n"
 	}
-	link := natImports + "from Rattle.check_acl.crate.proofs.Certificate use policy, policy_links, policy_zones, policy_choices, policy_hashes, " + claim + "\n" + model("submitted") + equalities("submitted", "policy", "", "_links", "_zones", "_choices", "_hashes") + modelConclusion(bad, "All submitted submitted_choices")
+	link := natImports + "from Rattle.check_acl.crate.proofs.Certificate use policy, policy_links, policy_zones, policy_choices, policy_hashes, " + claim + "\n" + model("submitted") + equalities("submitted", "policy", "", "_links", "_zones", "_choices", "_hashes")
+	link += bindChoices(v, d["bindings"]) + modelConclusion(bad, "All submitted submitted_choices")
 	return proposal{info, proof, link, analysisDeps["translation"]}
 }

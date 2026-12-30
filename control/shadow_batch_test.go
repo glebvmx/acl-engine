@@ -366,9 +366,8 @@ func checkManyContainedShadows(t *testing.T) {
 	}
 }
 
-// A single full shadow must not send all easy rows through the partition
-// prover. In the union cases neither /25 alone contains the /24, and the
-// next run must retain both /25s in the original order.
+// Neither /25 alone contains the /24. Its union proof belongs to the
+// same group as the clear, partial and directly hidden labels.
 func TestMixedShadows(t *testing.T) {
 	checkManyContainedShadows(t)
 	ctx := context.Background()
@@ -415,12 +414,10 @@ func TestMixedShadows(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if mixed && i == 3 {
-					if r != nil || terms[i] != "" || ref.report["status"] != "FULL" {
-						t.Fatal("expected union proof", i, r)
-					}
-					rows[i] = ref.report
-				} else if !sameJSON(r, ref.report) {
+				if mixed && i == 3 && (!strings.HasPrefix(terms[i], "(joined ") || ref.report["status"] != "FULL") {
+					t.Fatal("expected union proof", i, r)
+				}
+				if !sameJSON(r, ref.report) {
 					t.Fatal("single position", i, r, ref.report)
 				}
 			}
@@ -443,9 +440,8 @@ func TestMixedShadows(t *testing.T) {
 				if r["certificate"] == nil || r["binding"] == nil || !sameJSON(r["witnesses"], rows[i]["witnesses"]) {
 					t.Fatal("evidence", i)
 				}
-				same := i > 0 && r["certificate"] == got[i-1]["certificate"]
-				if same != (i > 0 && !(mixed && (i == 3 || i == 4))) {
-					t.Fatal("run boundary", i)
+				if r["certificate"] != got[0]["certificate"] || r["binding"] != got[0]["binding"] {
+					t.Fatal("split group", i)
 				}
 			}
 			checkEdgeWitnesses(t, data, got, partials)

@@ -21,6 +21,8 @@ In Go use `control.Inspect(ctx, root, "forwarding", paths, control.DefaultBudget
 
 ## What the proof covers
 
+Forwarding uses the same [ordered choice check](translation.md#evidence) as translation. The proof covers each declared return path, including asymmetric paths. Replacing the same target in both normalized copies must also pass the independent comparison with the declared targets.
+
 Use the [tracking policy syntax](tracking.md), [binding inventory](translation.md) and [route snapshot](routing.md). The operator supplies a trusted [pin](../examples/forward-pin.json) containing the route generation and SHA-256 of the exact route and binding files. The caller authenticates the inputs, verifies their freshness and keeps them stable. A matching older snapshot and pin can still pass.
 
 Collect the actual ingress for both directions. Replies default to the reversed interface pair. Use [per-allocation interfaces](translation.md#interfaces-for-each-allocation) to declare an asymmetric `return_path` or different DNAT outputs for a single original tuple. The caller must confirm each ingress. The route lookup independently checks where each leg leaves. An unknown or variable ingress for the same allocation is outside this profile.

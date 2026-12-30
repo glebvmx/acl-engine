@@ -79,13 +79,17 @@ func TestConflictingObligations(t *testing.T) {
 	rule := strings.Replace(top, "deny", "permit", 1)
 	allow := []byte("[" + rule + "]")
 	operator := []byte(format(`{"exceptions":[%s],"management":[%s],"forbidden":[%s]}`, rule, rule, rule))
+	noException := []byte(format(`{"exceptions":[],"management":[%s],"forbidden":[%s]}`, rule, rule))
 	for _, tc := range []struct {
-		candidate []byte
-		reason    string
+		candidate, operator []byte
+		reason              string
+		overlap             bool
 	}{
-		{allow, "isolation_violation"}, {[]byte("[]"), "missing_management"},
+		{allow, operator, "isolation_violation", false},
+		{[]byte("[]"), operator, "missing_management", false},
+		{allow, noException, "isolation_violation", true},
 	} {
-		inputs := [][]byte{[]byte("[]"), tc.candidate, operator}
+		inputs := [][]byte{[]byte("[]"), tc.candidate, tc.operator}
 		for i, path := range paths {
 			write(path, inputs[i])
 		}
@@ -95,7 +99,14 @@ func TestConflictingObligations(t *testing.T) {
 		}
 		d, err := e.Compare(ctx)
 		w := d.Violations[tc.reason]
-		if err != nil || len(d.Violations) != 1 || w.Src != "255.255.255.255" || w.Dport != 65535 {
+		reasons := 1
+		if tc.overlap {
+			reasons++
+			if !sameJSON(w, d.Violations["unauthorized"]) {
+				t.Fatal("different packets for coincident obligations", d.Violations)
+			}
+		}
+		if err != nil || len(d.Violations) != reasons || w.Src != "255.255.255.255" || w.Dport != 65535 {
 			t.Fatal(tc.reason, d, err)
 		}
 		if testing.Short() {
@@ -107,6 +118,9 @@ func TestConflictingObligations(t *testing.T) {
 		}
 		want := object{"unauthorized": "0", "missing_management": "0", "isolation_violation": "0"}
 		want[tc.reason] = "1"
+		if tc.overlap {
+			want["unauthorized"] = "1"
+		}
 		counts := measure["counts"].(object)
 		for reason, n := range want {
 			if counts[reason] != n {

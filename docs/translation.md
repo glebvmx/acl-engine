@@ -44,6 +44,8 @@ Both destination transformations set DNAT status. The first confirmed allocation
 
 ## Evidence
 
+The Go binding generator reads the original flow and target arrays a second time. It emits a literal list in source order, including the rewrite kind, original packet, both interface pairs and target address and port. AnTT compares the entire normalized choice list with this second projection. The [binding tests](../control/choice_binding_test.go) change both generated lists together. The JSON decoder and the claim that the supplied inventory is exhaustive remain trusted inputs.
+
 [Translation.antt](../checks/proofs/Translation.antt) proves first-binding stability, the reverse identity and coverage of both directions of every listed choice. The generated modules check each translated and restored tuple, DNAT flag, policies, inventory and input digests. [Negative tests](../control/paths_test.go) remove a choice, corrupt status and substitute the wrong direction. The [kernel test](../control/topology_test.go) checks four rewrites, first-packet counters, repeated datagrams, return addresses and isolation after translation. Each DNAT port is forced in its own disposable namespace.
 
 The isolated test also flushes the translation rules after a confirmed DNAT exchange and checks delivery in both directions on the retained binding. This models an existing session, without predicting allocation for a new tuple.

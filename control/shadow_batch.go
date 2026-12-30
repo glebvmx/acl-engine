@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"strings"
 )
 
 var shadowModules = []string{"Coverage", "Input", "PacketSets", "Shadow"}
@@ -84,6 +85,37 @@ func directlyCovered(r, s rule) bool {
 	return r.protocol == s.protocol && covers(s.bounds, r.bounds)
 }
 
+// A missing winning packet is only a hint. Prove coverage by the union
+// using the same three partition trees as an individual FULL proof.
+// Shadow.antt reconstructs this filtered prefix from the original rules.
+func joinedLabel(cost *work, prefix []rule, r rule) (object, string, error) {
+	if err := cost.spend(len(prefix) + 1); err != nil {
+		return nil, "", err
+	}
+	var touching []rule
+	for _, s := range prefix {
+		if !directlyApart(r, s) {
+			s.permit = true
+			touching = append(touching, s)
+		}
+	}
+	r.index, r.permit = 0, true
+	var meter traversalMeter
+	hits, trees, err := proposeTracked(cost.ctx, policies{touching, {r}}, cost.left, false, &meter)
+	if err != nil {
+		return nil, "", err
+	}
+	if err := cost.spend(meter.spent); err != nil {
+		return nil, "", err
+	}
+	if len(hits) != 0 {
+		// A stale sweep hint cannot turn a live rule into a FULL label.
+		return nil, "", nil
+	}
+	row := object{"index": len(prefix), "status": "FULL", "witnesses": object{}}
+	return row, format("(joined %s %s %s)", trees[0], trees[1], trees[2]), nil
+}
+
 // Charge a complete prefix scan per search. A nil row requires an
 // individual proof at this position against the same ordered input.
 func batchLabel(cost *work, prefix []rule, r rule, live point) (object, string, error) {
@@ -109,12 +141,15 @@ func batchLabel(cost *work, prefix []rule, r rule, live point) (object, string, 
 		// first-match order before asking AnTT to certify the packet.
 		// A rule hidden by a union has no winning cell. Even when the
 		// all-zero point lies inside that rule, a prior rule matches it.
-		if b == nil || !r.bounds.contains(live) {
+		if b == nil {
 			return nil, "", nil
+		}
+		if !r.bounds.contains(live) {
+			return joinedLabel(cost, prefix, r)
 		}
 		for _, prior := range prefix {
 			if prior.protocol == r.protocol && prior.bounds.contains(live) {
-				return nil, "", nil
+				return joinedLabel(cost, prefix, r)
 			}
 		}
 		l := witness(r.protocol, live, winners{})
@@ -130,10 +165,17 @@ func batchLabels(cost *work, rules []rule, live []point) ([]object, []string, er
 	}
 	rows := make([]object, len(rules))
 	terms := make([]string, len(rules))
+	size := 0
 	for i, r := range rules {
 		row, term, err := batchLabel(cost, rules[:i], r, live[i])
 		if err != nil {
 			return nil, nil, err
+		}
+		// Bound the retained trees before assembling the complete claim.
+		// checkModel also enforces the limit including the ACL and headers.
+		size += len(term)
+		if size > 4<<20 {
+			return nil, nil, errors.New("shadow labels exceed proof size limit")
 		}
 		rows[i], terms[i] = row, term
 	}
@@ -146,10 +188,19 @@ func batchShadowProof(data []byte, rules []rule, start int, labels []string) (pr
 	if err != nil {
 		return proposal{}, err
 	}
+	extra := ""
+	for _, term := range labels {
+		if strings.HasPrefix(term, "(joined ") {
+			extra = `from Rattle.check_acl.crate.proofs.Shadow use joined
+from Rattle.check_acl.crate.proofs.Coverage use cut, leaf, source, destination, source_port, destination_port
+`
+			break
+		}
+	}
 	claim := format(`-- SPDX-License-Identifier: Apache-2.0
 from Rattle.rattle_net_acl.specs use Rule
 from Rattle.check_acl.crate.proofs.Shadow use Label, clear, mixed, hidden, Correct, certify_list
-from std.Bool use true, false
+%sfrom std.Bool use true, false
 from std.List use List, [], ◌∷◌
 from std.Path use refl
 
@@ -164,7 +215,7 @@ labels = %s
 
 pub checked : Correct before rules after labels
 checked = certify_list before rules after labels refl refl
-`, ruleList(rules[:start]), ruleList(rules[start:end]), ruleList(rules[end:]), list(labels))
+`, extra, ruleList(rules[:start]), ruleList(rules[start:end]), ruleList(rules[end:]), list(labels))
 	link := format(`-- SPDX-License-Identifier: Apache-2.0
 from Rattle.check_acl.crate.proofs.Input use Documents, ReadAs
 from Rattle.check_acl.crate.proofs.Shadow use Correct, append, count

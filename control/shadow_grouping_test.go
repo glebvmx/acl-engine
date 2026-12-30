@@ -135,6 +135,115 @@ func TestShadowGrouping(t *testing.T) {
 	}
 }
 
+// Different destination ports keep the 126 targets mutually disjoint.
+// Only the union of the first deny and permit can hide any of them.
+func TestShadowUnion(t *testing.T) {
+	ctx := context.Background()
+	const anyIP = "0.0.0.0/0"
+	for _, tc := range []struct {
+		name, upper, pin string
+		partials, budget int
+	}{
+		{"covered-128", "128.0.0.0/1", "0a561ad27603c829b76063f88df2926c59f03c8363cebbbcead4370371875d04", 0, 87511},
+		{"gap-128", "128.0.0.0/2", "7a6eea75be640a24f92f70f2d3cb518e7151cace8842b5d2202edb6ac6eeed31", 126, 76622},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			input := make([]object, 128)
+			for i, src := range []string{"0.0.0.0/1", tc.upper} {
+				input[i] = fixtureRule("tcp", src, anyIP, 0)
+				input[i]["dport"] = []int{0, 65535}
+			}
+			input[0]["action"] = "deny"
+			for i := 2; i < len(input); i++ {
+				input[i] = fixtureRule("tcp", anyIP, anyIP, i-1)
+			}
+			data := append(encodeTest(t, input), '\n')
+			all, err := parsePolicies(snapshot{current: []byte("[]"), candidate: data}, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rules := all[1]
+			live := make([]point, len(rules))
+			var sweep traversalMeter
+			diff, err := compareCells(ctx, all, DefaultBudget, &sweep, live)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cost := work{ctx, DefaultBudget - sweep.spent}
+			rows, terms, err := batchLabels(&cost, rules, live)
+			if err != nil || !sameShadowLabels(rows, len(input), diff.Shadowing) {
+				t.Fatal("incomplete union group", err)
+			}
+			for i, row := range rows {
+				want, label := "NONE", "clear"
+				if i >= 2 {
+					want, label = "FULL", "(joined "
+					if tc.partials != 0 {
+						want, label = "PARTIAL", "(mixed "
+						if live[i] != (point{192 << 24, 0, 0, uint64(i - 1)}) {
+							t.Fatal("missing live packet in 192.0.0.0/2", i, live[i])
+						}
+					}
+				}
+				// The single-rule oracle uses the unfiltered original prefix.
+				ref, err := proveShadow(&work{ctx, DefaultBudget}, data, rules, i)
+				if err != nil || row["status"] != want || !strings.HasPrefix(terms[i], label) || !sameJSON(row, ref.report) {
+					t.Fatal("single-rule reference", i, row, ref.report, err)
+				}
+			}
+			checkEdgeWitnesses(t, data, rows, tc.partials)
+			group, err := batchShadowProof(data, rules, 0, terms)
+			if err != nil || len(group.claim) > 4<<20 || len(group.binding) > 4<<20 {
+				t.Fatal("invalid union group", err)
+			}
+			needed := DefaultBudget - cost.left + len(rules)
+			t.Logf("input=%s sweep=%d labels=%d group=%d total=%d claim=%d binding=%d",
+				digest(data), sweep.spent, needed-sweep.spent-len(rules), len(rules), needed, len(group.claim), len(group.binding))
+			if needed > DefaultBudget || needed != tc.budget || digest(data) != tc.pin {
+				t.Fatal("changed union input or work boundary", needed, digest(data))
+			}
+			path := filepath.Join(t.TempDir(), "acl")
+			if err := os.WriteFile(path, data, 0600); err != nil {
+				t.Fatal(err)
+			}
+			if result, err := CheckShadows(ctx, "..", path, needed-1); result != nil || err == nil || err.Error() != "budget exhausted" {
+				t.Fatal("expected exhaustion without partial rows", needed, err)
+			}
+			if testing.Short() {
+				return
+			}
+			got := scanAndRecheckShadows(t, tc.name, path, needed)
+			if !sameShadowLabels(got, len(rules), diff.Shadowing) {
+				t.Fatal("incorrect checked positions")
+			}
+			claim := ".work/" + digest([]byte(group.claim)) + ".antt"
+			binding := ".work/" + digest([]byte(group.binding)) + ".antt"
+			for i, row := range got {
+				if row["certificate"] != claim || row["binding"] != binding || !sameJSON(row["witnesses"], rows[i]["witnesses"]) {
+					t.Fatal("union group evidence", i)
+				}
+			}
+			if tc.partials == 0 {
+				rejectProof(t, group, strings.Replace(group.claim, terms[2], "(joined leaf leaf leaf)", 1), group.binding, "checked")
+			} else {
+				// A genuine tree for the /1 pair must fail with the /2 gap.
+				closed := append([]rule(nil), rules[:2]...)
+				closed[1].bounds[0].end = ipEnd
+				_, term, err := joinedLabel(&work{ctx, DefaultBudget}, closed, rules[2])
+				if err != nil || term == "" {
+					t.Fatal("missing negative fixture", err)
+				}
+				terms[2] = term
+				bad, err := batchShadowProof(data, rules, 0, terms)
+				if err != nil {
+					t.Fatal(err)
+				}
+				rejectProof(t, group, bad.claim, group.binding, "checked")
+			}
+		})
+	}
+}
+
 func TestShadowPins(t *testing.T) {
 	ctx := context.Background()
 	spec, err := specDigest(ctx, "..")

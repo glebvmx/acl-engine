@@ -6,6 +6,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -60,6 +61,8 @@ func TestTrackingRefutations(t *testing.T) {
 			if p.report["view"] != tc.view || p.report["violations"].(object)[reason] == nil {
 				t.Fatal(p.report)
 			}
+			checkAuditFlags(t, p)
+			rejectProof(t, p, p.claim, strings.Replace(p.binding, reason+" = true;", reason+" = false;", 1), "submitted_audit")
 			if testing.Short() {
 				return
 			}

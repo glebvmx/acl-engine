@@ -6,10 +6,22 @@ if (( $# > 1 )) || [[ $# == 1 && $1 != --netns && $1 != --go && $1 != --local ]]
     echo "Usage: scripts/verify.sh [--netns|--go|--local]" >&2
     exit 2
 fi
+invalid_lock() { echo "Invalid verification workspace or lock" >&2; exit 73; }
+[[ ! -L .work ]] || invalid_lock
 mkdir -p .work
+# Lock files live in a trusted directory. Refuse stale aliases and special
+# files before opening them, never truncate, then check the opened inode.
+valid_lock() {
+    [[ ! -L $1 && -f $1 && -O $1 && $(stat -c %h -- "$1") == 1 ]]
+}
+check_lock() {
+    [[ ! -L $1 && ! -e $1 ]] || valid_lock "$1" || invalid_lock
+}
 # The live Go verifier takes verify.lock itself. Serialize the full suite
 # separately so another run cannot publish results during that handoff.
-exec 8>.work/e2e.lock
+check_lock .work/e2e.lock
+exec 8<>.work/e2e.lock
+valid_lock .work/e2e.lock && [[ .work/e2e.lock -ef /proc/self/fd/8 ]] || invalid_lock
 flock -n 8 || { echo "Test suite is already running" >&2; exit 73; }
 export CGO_ENABLED=0 GOTOOLCHAIN=local GOPROXY=off GOWORK=off GOFLAGS= GOENV=off
 run_control() (
@@ -25,7 +37,9 @@ if [[ ${1:-} == --go ]]; then
     run_control
     exit 0
 fi
-exec 9>.work/verify.lock
+check_lock .work/verify.lock
+exec 9<>.work/verify.lock
+valid_lock .work/verify.lock && [[ .work/verify.lock -ef /proc/self/fd/9 ]] || invalid_lock
 flock -n 9 || { echo "Verification is already running" >&2; exit 73; }
 if [[ ${1:-} == --netns ]]; then
     rm -f -- .work/full-e2e.sha256 .work/e2e.sha256

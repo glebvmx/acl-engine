@@ -106,8 +106,7 @@ func TestShadowList(t *testing.T) {
 	if testing.Short() {
 		return
 	}
-	// Each /25 is clear. The /24 needs the union of both prior
-	// rules, so it still requires an individual proof.
+	// The two clear /25s jointly cover the /24 in one group.
 	input := []object{
 		fixtureRule("tcp", "0.0.0.0/25", "0.0.0.0/32", 0),
 		fixtureRule("tcp", "0.0.0.128/25", "0.0.0.0/32", 0),
@@ -129,12 +128,11 @@ func TestShadowList(t *testing.T) {
 	}
 	cost := work{ctx, DefaultBudget - sweep.spent}
 	grouped, _, err := batchLabels(&cost, all[1], live)
-	if err != nil || len(grouped) != 3 || grouped[0] == nil || grouped[1] == nil || grouped[2] != nil {
-		t.Fatal("expected a group followed by an individual proof", err)
+	if err != nil || len(grouped) != 3 || grouped[0] == nil || grouped[1] == nil || grouped[2]["status"] != "FULL" {
+		t.Fatal("expected a complete group", err)
 	}
-	// Pay for the sweep, label selection and the first group only.
-	// Exhaustion at index two must not return the first two checked rows.
-	budget := DefaultBudget - cost.left + len(all[1])
+	// Withhold the last unit needed to certify the group.
+	budget := DefaultBudget - cost.left + len(all[1]) - 1
 	if r, err := CheckShadows(ctx, "..", union, budget); r != nil || err == nil || err.Error() != "budget exhausted" {
 		t.Fatal("partial shadow list", r, err)
 	}

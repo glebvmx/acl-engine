@@ -83,20 +83,33 @@ func TestRecheckLiveCLI(t *testing.T) {
 		if code == 1 {
 			first["status"] = "PASS"
 			recheck(2, tempJSON(t, encode(t, first)))
-		} else {
-			checkLiveDrift(t, files, exact)
 		}
+		// Exercise all four operands, both comparison modes and both
+		// outcomes without rebuilding every combination of the three.
+		t.Run("drift-"+status, func(t *testing.T) {
+			if code == 0 {
+				checkLiveDrift(t, files, exact, false, 3, 4)
+				checkLiveDrift(t, files, counters, true, 0)
+			} else {
+				checkLiveDrift(t, files, exact, false, 2)
+				checkLiveDrift(t, files, counters, true, 1, 4)
+			}
+		})
 	}
 }
 
-func checkLiveDrift(t *testing.T, files []string, report string) {
+func checkLiveDrift(t *testing.T, files []string, report string, counters bool, positions ...int) {
 	t.Helper()
 	lock, err := os.Open("../../../.work/verify.lock")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer lock.Close()
-	for _, i := range []int{3, 4} {
+	flags := []string{"recheck", "-root", "../../..", "-generation", "8"}
+	if counters {
+		flags = append(flags, "-namespace", "19")
+	}
+	for _, i := range positions {
 		paths := append([]string(nil), files...)
 		paths = append(paths, report)
 		raw, err := os.ReadFile(paths[i])
@@ -109,7 +122,7 @@ func checkLiveDrift(t *testing.T, files []string, report string) {
 				t.Error(err)
 			}
 		}}
-		args := append([]string{"recheck", "-root", "../../..", "-generation", "8", "backend"}, paths...)
+		args := append(append(flags, "backend"), paths...)
 		var out bytes.Buffer
 		var got record
 		reason := "backend snapshot differs from report"
@@ -118,7 +131,7 @@ func checkLiveDrift(t *testing.T, files []string, report string) {
 		}
 		if run(ctx, args, &out) != 2 || json.Unmarshal(out.Bytes(), &got) != nil || len(got) != 2 ||
 			got["status"] != "UNKNOWN" || got["reason"] != reason {
-			t.Fatal("live recheck drift", i, out.String())
+			t.Fatal("live recheck drift", counters, i, out.String())
 		}
 	}
 }

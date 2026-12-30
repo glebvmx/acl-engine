@@ -153,19 +153,19 @@ func (p *forest) refute(key string, binding bool) string {
 	if binding {
 		out = format("pub selected : context ≡ pair %d %d\nselected = refl\npub point : witness ≡ %s\npoint = refl\n", f.i, f.o, f.header())
 	}
-	eq := func(field, suffix, value string) {
-		if binding {
-			suffix = "bound"
-		}
-		k := field + "_" + suffix
-		out += format("pub %s : (audit %s context witness.family witness.packet).%s ≡ %s\n%s = refl\n", k, key, field, value, k)
+	// One counterexample can violate two obligations. Bind the entire
+	// audit for this packet, including false flags for absent reasons.
+	name := "witness_audit"
+	if binding {
+		name = "submitted_audit"
 	}
-	for _, kind := range p.bad {
-		eq(kind, "found", "true")
-	}
-	for i, side := range []string{"previous", "candidate"} {
-		eq(side, "decision", decisionProof(winDecision(p.wins[i])))
-	}
+	out += format(`pub %s : audit %s context witness.family witness.packet ≡ record {
+  previous = %s; candidate = %s; valid = true;
+  unauthorized = %t; missing_management = %t; isolation_violation = %t;
+}
+%s = refl
+`, name, key, decisionProof(winDecision(p.wins[0])), decisionProof(winDecision(p.wins[1])),
+		slices.Contains(p.bad, "unauthorized"), slices.Contains(p.bad, "missing_management"), slices.Contains(p.bad, "isolation_violation"), name)
 	if !binding {
 		out += format("pub unsafe : Preserved %s → ⊥\nunsafe = refute %s witness context refl refl refl\n", key, key)
 	}

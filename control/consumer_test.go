@@ -147,16 +147,31 @@ func restore(data []byte, trusted string) (checkpoint, error) {
 	if pin(data) != trusted {
 		return c, fmt.Errorf("checkpoint digest mismatch")
 	}
-	err := json.Unmarshal(data, &c)
-	return c, err
+	if err := json.Unmarshal(data, &c); err != nil {
+		return checkpoint{}, err
+	}
+	// The writer always uses json.Marshal. Keep the journal's padding
+	// allowance, but reject missing, duplicate or unexpected fields even
+	// when the caller has pinned this exact malformed record.
+	raw, err := json.Marshal(c)
+	if err != nil || !bytes.Equal(bytes.TrimSpace(data), raw) || c.Boot == "" ||
+		len(c.Previous) == 0 || len(c.Transaction) == 0 || len(c.Rollback) == 0 ||
+		pin(c.Previous) != c.Fence.PreviousSHA256 || pin(c.Transaction) != c.Fence.TransactionSHA256 {
+		return checkpoint{}, errors.New("invalid checkpoint")
+	}
+	return c, nil
 }
 
 func readJournal(path, trusted string) (checkpoint, error) {
-	f, err := os.Open(path)
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOCTTY|syscall.O_NOFOLLOW, 0)
 	if err != nil {
 		return checkpoint{}, err
 	}
 	defer f.Close()
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Sys().(*syscall.Stat_t).Nlink != 1 {
+		return checkpoint{}, errors.New("invalid journal file")
+	}
 	data, err := io.ReadAll(io.LimitReader(f, journalLimit+1))
 	if err != nil {
 		return checkpoint{}, err
@@ -182,12 +197,52 @@ func reload(t *testing.T, trusted string) checkpoint {
 
 func TestRecoveryJournal(t *testing.T) {
 	prev, next := []byte("before"), []byte("after")
-	c := checkpoint{Boot: "test", Previous: prev, Transaction: next, Fence: acl.ReadbackFence{
+	c := checkpoint{Boot: "test", Previous: prev, Transaction: next, Rollback: prev, Fence: acl.ReadbackFence{
 		Namespace: 42, Generation: generation, PreviousSHA256: pin(prev), TransactionSHA256: pin(next),
 	}}
 	raw, err := json.Marshal(c)
 	must(t, err)
 	checkUnresolvedRecords(t, raw)
+	t.Run("checkpoint", func(t *testing.T) {
+		dir := t.TempDir()
+		wrong := c
+		wrong.Transaction = prev
+		mismatch, err := json.Marshal(wrong)
+		must(t, err)
+		for _, bad := range [][]byte{
+			[]byte(`{}`), mismatch,
+			bytes.Replace(raw, []byte(`"Boot":"test",`), nil, 1),
+			bytes.Replace(raw, []byte(`"Boot":`), []byte(`"Boot":"test","Boot":`), 1),
+		} {
+			if err := persistThen(dir, bad, "", func(checkpoint) {
+				t.Fatal("submitted invalid checkpoint")
+			}); err == nil {
+				t.Fatal("accepted malformed checkpoint", string(bad))
+			}
+		}
+		target := filepath.Join(dir, "original")
+		must(t, os.WriteFile(target, raw, 0600))
+		must(t, os.Symlink(target, filepath.Join(dir, "symlink")))
+		other := filepath.Join(dir, "other")
+		must(t, os.WriteFile(other, raw, 0600))
+		must(t, os.Link(other, filepath.Join(dir, "hardlink")))
+		must(t, syscall.Mkfifo(filepath.Join(dir, "fifo"), 0600))
+		for _, name := range []string{"symlink", "hardlink", "fifo"} {
+			done := make(chan error, 1)
+			go func() {
+				_, err := readJournal(filepath.Join(dir, name), pin(raw))
+				done <- err
+			}()
+			select {
+			case err := <-done:
+				if err == nil {
+					t.Fatal("accepted journal alias or special file", name)
+				}
+			case <-time.After(2 * time.Second):
+				t.Fatal("blocked on journal", name)
+			}
+		}
+	})
 	for _, point := range []string{"limit", "limit-plus-one", "write", "file-sync", "rename", "dir-sync"} {
 		t.Run(point, func(t *testing.T) {
 			dir := t.TempDir()

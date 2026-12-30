@@ -94,6 +94,8 @@ AnTT checks the modeled claims and their input bindings. The host, parser, proje
 
 PASS also includes the base64-encoded `ruleset` and `ruleset_sha256` over its decoded bytes. FAIL includes `violations` and the two proof paths. A change to any model digest alone makes [recheck](#recheck-a-report) return UNKNOWN.
 
+**Migration to 0.0.9.** Regenerate shadow reports, translation and forwarding reports and any rejected profile, tracking or routing report. The shadow model and generated proof terms changed. Use a trusted local `.work` directory. The verifier requires a regular lock file owned by the current user with a single link. Invalid workspace entries can cause UNKNOWN.
+
 **Migration to 0.0.8.** Recreate reports with the current proof sources. The shadow and routing models changed. Recheck validates the required model digests before opening the policy inputs and again after reproducing the evidence. For a backend decision, use [`RecheckLive`](backend.md#recheck-a-backend-report) and supply the original generation and comparison mode.
 
 **Migration to 0.0.7.** Every mode of `recheck` and profile `replay` requires `spec_sha256`, even when the schema name is unchanged. For `shadows` the digest appears on the report and each row, including the report for an empty ACL. Regenerate reports that lack this field from the original documents. Keep a trusted, stable checkout throughout the operation. The checker compares file digests across the build, which detects persistent edits. These digests do not authenticate the source.
@@ -115,7 +117,7 @@ The `ipv4-shadows/v1` report binds `input_sha256.acl` to the original bytes. Its
 
 For NONE, two CIDRs are disjoint if their addresses differ on the shorter prefix. This works for unequal prefix lengths. For PARTIAL, the diagnostic sweep saves the first cell won by each rule. The generator checks the proposed live packet against the rule and its full prefix of earlier rules. AnTT checks both witnesses, including cases where the first address in the rule is blocked. See the [work and proof limits](review-v0.0.8.md#shadow-lists).
 
-Where those tests are inconclusive, the engine can prove one position separately and resume grouping on the next. Each group binds its start and length and retains the original prefix and suffix. A union of two earlier subnets can therefore cover a rule without forcing every other row through the partition prover. See the [mixed-list checks](review-v0.0.7.md#mixed-shadow-lists).
+When no single rule covers the target and no winning packet is available, the group can contain a partition proof. For example, two earlier rules for complementary `/1` sources cover a later `/0` when the other fields match. AnTT filters the original prefix to rules that intersect the target, proves that this preserves the existence of an earlier match on the target, then checks coverage over TCP, UDP and ICMP. An inconclusive grouping attempt can fall back to a separate proof for that position. See the [union and gap checks](review-v0.0.9.md#shadow-lists).
 
 The scan and all per-rule checks share a work budget and a 90-second deadline. Any disagreement, unavailable proof or exhausted limit returns UNKNOWN with no partial list. To assess several deletions together, check the final policy with `remove`.
 

@@ -4,6 +4,8 @@ The offline `dual-stack/v1` profile checks the [packet domain](verification.md#d
 
 ## Try the two candidates
 
+One packet can violate both isolation and the restriction on new access. For each reported counterexample AnTT checks the full audit record, including the false flags for obligations that hold. The [replay test](../control/audit_flags_test.go) removes one of two simultaneous reasons and requires rejection.
+
 Run from the repository root with the [pinned toolchain](verification.md#verify-locally). The rejected candidate opens the same UDP service on WAN as on LAN. Although the exception set covers WAN, the isolation invariant still blocks it.
 
 Build the [Go command](go.md#commands) once and set `RATTLE_ROOT` as described in the [verification guide](verification.md#verify-locally).
