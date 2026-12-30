@@ -229,7 +229,7 @@ func componentsAt(ctx context.Context, root, base string) (object, error) {
 		return nil, errors.New("unsupported backend profile")
 	}
 	files := []string{"specs/Lib.antt", "proofs/Lib.antt", "proofs/Indexed.antt", "proofs/Invariants.antt",
-		".bazelversion", "scripts/toolchain.sh", "src/lib.rt", "BUILD.bazel", "MODULE.bazel"}
+		".bazelrc", ".bazelversion", "scripts/toolchain.sh", "src/lib.rt", "BUILD.bazel", "MODULE.bazel", "control/go.mod"}
 	for _, name := range append([]string{"Coverage"}, backendModules...) {
 		files = append(files, "checks/proofs/"+name+".antt")
 	}

@@ -64,7 +64,9 @@ Do not use this profile for IPv6, interface matches, multiple hooks, forwarding,
 
 The generation is an external monotonic fence. The caller supplies authenticated snapshots and must prevent a race between the last read and commit. The default `rattle-nft-approval/v1` report binds every byte of the listing. Even a counter increment before consumption invalidates that approval. A report is not a signature. The process, operator, compiler and proof workspace must be trusted. The in-memory approval does not provide a distributed lock or defend against code execution in that process. The existing [Go API](linux.md#go-control-plane) retains its original contract and does not consume this profile's grants.
 
-Both approval versions include `proofs/Lib.antt`, `proofs/Indexed.antt` and `proofs/Invariants.antt` in `model_sha256`. The compiler must be a readable, nonempty regular file. [TestLiveComponents](../control/backend_test.go) changes each proof separately and checks a missing compiler and a FIFO. A failed consumption spends the grant even if the original files are restored.
+Both approval versions include `proofs/Lib.antt`, `proofs/Indexed.antt` and `proofs/Invariants.antt` in `model_sha256`. The report also includes the checkout's `.bazelrc` and `control/go.mod`. The [approval input tests](../control/approval_guard_test.go) change one byte in a private copy. Preflight and consumption must reject the change. Restoring the original bytes restores the preflight result. The caller still needs a new grant. These hashes cover the listed files. They do not attest to the host configuration or prove how a binary was built.
+
+The compiler must be a readable, nonempty regular file. [TestLiveComponents](../control/backend_test.go) changes each proof separately and checks a missing compiler and a FIFO. A failed consumption spends the grant even if the original files are restored.
 
 ## Proof storage
 

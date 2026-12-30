@@ -30,6 +30,13 @@ NR == FNR {
             print "Misplaced or duplicate RUN for " $3
             failed = 1
         }
+        # Serial Go -v emits all starts in a test family before its results.
+        parent = $3
+        if (!sub(/\/[^/]+$/, "", parent)) current = $3
+        else if (current != parts[1] || !(parent in started) || parent in seen) {
+            print "Out-of-order RUN for " $3
+            failed = 1
+        }
         started[$3] = 1
     }
 }
@@ -40,6 +47,12 @@ NR == FNR {
     # The next package starts only after the previous PASS and ok lines.
     owner = (parts[1] in cmd) ? 2 : 1
     if (packages >= 2 || ($3 in required && (owner != packages + 1 || $3 in seen))) {
+        print "Misplaced or duplicate PASS for " $3
+        failed = 1
+    }
+    # The parent result precedes the indented results for its children.
+    parent = $3
+    if ($3 in required && (current != parts[1] || (sub(/\/[^/]+$/, "", parent) && !(parent in seen)))) {
         print "Misplaced or duplicate PASS for " $3
         failed = 1
     }

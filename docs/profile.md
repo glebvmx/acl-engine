@@ -47,6 +47,8 @@ Names and zones are case-sensitive ASCII strings of 1–15 letters, digits, unde
 
 Both generated AnTT modules include the SHA-256 digests of the exact current, candidate and operator files. The binding checks their equality at `bound_hashes` along with the normalized policy, name and zone dictionaries and any reported witness. [TestProfileDigests](../control/models_test.go) adds whitespace to each file in turn for both PASS and FAIL. AnTT must accept all six regenerated pairs and reject all twelve combinations of old and new modules at `bound_hashes`. A compiler startup failure cannot satisfy this check.
 
+The binding also reads `operator.interfaces` separately from the inventory constructor. AnTT checks sorted interface names, distinct sorted zone names and the zone ID for each interface. Tracking and forwarding share the name tables and check the numeric assignment in all six views. [Inventory tests](../control/state_source_test.go) change both normalized copies while preserving the decision and the original input hashes.
+
 [TestProfileZoneChange](../control/models_test.go) pins the IPv6 permit to `lan0` while management requires access from the LAN zone. Swapping the two zone assignments changes PASS to FAIL. The witness is an IPv6 input packet on `wan0` to UDP port 42000.
 
 Go remains trusted for hashing, JSON parsing, normalization and name interning. The toolchain and supplied inventory are also trusted. The [namespace fixture](../control/topology_test.go) compares UDP delivery and per-rule counters on a renamed loopback link to the model for both families and both candidates. Source ports immediately below and above 43000 must miss on each link. This tests the examples only.

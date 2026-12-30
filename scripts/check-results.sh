@@ -21,12 +21,18 @@ dir=$(mktemp -d)
 trap 'rm -rf -- "$dir"' EXIT
 awk -v cli="$cli" -v dir="$dir" '
     BEGIN { split(cli, names, "\n"); for (i in names) cmd[names[i]] = 1 }
+    function results() {
+        for (i = 1; i <= count; i++) print lines[i] > file
+        count = 0
+    }
     {
         n = split($0, a, "/")
+        if (n == 1) results()
         file = dir ((a[1] in cmd) ? "/cli" : "/control")
         print "=== RUN   " $0 > file
-        printf "%*s--- PASS: %s (0.01s)\n", 4*(n-1), "", $0 > file
+        lines[++count] = sprintf("%*s--- PASS: %s (0.01s)", 4*(n-1), "", $0)
     }
+    END { results() }
 ' "$list"
 pkg=github.com/glebvmx/rattle-acl-engine/control
 printf 'PASS\nok  %s  0.01s\n' "$pkg" "$pkg/cmd/acl" >"$dir/summaries"
@@ -81,6 +87,23 @@ for name in TestTraffic TestTraffic/live-exact TestRecheckLiveCLI TestRecheckLiv
     for fault in moved duplicate appended; do
         if check "$dir/$fault" >"$dir/error"; then echo "Accepted $fault result $name" >&2; exit 1; fi
         grep -Fxq "Misplaced or duplicate PASS for $name" "$dir/error"
+    done
+done
+# Keep both records in the correct package but detach a child from its parent.
+for name in TestTraffic/live-exact TestRecoveryConsumer/power-cut/after-sync TestRecheckLiveCLI/drift-PASS; do
+    parent=${name%/*}
+    awk -v child="=== RUN   $name" -v parent="=== RUN   $parent" '
+        $0 == parent { print child }
+        $0 != child
+    ' "$dir/full" >"$dir/early"
+    line=$(grep -F -- "--- PASS: $name (" "$dir/full")
+    awk -v child="$line" -v parent="--- PASS: $parent (" '
+        index($0, parent) { print child }
+        $0 != child
+    ' "$dir/full" >"$dir/reversed"
+    for fault in early reversed; do
+        if check "$dir/$fault" >"$dir/error"; then echo "Accepted $fault for $name" >&2; exit 1; fi
+        grep -Fq "for $name" "$dir/error"
     done
 done
 while IFS= read -r name; do

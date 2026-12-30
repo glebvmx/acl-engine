@@ -70,7 +70,8 @@ func proveShadow(cost *work, data []byte, rules []rule, index int) (proposal, er
 		g[4] = prefix
 	}
 	var meter traversalMeter
-	hits, trees, e := proposeTracked(cost.ctx, g, cost.left, false, &meter)
+	search := partition{work: *cost, all: g, meter: &meter, shadow: blocked != nil}
+	hits, trees, e := search.propose(false)
 	if e != nil {
 		return proposal{}, e
 	}

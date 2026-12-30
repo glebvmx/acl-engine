@@ -72,6 +72,56 @@ func inventoryOf(v any) inventory {
 	}
 	return inv
 }
+
+// Project the validated operator map again without inventoryOf. The two
+// normalized policies can agree on a wrong name or zone number. Slots 0
+// and 1 are reserved for absent and other, respectively.
+func bindInventory(raw []byte, tracking bool) string {
+	links := document(raw).(object)["interfaces"].(object)
+	var names, zones []string
+	ids := make(map[string]int)
+	for name, zone := range links {
+		names = append(names, name)
+		ids[str(zone)] = 0
+	}
+	for zone := range ids {
+		zones = append(zones, zone)
+	}
+	slices.Sort(names)
+	slices.Sort(zones)
+	for i, zone := range zones {
+		ids[zone] = i + 2
+		zones[i] = strconv.Quote(zone)
+	}
+	var assignment []int
+	for i, name := range names {
+		assignment = append(assignment, ids[str(links[name])])
+		names[i] = strconv.Quote(name)
+	}
+
+	var out strings.Builder
+	check := func(name, field, term string) {
+		out.WriteString(format("pub inventory_%s : %s ≡ %s\ninventory_%s = refl\n", name, field, term, name))
+	}
+	// A tracking snapshot shares its name tables but each view carries
+	// a separate numeric map, including views unused by a counterexample.
+	key := "submitted"
+	if tracking {
+		key = "submitted_new"
+	}
+	check("links", key+"_links", list(names))
+	check("zones", key+"_zones", list(zones))
+	term := intsTerm(assignment)
+	if tracking {
+		for _, view := range trackingViews {
+			check(view, "submitted.on_"+view+".zones", term)
+		}
+	} else {
+		check("assignment", "submitted.zones", term)
+	}
+	return out.String()
+}
+
 func (v inventory) label(i int) string {
 	if i == 0 {
 		return "absent"

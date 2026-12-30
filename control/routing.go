@@ -236,6 +236,7 @@ denied = reject_path policy policy_flow policy_table context.outgoing on_route r
 	link += equalities("submitted", "policy", "", "_links", "_zones", "_table", "_flow", "_hashes")
 	link += format("abbrev source_rows : List Route\nsource_rows = %s\npub original_row : picked submitted_flow submitted_table ≡ at_position %d source_rows\noriginal_row = refl\n", source.term(), selected.index)
 	link += "pub source_optimal : source_best submitted_flow (picked submitted_flow submitted_table) source_rows ≡ true\nsource_optimal = refl\n"
+	link += bindInventory(d["operator"], false)
 	link += bindRouteOutputs(inv, d["routes"], "source_rows")
 	link += bindRouteQuery(inv, d["query"])
 	link += "pub ingress_up : occurs submitted_flow.input active_links ≡ true\ningress_up = refl\n"

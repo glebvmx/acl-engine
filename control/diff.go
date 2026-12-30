@@ -3,11 +3,13 @@
 package control
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"math/big"
 	"reflect"
 	"slices"
+	"sort"
 )
 
 type Decision struct {
@@ -153,21 +155,45 @@ func compareTracked(ctx context.Context, all policies, budget int, m *traversalM
 	return compareCells(ctx, all, budget, m, nil)
 }
 
-// Two adjacent half-open port ranges can also decide an entire protocol.
-// Both rules must span each other axis. Keep the original rules separate
-// so their actions, winning positions and witnesses survive the sweep.
-func portCover(a, b, bounds box) bool {
+// Keep the shortest prefix that covers the protocol on either port axis.
+// Sort only the positions of rules spanning every other axis. Coverage
+// grows monotonically with prefix length, even when the ports are unordered.
+func shadowPortPrefix(rules []rule, bounds box) []rule {
+	var positions []int
 	for axis := 2; axis < len(bounds); axis++ {
-		lower, upper := a[axis], b[axis]
-		if lower.lo > upper.lo {
-			lower, upper = upper, lower
+		positions = positions[:0]
+		for i, r := range rules {
+			b := r.bounds
+			b[axis] = bounds[axis]
+			if b == bounds {
+				positions = append(positions, i)
+			}
 		}
-		if lower.lo == 0 && lower.end == upper.lo && upper.end == bounds[axis].end {
-			a[axis], b[axis] = bounds[axis], bounds[axis]
-			return a == bounds && b == bounds
+		if len(positions) < 2 {
+			continue
+		}
+		slices.SortFunc(positions, func(i, j int) int {
+			return cmp.Compare(rules[i].bounds[axis].lo, rules[j].bounds[axis].lo)
+		})
+		last := sort.Search(len(rules), func(last int) bool {
+			end := bounds[axis].lo
+			for _, i := range positions {
+				if i > last {
+					continue
+				}
+				part := rules[i].bounds[axis]
+				if part.lo > end {
+					return false
+				}
+				end = max(end, part.end)
+			}
+			return end == bounds[axis].end
+		})
+		if last < len(rules) {
+			rules = rules[:last+1]
 		}
 	}
-	return false
+	return rules
 }
 
 // Only the whole-list shadow checker asks for a candidate packet per
@@ -195,13 +221,13 @@ func compareCells(ctx context.Context, all policies, budget int, m *traversalMet
 				active[i] = append(active[i], r)
 				// Only the shadow sweep can omit cuts after a complete
 				// cover. Proof generation and replay keep the full ACL.
-				if live != nil && i == 1 {
-					prev := len(active[i]) - 2
-					if r.bounds == bounds || prev >= 0 && portCover(active[i][prev].bounds, r.bounds, bounds) {
-						break
-					}
+				if live != nil && i == 1 && r.bounds == bounds {
+					break
 				}
 			}
+		}
+		if live != nil {
+			active[1] = shadowPortPrefix(active[1], bounds)
 		}
 		var visit func(policies, box, int) error
 		visit = func(g policies, b box, dim int) error {

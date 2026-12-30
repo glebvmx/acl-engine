@@ -15,6 +15,9 @@ TestAnalysisRecheck/shadow-FULL
 TestAnalysisRecheck/shadow-NONE
 TestAnalysisRecheck/shadow-PARTIAL
 TestAnalysisRecheck/shadows-MATCH
+TestApprovalInputs
+TestApprovalInputs/bazel
+TestApprovalInputs/go
 TestAuditFlags
 TestBackendEvents
 TestBackendRejectionCLI
@@ -155,8 +158,13 @@ TestNetworkModels/routing6
 TestNetworkModels/tracking
 TestNetworkModels/tracking-tcp
 TestNetworkModels/wire
+TestOperatorInventory
+TestOperatorInventory/profile
+TestOperatorInventory/routing
+TestOperatorInventory/translation
 TestPartitionMatrix
 TestPartitionStorage
+TestPortPrefixGrid
 TestProfileBoundary
 TestProfileContext
 TestProfileCoverage
@@ -309,6 +317,8 @@ TestShadowList
 TestShadowPins
 TestShadowPortCover
 TestShadowPortGap
+TestShadowPortUnion
+TestShadowPortUnionGap
 TestShadowProtocolBoundary
 TestShadowScale
 TestShadowScale/disjoint-approved
@@ -348,3 +358,11 @@ TestTrackingViews
 TestTraffic
 TestTraffic/live-counters
 TestTraffic/live-exact
+TestViewInventory
+TestViewInventory/established_original
+TestViewInventory/established_reply
+TestViewInventory/forwarding-invalid
+TestViewInventory/invalid
+TestViewInventory/new
+TestViewInventory/related_original
+TestViewInventory/related_reply

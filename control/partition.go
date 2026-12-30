@@ -19,6 +19,7 @@ type partition struct {
 	leaves int
 	meter  *traversalMeter
 	totals *volumes
+	shadow bool
 }
 
 func (p *partition) remember(proto string, at point, w winners) error {
@@ -178,6 +179,12 @@ func propose(ctx context.Context, all policies, budget int, equiv bool) (map[str
 }
 
 func proposeTracked(ctx context.Context, all policies, budget int, equiv bool, m *traversalMeter) (map[string]Witness, [3]string, error) {
+	p := partition{work: work{ctx, budget}, all: all, meter: m}
+	return p.propose(equiv)
+}
+
+func (p *partition) propose(equiv bool) (map[string]Witness, [3]string, error) {
+	all, m, budget := p.all, p.meter, p.left
 	var trees [3]string
 	n := all.size()
 	if equiv {
@@ -186,7 +193,7 @@ func proposeTracked(ctx context.Context, all policies, budget int, equiv bool, m
 	if n > 2*MaxRules+64 {
 		return nil, trees, errors.New("certificate rule limit")
 	}
-	p := partition{work: work{ctx, budget}, all: all, hits: map[string]Witness{}, meter: m}
+	p.hits = map[string]Witness{}
 	if m != nil {
 		defer func() {
 			m.spent = budget - p.left
@@ -203,6 +210,11 @@ func proposeTracked(ctx context.Context, all policies, budget int, equiv bool, m
 	}
 	for i, proto := range protocols {
 		group := all.selectRules(func(r *rule) bool { return r.protocol == proto })
+		// A shadow proof may omit cuts after a complete port cover in
+		// the earlier rules. The certificate still checks the entire prefix.
+		if p.shadow {
+			group[0] = shadowPortPrefix(group[0], domain(proto))
+		}
 		tree, err := p.visit(proto, group, domain(proto))
 		if err != nil {
 			return nil, [3]string{}, err
