@@ -33,7 +33,7 @@ NR == FNR {
         # Serial Go -v emits all starts in a test family before its results.
         parent = $3
         if (!sub(/\/[^/]+$/, "", parent)) current = $3
-        else if (current != parts[1] || !(parent in started) || parent in seen) {
+        else if (current != parts[1] || current in seen || !(parent in started) || parent in seen) {
             print "Out-of-order RUN for " $3
             failed = 1
         }

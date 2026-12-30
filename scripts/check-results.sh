@@ -106,6 +106,17 @@ for name in TestTraffic/live-exact TestRecoveryConsumer/power-cut/after-sync Tes
         grep -Fq "for $name" "$dir/error"
     done
 done
+# Move the last grandchild start past the top-level PASS, leaving both
+# sequences in order and the immediate parent's result still pending.
+child=TestChoiceBinding/translation/swap
+awk -v start="=== RUN   $child" '
+    $0 == start { late = $0; next }
+    { print }
+    /^--- PASS: TestChoiceBinding / { if (!late) exit 1; print late }
+' "$dir/full" >"$dir/late-child"
+if check "$dir/late-child" >"$dir/error"; then echo "Accepted start after family PASS" >&2; exit 1; fi
+grep -Fxq "Out-of-order RUN for $child" "$dir/error"
+
 # Preserve parent order but exchange two sibling starts or results.
 for pair in TestTraffic/live-exact,live-counters TestRecoveryConsumer/power-cut/after-sync,before-readback TestRecheckLiveCLI/drift-PASS,drift-FAIL; do
     a=${pair%,*}
