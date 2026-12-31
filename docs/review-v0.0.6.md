@@ -21,7 +21,7 @@ In a serial development run with Go 1.24.4, the 128-rule disjoint scan and reche
 
 The regression compares all 780 positions against the single-rule generator outside the measured calls. A separate first-match evaluator reads the original JSON and uses Go's `netip.Prefix.Contains` and inclusive port ranges. It replays the 378 blocked/live pairs and checks that swapping the two packets fails. The three disjoint cases require zero such pairs.
 
-[Shadow.antt](../checks/proofs/Shadow.antt) checks the ordered labels against the original prefix at each position. Partial overlaps need two concrete packets and the live packet's first winning position. A list with a missing label or a false clear claim fails. [The generator](../control/shadow_batch.go) falls back to individual proofs for full shadows and other inconclusive cases, charging the failed attempt as well. Complex lists can still yield UNKNOWN. Limits remain 1,000,000 default work units, 90 seconds per scan and 4 MiB per generated document.
+[Shadow.antt](https://github.com/glebvmx/rattle-acl-engine/blob/f15464c46fc9cf56a3f7567eb211b75934b41dbb/checks/proofs/Shadow.antt) checks the ordered labels against the original prefix at each position. Partial overlaps need two concrete packets and the live packet's first winning position. A list with a missing label or a false clear claim fails. [The generator](../control/shadow_batch.go) falls back to individual proofs for full shadows and other inconclusive cases, charging the failed attempt as well. Complex lists can still yield UNKNOWN. Limits remain 1,000,000 default work units, 90 seconds per scan and 4 MiB per generated document.
 
 ## Reproduction and limits
 

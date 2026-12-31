@@ -4,7 +4,22 @@ This guide covers the standalone classification library. For the complete Rattle
 
 The public target is `@rattle_net_acl//:rattle_net_acl`. It contains the [Rattle implementation](../src/lib.rt), [AnTT specification](../specs/Lib.antt) and [proofs](../proofs/Lib.antt). Its only Bazel module dependency is Rattle. The library takes packet fields and borrowed slices of rules. It does not open files, parse firewall commands, configure networking or call a service.
 
-For planned API changes and compatibility checks, see the [Core 0.0.3 roadmap](core-roadmap-v0.0.3.md). The current installation instructions use 0.0.2.
+## Install version 0.0.3
+
+Engine 0.0.18 uses this [source archive](../dist/rattle_net_acl-0.0.3.tar.gz) from Git. The [compiler pin](verification.md#verify-locally) is unchanged. The archive has SHA-256 `c57d8b3afa9e30557e49ab9dfbb4a1b63fe3c9818393379f17535da0a685b341`. Verify it with the [checksum](../dist/rattle_net_acl-0.0.3.tar.gz.sha256) before use.
+
+```starlark
+bazel_dep(name = "rattle")
+bazel_dep(name = "rattle_net_acl", version = "0.0.3")
+archive_override(
+    module_name = "rattle_net_acl",
+    urls = ["https://raw.githubusercontent.com/glebvmx/rattle-acl-engine/0ba36a73cd7c0f0c22d4180f1f53492029534204/dist/rattle_net_acl-0.0.3.tar.gz"],
+    integrity = "sha256-xX2LOvqeMFV+Saud+7Shtj/jyYGDkzefF1NdoKaFs0E=",
+    strip_prefix = "rattle_net_acl-0.0.3",
+)
+```
+
+The [mixed client](../core-client/src/main.rt) uses the same public target as the IPv4 example. Copy both its `src` and `proofs` directories. The [qualification notes](core-v0.0.3.md) describe the package inputs and checks. Version `v0.0.3` in the tag list identifies an earlier Engine release.
 
 ## Install version 0.0.2
 
@@ -85,9 +100,20 @@ For the archive examples, supply the Rattle checkout on the command line.
 bazel build --override_module="rattle=$RATTLE_ROOT" //:consumer
 ```
 
-The example packs four UDP decisions into exit code 70 after all other assertions pass. The [standalone check](../scripts/check_library.sh) rejects modified archives and builds the consumer separately against versions 0.0.1, 0.0.2 and the current checkout. Each build must match its checked verdict and produce the expected exit code. The latter two builds also check the [bounded model](../checks/proofs/Domain.antt) from the public dependency. Repository verification uses the local `dist/` directory with Bazel downloads disabled.
+The IPv4 example packs four UDP decisions into exit code 70. The [consumer checks](../scripts/check_library.sh) exercise both historical archives and run the mixed client against the checkout and the pinned 0.0.3 package. Both clients must match their checked verdicts, have no verdict axioms and exit with 70.
 
 ## API
+
+### Mixed policies
+
+Use `Header` and `Predicate` with family 4 or 6 and unsigned 128-bit addresses in network order. IPv4 uses the low 32 bits. Prefixes range from zero to the family width. Host bits are ignored. Only TCP, UDP, ICMP for IPv4 and ICMPv6 for IPv6 are supported. Control packets carry two zero ports and control rules use both full port ranges. Set `fragment` for any fragment header, including atomic IPv6 fragments. Such packets are rejected.
+
+* `mixed_classify` validates the whole policy. Invalid input has `valid=false`, no permit and no index. Valid implicit deny has no index. A matching deny retains its zero-based position.
+* `prepare_mixed` borrows the slice. Call `classify` on the prepared result or on its `index(family, protocol, destination, prefix)`. A miss or unusable hint scans from zero. Each path validates the packet.
+* `mixed_audit` takes the packet and current, proposed, exception, management and forbidden lists. Inspect both decisions and all three independent flags. `change` returns `UNCHANGED`, `ADDED`, `REMOVED`, `NEW_WINNER` or `INVALID`. A winner is identified by position within its own input. A rule edit at the same index with the same decision does not change this result.
+* Direct AnTT clients can import `PacketSets` and `Shadow` from `Rattle.rattle_net_acl.specs`. See the [checked examples](../core-client/proofs/Claims.antt). Certificate search and JSON decoding remain with the caller.
+
+### IPv4 API
 
 | Function | Use |
 | --- | --- |
@@ -110,6 +136,6 @@ Read the entire decision. A valid permit or explicit deny carries the original z
 
 Use [`checked_classify` and `checked_audit`](../specs/Lib.antt) when constructing records directly over natural numbers. They reject oversized values before evaluating any permit. An invalid operator ACL invalidates the audit. Use `ipv4_packet_ok`, `ipv4_rule_ok` and `ipv4_policy_ok` to check widths and normalization together. The width predicates alone describe representability, so a prefix of 33 fits in a byte but is invalid for IPv4.
 
-The low-level `packet_ok`, `rule_ok`, `policy_ok`, `classify` and `audit` assume the widths of the Rattle types. `first` and `matches` also assume validated data. Use `classify_agrees` and `audit_agrees` to transfer results on representable values, including malformed policies. The [Rattle contracts](../src/lib.rt) check both interpretations. `ipv4_valid` and `ipv4_domain` connect the boolean validator to the packet domain used by [coverage](../checks/proofs/Coverage.antt).
+The low-level `packet_ok`, `rule_ok`, `policy_ok`, `classify` and `audit` assume the widths of the Rattle types. `first` and `matches` also assume validated data. Use `classify_agrees` and `audit_agrees` to transfer results on representable values, including malformed policies. The [Rattle contracts](../src/lib.rt) check both interpretations. `ipv4_valid` and `ipv4_domain` connect the boolean validator to the packet domain used by [coverage](../specs/Coverage.antt).
 
 The [external consumer](../wire/src/main.rt) checks the full decision for linear, prepared and indexed lookups before running the UDP probe. An offset measures a possible skip on a hit. Even when a /33 hint stores a nonzero offset, a miss starts at rule zero.

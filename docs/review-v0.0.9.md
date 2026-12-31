@@ -8,7 +8,7 @@ The comparison starts at [Engine 0.0.8](https://github.com/glebvmx/rattle-acl-en
 
 **A1–A3 and B1 · v0.4.0.** In the [covered fixture](../control/shadow_grouping_test.go), a deny and a permit split all IPv4 sources into two halves. Each subsequent TCP rule selects one destination port. On 0.0.8 the sweep found all 126 hidden rules, but each required its own certificate. Two runs on the same input reached the 90-second deadline with no report.
 
-The [generator](../control/shadow_batch.go) now puts the three coverage trees for a jointly hidden rule into the group. [Shadow.antt](../checks/proofs/Shadow.antt) reconstructs the relevant prefix. For a packet matching the target, removing disjoint rules preserves whether an earlier match exists. The proof then uses [coverage](../checks/proofs/Coverage.antt) to establish containment in that union. Both actions count as prior matches.
+The [generator](../control/shadow_batch.go) now puts the three coverage trees for a jointly hidden rule into the group. [Shadow.antt](https://github.com/glebvmx/rattle-acl-engine/blob/f15464c46fc9cf56a3f7567eb211b75934b41dbb/checks/proofs/Shadow.antt) reconstructs the relevant prefix. For a packet matching the target, removing disjoint rules preserves whether an earlier match exists. The proof then uses [coverage](https://github.com/glebvmx/rattle-acl-engine/blob/f15464c46fc9cf56a3f7567eb211b75934b41dbb/checks/proofs/Coverage.antt) to establish containment in that union. Both actions count as prior matches.
 
 | Pinned input | Sweep | Labels and trees | Group | Exact budget | Result for the last 126 rules |
 | --- | ---: | ---: | ---: | ---: | --- |

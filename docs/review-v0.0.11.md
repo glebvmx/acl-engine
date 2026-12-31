@@ -8,7 +8,7 @@ The baseline is [Engine 0.0.10](https://github.com/glebvmx/rattle-acl-engine/tre
 
 **A1–A3, B1 · v0.4.0.** The [128-rule case](../control/shadow_cover_test.go) denies TCP destination ports 0–32767 and permits 32768–65535. The remaining 126 rules can never win. Their cuts would give a full TCP partition of 65 × 65 × 65 × 62 cells. The baseline exhausted its default shadow budget. Full diagnostic comparison still exhausts the ten-million-unit maximum.
 
-The [shadow sweep](../control/diff.go) checks two consecutive rules of the same protocol. Each must span both entire address spaces and the other port dimension. When their half-open ranges meet and span the full port domain, every packet of that protocol has a winner at or before the pair. Removing later cuts cannot change this winner. Rules for other protocols remain visible. The optimization leaves the ACL intact for [proof generation](../checks/proofs/Shadow.antt).
+The [shadow sweep](../control/diff.go) checks two consecutive rules of the same protocol. Each must span both entire address spaces and the other port dimension. When their half-open ranges meet and span the full port domain, every packet of that protocol has a winner at or before the pair. Removing later cuts cannot change this winner. Rules for other protocols remain visible. The optimization leaves the ACL intact for [proof generation](https://github.com/glebvmx/rattle-acl-engine/blob/f15464c46fc9cf56a3f7567eb211b75934b41dbb/checks/proofs/Shadow.antt).
 
 | Work on this input | Units |
 | --- | ---: |

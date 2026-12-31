@@ -27,7 +27,7 @@ Repeat the two proof runs with `-budget 10000` after `verify`. The approved case
 - Validate all inputs before trying a witness. Reserve at most one eighth of the work budget for testing lower corners of permitted rules, starting with isolation and management. Each probe costs five units plus the total number of rules. AnTT checks counterexamples against the complete inputs.
 - If no probe finds a violation, split the packet domain. For each dimension, consider the median internal boundary. Prefer a split that duplicates the fewest active rules, breaking ties by boundary count and then dimension. Stop considering a suffix after an earlier rule covers the entire box.
 - Each visited box costs five units plus the number of active rules entering it. Charge each positive leaf another five units plus the original rule count. Unspent probe units remain available for the traversal. A violation discovered during traversal can end the search without a complete tree.
-- The [AnTT proof](../checks/proofs/Coverage.antt) checks first-match decisions and indices independently of split selection. A missed probe or a partially visited tree cannot establish PASS. The counters bound proposed work. They are not a guarantee of wall time or system memory consumption.
+- The [AnTT proof](../specs/Coverage.antt) checks first-match decisions and indices independently of split selection. A missed probe or a partially visited tree cannot establish PASS. The counters bound proposed work. They are not a guarantee of wall time or system memory consumption.
 
 ## Measurement protocol
 

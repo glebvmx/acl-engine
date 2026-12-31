@@ -94,6 +94,8 @@ AnTT checks the modeled claims and their input bindings. The host, parser, proje
 
 PASS also includes the base64-encoded `ruleset` and `ruleset_sha256` over its decoded bytes. FAIL includes `violations` and the two proof paths. A change to any model digest alone makes [recheck](#recheck-a-report) return UNKNOWN.
 
+**Migration to 0.0.18.** Install the matching checkout and CLI together. Core 0.0.3 supplies Coverage, PacketSets and Shadow under `specs/`. Recreate reports from their original inputs and refresh live approvals because source and model digests changed. The CLI schema and live IPv4 transaction boundary stay the same. The [mixed Core API](library.md#mixed-policies) can be used independently.
+
 **Migration to 0.0.17.** `diff` and `Engine.Compare` count the cells actually visited. The [prefix search](review-v0.0.17.md) can lower `cells` or let a previously inconclusive comparison finish. Compare the volumes, witnesses and shadow labels when checking equivalent results across versions. The search applies independently to all five ACLs and validates even the unreachable rules. Upgrade the CLI and checkout together and refresh live approvals because the engine and comparison source digests changed.
 
 **Migration to 0.0.16.** Upgrade the CLI and checkout together. Regenerate reports from the original inputs, including the route and forwarding bindings. Obtain new live approvals. Hold the writer lock through verification, consumption, submission and readback. A second counter refresh during [consumption](backend.md#from-evidence-to-a-single-transaction) invalidates the grant.
@@ -129,7 +131,7 @@ Use [`control.CheckShadows(ctx, root, path, budget)`](../control/shadow.go) or r
 
 The `ipv4-shadows/v1` report binds `input_sha256.acl` to the original bytes. Its `rules` array contains a [checked result](verification.md#check-one-rule-for-shadowing) for every zero-based position in order. The example yields NONE, PARTIAL, FULL, NONE. The separate `candidate_shadowing` list contains only indices 1 and 2, with labels `partial` and `full`. Go compares this diagnostic list against every AnTT-checked row. Both lists are empty for an empty ACL.
 
-[One certificate](../checks/proofs/Shadow.antt) can cover consecutive rules. A rule is FULL if a single earlier rule matches the same protocol and contains both its address blocks and both port ranges. For example, a deny for `0.0.0.0/0` covers later `/32` sources when the other fields also match. Either action can shadow the later rule. ICMP ignores ports. PARTIAL requires a blocked packet and a live one that wins at this index.
+[One certificate](../specs/Shadow.antt) can cover consecutive rules. A rule is FULL if a single earlier rule matches the same protocol and contains both its address blocks and both port ranges. For example, a deny for `0.0.0.0/0` covers later `/32` sources when the other fields also match. Either action can shadow the later rule. ICMP ignores ports. PARTIAL requires a blocked packet and a live one that wins at this index.
 
 For NONE, two CIDRs are disjoint if their addresses differ on the shorter prefix. This works for unequal prefix lengths. For PARTIAL, the diagnostic sweep saves the first cell won by each rule. The generator checks the proposed live packet against the rule and its full prefix of earlier rules. AnTT checks both witnesses, including cases where the first address in the rule is blocked. See the [work and proof limits](review-v0.0.8.md#shadow-lists).
 
@@ -231,7 +233,7 @@ The benchmark measures the Go semantic comparison of normalized inputs. The gene
 
 The [full suite](../scripts/verify.sh) requires both package summaries and all [mandatory top-level and nested results](../scripts/required-tests.txt). An omitted required PASS, a skip or a failure prevents a new receipt. The [audit procedure](review-v0.0.2.md#reproduce-the-review) explains how to validate an existing receipt.
 
-The full command also checks the [original source archives](../control/archive_test.go) against Git, runs the negative proof suite and compares the models with [isolated Linux routers](../control/topology_test.go). Use a checkout containing both release source commits. Only this command writes `.work/full-e2e.sha256`. The control module and its tests require no third-party Go packages or Python interpreter.
+The full command also checks the [original source archives](../control/archive_test.go) against Git, runs the negative proof suite and compares the models with [isolated Linux routers](../control/topology_test.go). Use a checkout containing all three archive source commits. Only this command writes `.work/full-e2e.sha256`. The control module and its tests require no third-party Go packages or Python interpreter.
 
 ## Checked volumes
 

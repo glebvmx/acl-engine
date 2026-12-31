@@ -8,7 +8,7 @@ The baseline is [Engine 0.0.9](https://github.com/glebvmx/rattle-acl-engine/tree
 
 **A1–A3, B1 · v0.4.0.** A [128-rule fixture](../control/shadow_tail_test.go) starts with an unconditional TCP deny. Subsequent rules split four independent axes into 65 × 65 × 65 × 63 cells. On the baseline, shadow analysis exhausted the default budget before it could report the 127 hidden rules. The complete diagnostic comparison still exhausts even the ten-million-unit maximum on this input.
 
-The [shadow sweep](../control/diff.go) now stops collecting candidate cuts for one protocol when it reaches a rule covering that entire protocol. First-match order makes every later rule of that protocol unreachable. Earlier winners and rules of other protocols still count. The single-rule reference, full input binding and [group proof](../checks/proofs/Shadow.antt) retain every original position.
+The [shadow sweep](../control/diff.go) now stops collecting candidate cuts for one protocol when it reaches a rule covering that entire protocol. First-match order makes every later rule of that protocol unreachable. Earlier winners and rules of other protocols still count. The single-rule reference, full input binding and [group proof](https://github.com/glebvmx/rattle-acl-engine/blob/f15464c46fc9cf56a3f7567eb211b75934b41dbb/checks/proofs/Shadow.antt) retain every original position.
 
 | Work on the pinned fixture | Units |
 | --- | ---: |

@@ -29,8 +29,8 @@ The [reviewed checkout](https://github.com/glebvmx/rattle-acl-engine/commit/6c49
 | --- | --- |
 | IPv4 CIDR /0–32, TCP, UDP, ICMP, closed port ranges | [Typed contracts](../src/lib.rt) and the [bounded domain](../specs/Lib.antt) cover normalized inputs. Raw parsing, reassembly and input authenticity remain external. |
 | Deterministic first match, implicit deny, safe finite traversal | [Invariants](../proofs/Invariants.antt) relate the remaining slice and absolute position to the ordered specification. The [allocation inspection](#lookup-evidence) applies to the measured binaries. |
-| Packet sets, semantic differences and witnesses | [Set laws](../checks/proofs/PacketSets.antt) support checked access equality. [Go enumeration](../control/enumeration_test.go) tests diagnostic counts. Counts alone cannot approve a change. |
-| Restrict changes proposed by an untrusted caller | For current and candidate permit sets A and B, [the checked guarantees](../checks/proofs/PacketSets.antt) require B ∖ A ⊆ E, M ⊆ B and B ∩ F = ∅. The operator defines allowed expansion E, required access M and forbidden traffic F. Empty E prevents all expansion. Only a complete checked result can support approval. |
+| Packet sets, semantic differences and witnesses | [Set laws](https://github.com/glebvmx/rattle-acl-engine/blob/f15464c46fc9cf56a3f7567eb211b75934b41dbb/checks/proofs/PacketSets.antt) support checked access equality. [Go enumeration](../control/enumeration_test.go) tests diagnostic counts. Counts alone cannot approve a change. |
+| Restrict changes proposed by an untrusted caller | For current and candidate permit sets A and B, [the checked guarantees](https://github.com/glebvmx/rattle-acl-engine/blob/f15464c46fc9cf56a3f7567eb211b75934b41dbb/checks/proofs/PacketSets.antt) require B ∖ A ⊆ E, M ⊆ B and B ∩ F = ∅. The operator defines allowed expansion E, required access M and forbidden traffic F. Empty E prevents all expansion. Only a complete checked result can support approval. |
 | Optimized lookup | [Indexed equivalence](../proofs/Indexed.antt) preserves validity, action and absolute index. [Measurements](verification.md#lookup-measurements) cover fixed inputs. The prepared scan wins on an early deny outside the bucket. |
 | Atomic application and recovery | [Backend composition](../checks/proofs/Backend.antt) concerns a modeled input chain. [One isolated writer](../control/live_test.go) checked real replacement, delivery, readback and rollback. Authentication, production fencing and deployment belong to consumers. |
 
@@ -49,7 +49,7 @@ The [extended models](go.md#extended-models) cover additional research questions
 | P, P | 0 or 1 | EQUIVALENT | The original positions have different shadow status, NONE and FULL |
 | P, P | 0 and 1 | DIFFERENT | The same flow loses permit at 0 and reaches implicit deny |
 
-The [single-rule theorem](../checks/proofs/Shadow.antt) applies to one fully shadowed rule. The [equivalence checker](../control/verify.go) can already compare a supplied final ACL. It does not certify which original positions the caller deleted. A budget of 1 on the duplicate permit versus a single permit returned UNKNOWN.
+The [single-rule theorem](https://github.com/glebvmx/rattle-acl-engine/blob/f15464c46fc9cf56a3f7567eb211b75934b41dbb/checks/proofs/Shadow.antt) applies to one fully shadowed rule. The [equivalence checker](../control/verify.go) can already compare a supplied final ACL. It does not certify which original positions the caller deleted. A budget of 1 on the duplicate permit versus a single permit returned UNKNOWN.
 
 **C · Replay loses its own input identity.** Using the [profile example](profile.md#try-the-two-candidates), the rejected candidate and the first replay both returned FAIL (1). Replaying the newly emitted report returned UNKNOWN (2) with `stale report`. Reusing the original report returned FAIL again. Changing the current file from `[]` to the same array with different whitespace was correctly rejected. [Replay validation](../control/profile.go) expects three digests. [Report construction](../control/models.go) also hashes the prior report. The [existing unit test](../control/models_test.go) compares generated proof terms before the public output is assembled.
 
@@ -64,7 +64,7 @@ The IDs follow the [original checklist](roadmap-v0.0.2.md#release-checklist). Th
 | ID | Status | Evidence and boundary |
 | --- | --- | --- |
 | A1 | VERIFIED | The [bounded model](../specs/Lib.antt) checks addresses, prefixes, protocol, ports, interval ordering and ICMP normalization throughout a policy. Observe the width assumptions on low-level helpers. |
-| A2 | VERIFIED | [Typed contracts](../src/lib.rt), `classify_agrees` and `audit_agrees` connect representable inputs and invalid policies to the checked results. [Coverage](../checks/proofs/Coverage.antt) imports the packaged domain. |
+| A2 | VERIFIED | [Typed contracts](../src/lib.rt), `classify_agrees` and `audit_agrees` connect representable inputs and invalid policies to the checked results. [Coverage](https://github.com/glebvmx/rattle-acl-engine/blob/f15464c46fc9cf56a3f7567eb211b75934b41dbb/checks/proofs/Coverage.antt) imports the packaged domain. |
 | A3 | VERIFIED | [Domain goals](../checks/proofs/Domain.antt) exercise extrema and one-field errors. The [negative control](../scripts/verify.sh) must reject a false permit for an oversized IPv4 value. |
 | B1 | TESTED | The [external client](../wire/src/main.rt) compares validity, action and original index on all three paths. A [suffix-relative index](../scripts/reject_index.rt) fails its proof. |
 | B2 | TESTED | The client covers three protocols, prefix and port extrema, invalid packets, hits and misses, including a /33 hint and a UDP winner at zero. |
@@ -82,13 +82,13 @@ Read these rows in [roadmap order](../ROADMAP.md#checked-milestone--128-current-
 | --- | --- | --- |
 | 1 | TESTED | [EDGE-IN fixtures](../control/fixtures_test.go) compare 128 running rules with two 131-rule candidates. One candidate permits forbidden SSH at zero-based index 46. |
 | 2 | TESTED | [Search](../control/partition.go) validates inputs before corner probes. [TestEdgeRefutation](../control/certificate_test.go) checks the cheaper refutation path. |
-| 3 | VERIFIED | [Coverage](../checks/proofs/Coverage.antt) establishes ordered decisions on a leaf against the original policies, including a suffix behind a covering rule. |
+| 3 | VERIFIED | [Coverage](https://github.com/glebvmx/rattle-acl-engine/blob/f15464c46fc9cf56a3f7567eb211b75934b41dbb/checks/proofs/Coverage.antt) establishes ordered decisions on a leaf against the original policies, including a suffix behind a covering rule. |
 | 4 | TESTED | [Scaling](scaling.md) covers four sizes and both overlap patterns. Historical process memory and Go allocation measurements use different methods. |
 | 5 | TESTED | [Certificate tests](../control/certificate_test.go) and [rollback tests](../control/verify_test.go) cover PASS, isolation FAIL, budget UNKNOWN and altered input bindings. |
-| 6 | VERIFIED | [PacketSets](../checks/proofs/PacketSets.antt) defines membership, intersection, union, difference, complement, inclusion and disjointness on normalized IPv4 packets. |
+| 6 | VERIFIED | [PacketSets](https://github.com/glebvmx/rattle-acl-engine/blob/f15464c46fc9cf56a3f7567eb211b75934b41dbb/checks/proofs/PacketSets.antt) defines membership, intersection, union, difference, complement, inclusion and disjointness on normalized IPv4 packets. |
 | 7 | VERIFIED | `meet`, `join`, `remainder`, `partition` and `complement_partition` give membership and decomposition laws. [Small-domain enumeration](../control/enumeration_test.go) tests the separate Go implementation. |
 | 8 | VERIFIED | `same_access` and `both_ways` establish mutual permit inclusion. [Equivalent rewrites](../control/analysis_test.go) can change the original winning index. |
-| 9 | VERIFIED | [Shadow](../checks/proofs/Shadow.antt) proves the selected rule's coverage. `removal` and `removal_index` apply to a single fully shadowed rule. |
+| 9 | VERIFIED | [Shadow](https://github.com/glebvmx/rattle-acl-engine/blob/f15464c46fc9cf56a3f7567eb211b75934b41dbb/checks/proofs/Shadow.antt) proves the selected rule's coverage. `removal` and `removal_index` apply to a single fully shadowed rule. |
 | 10 | VERIFIED | [Loop invariants](../proofs/Invariants.antt) connect validation to the whole borrowed slice. A [mutation](../scripts/reject_mutation.rt) while borrowed must fail. |
 | 11 | TESTED | The [index fixture](../control/fixtures_test.go) compares protocol and destination offsets with the linear EDGE-IN winners. |
 | 12 | VERIFIED | [Indexed](../proofs/Indexed.antt) preserves validity, action and absolute index, including a miss. See [lookup evidence](#lookup-evidence) for the allocation check. |

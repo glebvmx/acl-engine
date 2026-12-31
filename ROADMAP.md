@@ -2,7 +2,7 @@
 
 [Project](README.md) · [Verification guide](docs/verification.md) · [Contributing](CONTRIBUTING.md)
 
-The [Core 0.0.3 plan](docs/core-roadmap-v0.0.3.md) covers mixed IPv4 and IPv6 classification, checked IPv4 comparison and shadow evidence, and a family-aware index. The [adoption order](docs/core-roadmap-v0.0.3.md#version-and-adoption-order) keeps Engine 0.0.17 on Core 0.0.2.
+[**Engine 0.0.18 and Core 0.0.3**](docs/core-roadmap-v0.0.3.md) add a dual-stack classifier, a family-aware index and packaged IPv4 coverage and shadow proofs. See the [checks and lookup costs](docs/core-v0.0.3.md).
 
 [**Engine 0.0.17**](docs/roadmap-v0.0.17.md) · [Evidence and limits](docs/review-v0.0.17.md). Diagnostic comparison skips unreachable cuts in all five IPv4 lists. Two 128-rule examples that exhausted ten million units now take 537 and 643 units.
 
@@ -58,7 +58,7 @@ The [Go control plane](docs/go.md) handles policy comparison, proof generation, 
 | --- | --- | --- | --- |
 | v0.1.0 | IPv4 and port predicates | Checked | [CIDR and interval contracts](src/lib.rt) agree with the [mathematical model](specs/Lib.antt). |
 | v0.2.0 | Ordered classifier | Checked | [Loop invariants](proofs/Invariants.antt) connect the implementation to first-match semantics, including implicit deny. |
-| v0.3.0 | Packet sets | Checked | [Set laws](checks/proofs/PacketSets.antt) cover permit sets and disjoint changes. [Coverage](checks/proofs/Coverage.antt) handles split trees. |
+| v0.3.0 | Packet sets | Checked | [Set laws](specs/PacketSets.antt) cover permit sets and disjoint changes. [Coverage](specs/Coverage.antt) handles split trees. |
 | v0.4.0 | Semantic diff and equivalence | Checked within limits | [Access equivalence](docs/verification.md#check-access-equivalence) and [whole-policy shadowing](docs/go.md#check-every-rule) have certificates. [Checked IPv4 volumes](docs/go.md#checked-volumes) distinguish a changed winner from changed access. |
 | v0.5.0 | Change verification | Checked within limits | [Certificates](checks/proofs/Certificate.antt), [counterexamples](checks/proofs/Counterexample.antt) and [input equality](checks/proofs/Input.antt) cover the normalized model. [Recheck](docs/go.md#recheck-a-report) verifies saved decisions and the union of violating packets. |
 | v0.6.0 | Optimized classifier | Checked | [Shared validation and indexed lookups](docs/verification.md#indexed-lookups) preserve the full decision. [AnTT proof](proofs/Indexed.antt) and [EDGE-IN comparison](control/fixtures_test.go). |

@@ -8,7 +8,7 @@ The baseline is [Engine 0.0.7](https://github.com/glebvmx/rattle-acl-engine/tree
 
 **A1, A2, A3 and B1.** On the baseline, two 128-rule [fixtures](../control/shadow_grouping_test.go) each required 127 individual proofs after the sweep. Both attempts reached the 90-second limit and returned UNKNOWN without rows. In the first fixture the shorter prefix is disjoint from all the host routes. In the second, 64 denies cover the lower halves of 64 permits. Using only the first address of each permit misses every live witness.
 
-[Shadow.antt](../checks/proofs/Shadow.antt) checks disjoint prefixes at the shorter length. The [generator](../control/shadow_batch.go) can use a winning cell from the diagnostic sweep to propose a live packet. It checks membership and precedence before emitting a claim. AnTT independently checks the labels and witnesses against the original ordered rules. The two fixtures now use one group each, with 128 NONE rows or 64 NONE and 64 PARTIAL rows respectively.
+[Shadow.antt](https://github.com/glebvmx/rattle-acl-engine/blob/f15464c46fc9cf56a3f7567eb211b75934b41dbb/checks/proofs/Shadow.antt) checks disjoint prefixes at the shorter length. The [generator](../control/shadow_batch.go) can use a winning cell from the diagnostic sweep to propose a live packet. It checks membership and precedence before emitting a claim. AnTT independently checks the labels and witnesses against the original ordered rules. The two fixtures now use one group each, with 128 NONE rows or 64 NONE and 64 PARTIAL rows respectively.
 
 | Fixture | Sweep | Labels | Group | Total work units |
 | --- | ---: | ---: | ---: | ---: |

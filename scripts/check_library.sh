@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
 # Run from verify.sh after toolchain.sh has verified the compiler.
-# A single directory argument checks the downloaded 0.0.2 package in isolation.
+# A single directory argument checks the downloaded 0.0.3 package in isolation.
 # --local checks the consumer against the two local checkouts only.
 set -euo pipefail
 : "${RATTLE_ROOT:?}" "${USE_BAZEL_VERSION:?}"
@@ -129,23 +129,40 @@ else
     exit 2
 fi
 
-# The client imports the public bounded model via its dependency alone.
-cp checks/proofs/Domain.antt "$tmp/client/proofs/"
-echo 'pub mod Domain' >> "$tmp/client/proofs/Lib.antt"
-verify_package 0.0.2 \
-    8738a584b22b9077d59ccbe0b8c04f67481fe67a147facd7d8fc88274c47f805 \
-    hzilhLIrkHfVnMvguMBPZ0gf5noUf6zX2PyIJ0xH+AU= \
-    https://github.com/glebvmx/rattle-acl-engine/releases/download/v0.0.2
-if (( $# )); then exit 0; fi
+if (( $# == 0 )); then
+    # The client imports the public bounded model via its dependency alone.
+    cp checks/proofs/Domain.antt "$tmp/client/proofs/"
+    echo 'pub mod Domain' >> "$tmp/client/proofs/Lib.antt"
+    verify_package 0.0.2 \
+        8738a584b22b9077d59ccbe0b8c04f67481fe67a147facd7d8fc88274c47f805 \
+        hzilhLIrkHfVnMvguMBPZ0gf5noUf6zX2PyIJ0xH+AU= \
+        https://github.com/glebvmx/rattle-acl-engine/releases/download/v0.0.2
 
-# Exercise the working tree independently of the pinned package versions.
-mkdir "$tmp/library"
-cp -R BUILD.bazel MODULE.bazel src specs proofs LICENSE "$tmp/library/"
-cat >"$tmp/client/MODULE.bazel" <<'MODULE'
+    # Exercise the working tree independently of the pinned package versions.
+    mkdir "$tmp/library"
+    cp -R BUILD.bazel MODULE.bazel src specs proofs LICENSE "$tmp/library/"
+    cat >"$tmp/client/MODULE.bazel" <<'MODULE'
 module(name = "acl_client")
 bazel_dep(name = "rattle")
-bazel_dep(name = "rattle_net_acl", version = "0.0.2")
+bazel_dep(name = "rattle_net_acl", version = "0.0.3")
 local_path_override(module_name = "rattle_net_acl", path = "../library")
 MODULE
-verify_consumer --override_module="rattle=$RATTLE_ROOT"
-echo 'Standalone Rattle module passed the external consumer check'
+    verify_consumer --override_module="rattle=$RATTLE_ROOT"
+    echo 'Standalone Rattle module passed the external consumer check'
+fi
+
+# No sibling checkout, generated lockfile or Bazel output from the source run.
+mv "$tmp/client" "$tmp/old-client"
+mkdir -p "$tmp/client/src" "$tmp/client/proofs"
+cp "$tmp/old-client/BUILD.bazel" "$tmp/client/"
+use_core_client
+cache="$tmp/output"
+verify_package 0.0.3 \
+    c57d8b3afa9e30557e49ab9dfbb4a1b63fe3c9818393379f17535da0a685b341 \
+    xX2LOvqeMFV+Saud+7Shtj/jyYGDkzefF1NdoKaFs0E= \
+    https://raw.githubusercontent.com/glebvmx/rattle-acl-engine/0ba36a73cd7c0f0c22d4180f1f53492029534204/dist
+if (( $# == 0 )); then
+    cmp "$tmp/local.verdict" "$tmp/client/bazel-bin/consumer.verdict"
+    echo 'Core 0.0.3 checkout and package verdicts match'
+fi
+verify_rejections --override_module="rattle=$RATTLE_ROOT" --distdir="$dist"

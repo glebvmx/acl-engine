@@ -23,7 +23,7 @@ An operator authorizes HTTPS from `198.51.100.0/24` to **one server**. The candi
 
 Use Go 1.22 or newer on Linux from a repository checkout. The [Go command](docs/go.md) and engine use the standard library. The diagnostic command needs only the compiled Go executable.
 
-**Rattle ACL Engine 0.0.17** on `main` uses **rattle_net_acl 0.0.2**. Upgrade the CLI and proof sources together, use the [pinned compiler](docs/verification.md#verify-locally), regenerate reports from the original files and refresh live approvals. See the [0.0.17 verification scope](docs/review-v0.0.17.md) or use the [0.0.16 release](https://github.com/glebvmx/rattle-acl-engine/releases/tag/v0.0.16).
+**Rattle ACL Engine 0.0.18** on `main` uses **rattle_net_acl 0.0.3**. Upgrade the CLI and proof sources together, use the [pinned compiler](docs/verification.md#verify-locally), regenerate reports from the original files and refresh live approvals. See the [0.0.18 verification scope](docs/core-v0.0.3.md) or use the [0.0.16 release](https://github.com/glebvmx/rattle-acl-engine/releases/tag/v0.0.16).
 
 ```sh
 mkdir -p .work
@@ -85,7 +85,7 @@ For each ACL, its allowed set consists of the packets that its first matching ru
 | Management access | Every packet permitted by `management` must remain permitted. |
 | Isolation | No packet permitted by `forbidden` may pass, even under an exception. |
 
-The [classifier](src/lib.rt) validates the full rule list and returns the decision and winning index without allocating memory. For repeated lookups, [prepare the rules once](docs/verification.md#api) and reuse the immutable view. An optional [protocol and destination index](docs/verification.md#indexed-lookups) skips rules while preserving original rule numbers. The [coverage proof](checks/proofs/Coverage.antt) checks that a proposed partition covers all normalized packets and that one representative is sufficient in each leaf. The [input proof](checks/proofs/Input.antt) checks the decoded fields and rule order against the numeric ACLs.
+The [classifier](src/lib.rt) validates the full rule list and returns the decision and winning index without allocating memory. For repeated lookups, [prepare the rules once](docs/verification.md#api) and reuse the immutable view. An optional [protocol and destination index](docs/verification.md#indexed-lookups) skips rules while preserving original rule numbers. The [coverage proof](specs/Coverage.antt) checks that a proposed partition covers all normalized packets and that one representative is sufficient in each leaf. The [input proof](checks/proofs/Input.antt) checks the decoded fields and rule order against the numeric ACLs.
 
 ## Control-plane integration
 
@@ -115,11 +115,9 @@ See the [verification guide](docs/verification.md) for the packet model, API, in
 
 ## Use the library
 
-The standalone **`rattle_net_acl` 0.0.2** core exports a public Bazel target with AnTT specifications and proofs. It depends only on [Rattle](https://github.com/anthropics/rattle). Keep the existing library pin when upgrading the engine. The eight-file library archive excludes the Go verifier and CLI.
+**Core 0.0.3** classifies mixed IPv4 and IPv6 policies, compares two decisions and checks IPv4 coverage and shadow evidence. The [public target](BUILD.bazel) depends only on [Rattle](https://github.com/anthropics/rattle). The CLI and live transaction profile retain their IPv4 limits.
 
-The [Core 0.0.3 roadmap](docs/core-roadmap-v0.0.3.md) describes the planned dual-stack classifier and how Engine will adopt it.
-
-[Download the core](https://github.com/glebvmx/rattle-acl-engine/releases/download/v0.0.2/rattle_net_acl-0.0.2.tar.gz) · [SHA-256](dist/rattle_net_acl-0.0.2.tar.gz.sha256) · [Bazel installation](docs/library.md#install-version-002) · [Core release notes](docs/release-v0.0.2.md)
+[Core archive](dist/rattle_net_acl-0.0.3.tar.gz) · [SHA-256](dist/rattle_net_acl-0.0.3.tar.gz.sha256) · [Bazel installation](docs/library.md#install-version-003) · [15 criteria](docs/core-roadmap-v0.0.3.md) · [Checks and lookup costs](docs/core-v0.0.3.md)
 
 For local development, set up the [pinned toolchain](docs/verification.md#verify-locally) and run `./scripts/verify.sh --local`. This checks a separate client using [local overrides](docs/library.md#use-a-local-checkout) for Rattle and the ACL checkout. It needs no registry entry or release download.
 

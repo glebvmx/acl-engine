@@ -23,7 +23,7 @@ A and B guard decisions a consumer might act on. C and D can proceed independent
 
 ## B · Batch removal
 
-[Exact deletion](../checks/proofs/Removal.antt) · [Go API](go.md#batch-removal) · [Single-rule proof](../checks/proofs/Shadow.antt) · [Access equality](../checks/proofs/PacketSets.antt) · [Checked comparison](../control/verify.go)
+[Exact deletion](../checks/proofs/Removal.antt) · [Go API](go.md#batch-removal) · [Single-rule proof](https://github.com/glebvmx/rattle-acl-engine/blob/f15464c46fc9cf56a3f7567eb211b75934b41dbb/checks/proofs/Shadow.antt) · [Access equality](https://github.com/glebvmx/rattle-acl-engine/blob/f15464c46fc9cf56a3f7567eb211b75934b41dbb/checks/proofs/PacketSets.antt) · [Checked comparison](../control/verify.go)
 
 - [x] **B1** Accept one original ACL and a nonempty set of distinct zero-based original positions. Reject duplicates and out-of-range positions. Construct the final list in one pass, preserving survivor order. Bind the original digest, canonical sorted removal set, final digest and old-to-new map to one result. Use `null` for a removed rule.
 - [x] **B2** Check in AnTT that the submitted final list is exactly the requested subsequence and that surviving positions are mapped correctly. Require a checked equality of permit sets between the original and final ACLs before recommending the batch. For a difference return a replayable packet with both actions and winning indices. An invalid request, timeout, budget failure, or changed input, set, map or proof yields no recommendation.

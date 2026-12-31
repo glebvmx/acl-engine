@@ -22,7 +22,7 @@ The standalone [`rattle_net_acl` core](library.md#install-version-002) stays at 
    ```
 
 2. Update consumers that enumerate `components.model_sha256`. It now includes `control/measure.go`. Capture fresh inputs and obtain new [live approvals](backend.md#from-evidence-to-a-single-transaction) before submitting changes. The live profile remains limited to one IPv4 input table.
-3. Keep the original input files and reports. [Coverage.antt](../checks/proofs/Coverage.antt) changed, so `acl replay` rejects a v0.0.3 `profile` FAIL with `stale model digest` even when the inputs are unchanged. `acl recheck` compares the entire report and rejects a different `coverage_sha256`. Generate fresh reports from the original input bytes for v0.0.4. To reproduce a historical result, use the engine and proof checkout from the original revision.
+3. Keep the original input files and reports. [Coverage.antt](https://github.com/glebvmx/rattle-acl-engine/blob/f15464c46fc9cf56a3f7567eb211b75934b41dbb/checks/proofs/Coverage.antt) changed, so `acl replay` rejects a v0.0.3 `profile` FAIL with `stale model digest` even when the inputs are unchanged. `acl recheck` compares the entire report and rejects a different `coverage_sha256`. Generate fresh reports from the original input bytes for v0.0.4. To reproduce a historical result, use the engine and proof checkout from the original revision.
 4. For `ipv4-volumes/v1`, read the five `counts` and three `impact` values as decimal strings. `input_sha256` holds the submitted file digests. `input_model_sha256` identifies `Input.antt`. Regenerate development reports that lack `impact` or use a single string for `input_sha256`. Recheck requires the complete report, limited to 4 MiB.
 
 ## Reproduce the checks
