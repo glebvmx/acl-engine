@@ -22,6 +22,8 @@ func TestLiveRecheckInputs(t *testing.T) {
 	}{
 		{"exact", "control/recheck.go", 0},
 		{"counters", "control/live_recheck.go", 42},
+		{"shadow-exact", "specs/Shadow.antt", 0},
+		{"shadow-counters", "specs/Shadow.antt", 42},
 	} {
 		t.Run(tc.mode, func(t *testing.T) {
 			g, err := verifyLive(ctx, "..", live, DefaultBudget, tc.namespace)
@@ -73,7 +75,7 @@ func TestLiveRecheckInputs(t *testing.T) {
 		})
 	}
 
-	// A saved rejection lacking either digest must fail before opening any
+	// A saved rejection lacking a component digest must fail before opening any
 	// operand. Only the trusted original checkout is used for public rechecks.
 	live.Candidate = "../examples/candidate.json"
 	a, err := VerifyLive(ctx, "..", live, DefaultBudget)
@@ -84,7 +86,14 @@ func TestLiveRecheckInputs(t *testing.T) {
 	dir := t.TempDir()
 	live.Current = filepath.Join(dir, "missing")
 	path := filepath.Join(dir, "report")
-	for _, key := range []string{"control/recheck.go", "control/live_recheck.go"} {
+	doc := document(rejected.Report).(object)
+	proof := doc["proof_sha256"].(object)
+	ids := proofIDs{binding: proof["binding"].(string), certificate: proof["certificate"].(string)}
+	root := damagedReportEvidence(t, "..", rejected.Report, ids, "specs/Shadow.antt")
+	if err := confirmLiveReport(ctx, root, live, 0, doc); err == nil || err.Error() != "backend components differ from report" {
+		t.Error("expected rejection before opening missing input", err)
+	}
+	for _, key := range []string{"control/recheck.go", "control/live_recheck.go", "specs/Shadow.antt"} {
 		doc := document(rejected.Report).(object)
 		pins := doc["components"].(object)["model_sha256"].(object)
 		delete(pins, key)

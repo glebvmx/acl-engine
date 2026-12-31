@@ -156,6 +156,8 @@ TestLiveProofDrift/exact-current
 TestLiveRecheckInputs
 TestLiveRecheckInputs/counters
 TestLiveRecheckInputs/exact
+TestLiveRecheckInputs/shadow-counters
+TestLiveRecheckInputs/shadow-exact
 TestLiveRejection
 TestLocalVerifier
 TestLookupCosts

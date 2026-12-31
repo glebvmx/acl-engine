@@ -54,6 +54,13 @@ func TestReleaseArchives(t *testing.T) {
 		expected := map[string][]byte{}
 		for _, file := range files {
 			expected[name+"/"+file] = git("show", r.revision+":"+file)
+			// Qualify the checkout that produced the lookup counts and proofs.
+			if r.version == CoreVersion {
+				src, err := os.ReadFile("../" + file)
+				if err != nil || !bytes.Equal(src, expected[name+"/"+file]) {
+					t.Fatal("checkout differs from pinned Core", file, err)
+				}
+			}
 		}
 		dirs := map[string]bool{name: true, name + "/proofs": true, name + "/specs": true, name + "/src": true}
 		zipped, err := gzip.NewReader(bytes.NewReader(raw))
