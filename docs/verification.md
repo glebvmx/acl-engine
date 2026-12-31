@@ -261,7 +261,7 @@ The theorem `ipv4_match` establishes equality with the existing IPv4 matching pr
 
 Use Linux x86-64, Go 1.22 or newer, Bazel 9.3.1, a populated Bazel dependency cache and [the pinned Rattle revision](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56) at `3237c1496bb7566637d2bacf51c67d8c984d4e56`. Set `RATTLE_ROOT` to the absolute path of the directory with Rattle's `MODULE.bazel` and prebuilt `build/rattle`. The verification script checks the source revision and the exact SHA-256 of the prebuilt compiler. It disables repository downloads and takes an exclusive lock for this workspace.
 
-Engine 0.0.16 uses the offline control A build of Rattle. Its `build/rattle` must have SHA-256 `d1f3a4fe775e090cf5aea9930d5a35e694679372661772f3e90e0321d9f6937f`. Matching the source revision alone is insufficient. Use a separate checkout to reproduce older engine results. The engine source distribution does not include the compiler. A change of toolchain requires fresh verification and new live approvals.
+Engine 0.0.17 uses the offline control A build of Rattle. Its `build/rattle` must have SHA-256 `d1f3a4fe775e090cf5aea9930d5a35e694679372661772f3e90e0321d9f6937f`. Matching the source revision alone is insufficient. Use a separate checkout to reproduce older engine results. The engine source distribution does not include the compiler. A change of toolchain requires fresh verification and new live approvals.
 
 ```sh
 export RATTLE_ROOT=/path/to/rattle/rattle

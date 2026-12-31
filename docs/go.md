@@ -137,7 +137,7 @@ When no single rule covers the target and no winning packet is available, the gr
 
 The scan and all per-rule checks share a work budget and a 90-second deadline. Any disagreement, unavailable proof or exhausted limit returns UNKNOWN with no partial list. To assess several deletions together, check the final policy with `remove`.
 
-If one rule covers every address and port of a protocol, later rules of that protocol cannot win. The shadow sweep keeps that rule and omits subsequent cuts for that protocol. The [proof and reference tests](review-v0.0.10.md#shadow-analysis) still check each original position. A rule restricted to a subnet or one port cannot trigger this shortcut by itself. The public `diff` command continues to count every cell of the full partition.
+If one rule covers every address and port of a protocol, later rules of that protocol cannot win. The shadow sweep keeps that rule and omits subsequent cuts for that protocol. The [proof and reference tests](review-v0.0.10.md#shadow-analysis) still check each original position. A rule restricted to a subnet or one port cannot trigger this shortcut by itself. The public `diff` command applies the same shortcut independently to each ACL and counts the cells visited.
 
 Several rules can jointly cover the full port range. For each protocol the engine considers source and destination ports separately. Each contributing rule must cover both address spaces and every port on the other axis. The engine sorts a temporary list of range positions, finds the shortest covering prefix and keeps the original rule order for decisions. Overlaps are allowed. An unrelated rule between two ranges stays in the prefix. A single port gap can leave a later rule reachable.
 

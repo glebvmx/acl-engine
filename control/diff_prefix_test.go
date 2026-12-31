@@ -76,8 +76,13 @@ func TestDiffFivePrefixes(t *testing.T) {
 			t.Fatal(err)
 		}
 		got, err := compare(ctx, p, DefaultBudget)
-		if err != nil || got.Cells >= ref.Cells || len(visibleRules(p, "tcp")[i]) != 3 {
+		active := visibleRules(p, "tcp")
+		if err != nil || got.Cells >= ref.Cells || len(active[i]) != 3 {
 			t.Fatal(names[i], err, got.Cells, ref.Cells)
+		}
+		last := active.classify("tcp", end.corner())[i]
+		if last == nil || last.index != 6 || !last.permit || *last != p[i][6] {
+			t.Fatal(names[i], "wrong final packet winner", last)
 		}
 		ref.Cells = got.Cells
 		if !reflect.DeepEqual(got, ref) {
