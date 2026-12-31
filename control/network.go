@@ -469,11 +469,14 @@ func (g groups) lookup(v inventory, f flow) (wins [5]*entry) {
 	}
 	return
 }
-func violations(w [5]*entry) []string {
+func profileFlags(w [5]*entry) [3]bool {
 	permits := func(k int) bool { return w[k] != nil && w[k].allow }
 	a, b := permits(0), permits(1)
+	return [3]bool{b && !a && !permits(2), permits(3) && !b, b && permits(4)}
+}
+func violations(w [5]*entry) []string {
 	res := []string{}
-	for i, bad := range []bool{b && !a && !permits(2), permits(3) && !b, b && permits(4)} {
+	for i, bad := range profileFlags(w) {
 		if bad {
 			res = append(res, reasons[i])
 		}

@@ -159,6 +159,8 @@ TestLiveRecheckInputs/counters
 TestLiveRecheckInputs/exact
 TestLiveRecheckInputs/measure
 TestLiveRecheckInputs/mixed
+TestLiveRecheckInputs/profile-counts
+TestLiveRecheckInputs/profile-measure
 TestLiveRecheckInputs/shadow-counters
 TestLiveRecheckInputs/shadow-exact
 TestLiveRejection
@@ -244,6 +246,17 @@ TestProfileDigests/PASS-candidate
 TestProfileDigests/PASS-current
 TestProfileDigests/PASS-operator
 TestProfileLowering
+TestProfileMeasureCLI
+TestProfileVolumes
+TestProfileVolumesBoundaries
+TestProfileVolumesEvidence
+TestProfileVolumesGuards
+TestProfileVolumesIPv4
+TestProfileVolumesInvalid
+TestProfileVolumesLimits
+TestProfileVolumesScale
+TestProfileVolumesSnapshot
+TestProfileVolumesWinners
 TestProfileZoneChange
 TestProofErrorLog
 TestProofErrorLog/directory
@@ -299,6 +312,7 @@ TestRecheckDrift/execution
 TestRecheckDrift/forwarding
 TestRecheckDrift/measure
 TestRecheckDrift/profile
+TestRecheckDrift/profile-measure
 TestRecheckDrift/remove
 TestRecheckDrift/routing
 TestRecheckDrift/shadow

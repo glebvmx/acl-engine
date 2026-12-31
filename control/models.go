@@ -113,13 +113,14 @@ type proposal struct {
 // Use the same dependencies to construct a proof and to reject stale
 // reports before rebuilding it. The checker always includes Coverage.
 var analysisDeps = map[string][]string{
-	"measure":     {"Input", "Measure"},
-	"profile":     {"Network", "Interfaces", "Profile"},
-	"tracking":    {"Network", "Interfaces", "Profile", "Tracking"},
-	"execution":   {"Network", "Interfaces", "Profile", "Execution"},
-	"translation": {"Network", "Interfaces", "Profile", "Translation"},
-	"routing":     {"Network", "Interfaces", "Profile", "Routing"},
-	"forwarding":  {"Network", "Interfaces", "Profile", "Tracking", "Routing", "Translation", "Forwarding"},
+	"measure":         {"Input", "Measure"},
+	"profile-measure": {"Network", "Interfaces", "Profile", "Measure", "Mixed", "ProfileMeasure"},
+	"profile":         {"Network", "Interfaces", "Profile"},
+	"tracking":        {"Network", "Interfaces", "Profile", "Tracking"},
+	"execution":       {"Network", "Interfaces", "Profile", "Execution"},
+	"translation":     {"Network", "Interfaces", "Profile", "Translation"},
+	"routing":         {"Network", "Interfaces", "Profile", "Routing"},
+	"forwarding":      {"Network", "Interfaces", "Profile", "Tracking", "Routing", "Translation", "Forwarding"},
 }
 
 func checkOtherModels(ctx context.Context, root, mode string, report object) error {
@@ -171,13 +172,14 @@ func failed(bad bool) string {
 }
 
 var modelFiles = map[string][]string{
-	"forwarding":  {"current", "candidate", "operator", "bindings", "routes", "pin"},
-	"execution":   {"snapshot", "query"},
-	"routing":     {"current", "candidate", "operator", "routes", "query"},
-	"translation": {"current", "candidate", "operator", "bindings"},
-	"replay":      {"current", "candidate", "operator", "report"},
-	"profile":     {"current", "candidate", "operator"},
-	"tracking":    {"current", "candidate", "operator"},
+	"forwarding":      {"current", "candidate", "operator", "bindings", "routes", "pin"},
+	"execution":       {"snapshot", "query"},
+	"routing":         {"current", "candidate", "operator", "routes", "query"},
+	"translation":     {"current", "candidate", "operator", "bindings"},
+	"replay":          {"current", "candidate", "operator", "report"},
+	"profile-measure": {"current", "candidate", "operator"},
+	"profile":         {"current", "candidate", "operator"},
+	"tracking":        {"current", "candidate", "operator"},
 }
 
 func readDocuments(ctx context.Context, mode string, paths []string) (documents, error) {
@@ -256,6 +258,8 @@ func generate(ctx context.Context, mode string, d documents, budget int) (p prop
 		return natProposal(d), nil
 	case "replay":
 		return profileProposal(ctx, documents{"current": d["current"], "candidate": d["candidate"], "operator": d["operator"]}, false, budget, d["report"]), nil
+	case "profile-measure":
+		return profileMeasurement(ctx, d, budget), nil
 	case "profile", "tracking":
 		return profileProposal(ctx, d, mode == "tracking", budget, nil), nil
 	default:

@@ -24,6 +24,7 @@ Usage: acl COMMAND [options] FILES...
   recheck      MODEL INPUTS... REPORT        Repeat a check and compare the full report
   recheck      -generation N [-namespace ID] backend CURRENT CANDIDATE OPERATOR RUNNING REPORT
                                              Reproduce the original exact or counter report
+  profile-measure CURRENT CANDIDATE OPERATOR Count both families per interface pair
   measure      CURRENT CANDIDATE OPERATOR    Check exact IPv4 volumes with AnTT
   diff         CURRENT CANDIDATE OPERATOR    Diagnostic changes and witnesses
   verify       CURRENT CANDIDATE OPERATOR    Check a policy change with AnTT (v2)
@@ -56,7 +57,7 @@ func run(ctx context.Context, args []string, out io.Writer) int {
 		}
 		return emit(map[string]string{"status": "UNKNOWN", "reason": err.Error()}, 2)
 	}
-	usage := errors.New("usage: acl help or acl recheck|measure|diff|verify|equivalent|remove|shadow|shadows|backend|profile|replay|execution|tracking|translation|routing|forwarding [-root DIR] [-budget N] FILES...")
+	usage := errors.New("usage: acl help or acl recheck|measure|diff|verify|equivalent|remove|shadow|shadows|backend|profile-measure|profile|replay|execution|tracking|translation|routing|forwarding [-root DIR] [-budget N] FILES...")
 	if len(args) == 1 {
 		switch args[0] {
 		case "version", "--version":
@@ -178,7 +179,7 @@ func run(ctx context.Context, args []string, out io.Writer) int {
 			return unknown(e)
 		}
 		return emit(json.RawMessage(a.Report()), 0)
-	case "profile", "replay", "tracking", "routing", "translation", "execution", "forwarding":
+	case "profile-measure", "profile", "replay", "tracking", "routing", "translation", "execution", "forwarding":
 		r, err := acl.Inspect(ctx, *root, args[0], fs.Args(), *budget)
 		if err != nil {
 			return unknown(err)

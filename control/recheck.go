@@ -105,7 +105,7 @@ func Recheck(ctx context.Context, root, mode string, paths []string, report stri
 			}
 			fresh, err = json.Marshal(result)
 		}
-	case "profile", "execution", "tracking", "translation", "routing", "forwarding":
+	case "profile-measure", "profile", "execution", "tracking", "translation", "routing", "forwarding":
 		result, e := Inspect(ctx, root, mode, paths, budget)
 		if e != nil {
 			return "", e
@@ -135,7 +135,7 @@ func Recheck(ctx context.Context, root, mode string, paths []string, report stri
 	if err := checkAnalysisModels(ctx, root, mode, got); err != nil {
 		return "", err
 	}
-	if mode == "measure" || mode == "shadows" {
+	if mode == "profile-measure" || mode == "measure" || mode == "shadows" {
 		return "MATCH", nil
 	}
 	return got["status"].(string), nil
@@ -222,6 +222,11 @@ func reportObject(mode string, data []byte) (object, error) {
 		return nil, err
 	}
 	switch mode {
+	case "profile-measure":
+		if _, status := m["status"]; status || m["schema"] != profileVolumes {
+			return nil, errors.New("expected a profile measurement without a verdict")
+		}
+		return m, nil
 	case "measure":
 		if _, status := m["status"]; status || m["schema"] != "ipv4-volumes/v1" {
 			return nil, errors.New("expected an IPv4 measurement without a verdict")

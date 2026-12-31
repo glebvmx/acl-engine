@@ -22,8 +22,10 @@ func (v *volumes) add(b box, w winners) {
 	old, next := allows(w[0]), allows(w[1])
 	sameIndex := w[0] == nil && w[1] == nil ||
 		w[0] != nil && w[1] != nil && w[0].index == w[1].index
-	bad := w.violations()
-	n := b.volume()
+	v.accumulate(b.volume(), old, next, sameIndex, w.violations())
+}
+
+func (v *volumes) accumulate(n *big.Int, old, next, sameIndex bool, bad [3]bool) {
 	for i, hit := range [...]bool{
 		next && !old, old && !next, bad[0], bad[1], bad[2],
 		old == next && !sameIndex, bad[0] || bad[1] || bad[2], bad[0] && bad[2],
@@ -94,17 +96,9 @@ submitted = record {
 		return proposal{}, err
 	}
 	link.WriteString("}\npub bound : ReadAs submitted policies\nbound = (refl, refl)\n")
-	counts, impact := object{}, object{}
+	counts, impact := totals.fields()
 	for i, pred := range volumePredicates {
 		value := totals[i].String()
-		switch {
-		case i < 2:
-			counts[pred] = value
-		case i < 2+len(reasons):
-			counts[reasons[i-2]] = value
-		default:
-			impact[pred] = value
-		}
 		fmt.Fprintf(&link, "pub count_%s : total %s (normalized submitted) tcp udp icmp ≡ %s\ncount_%s = refl\n", pred, pred, value, pred)
 		// Relate the checked number to direct membership in the IPv4 set.
 		fmt.Fprintf(&link, `pub size_%[1]s : cardinality (selected %[1]s (normalized submitted)) ≡ %[2]s
@@ -113,4 +107,20 @@ size_%[1]s = sym (checked_cardinality %[1]s (normalized submitted) tcp udp icmp 
 	}
 	info := object{"schema": "ipv4-volumes/v1", "counts": counts, "impact": impact, "leaves": p.leaves}
 	return proposal{info, proof.String(), link.String(), analysisDeps["measure"]}, nil
+}
+
+func (v *volumes) fields() (object, object) {
+	counts, impact := object{}, object{}
+	for i, pred := range volumePredicates {
+		value := v[i].String()
+		switch {
+		case i < 2:
+			counts[pred] = value
+		case i < 2+len(reasons):
+			counts[reasons[i-2]] = value
+		default:
+			impact[pred] = value
+		}
+	}
+	return counts, impact
 }

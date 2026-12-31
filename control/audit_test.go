@@ -15,13 +15,15 @@ import (
 // is acquired. The report is the only input available to Recheck here.
 func TestModelPreflight(t *testing.T) {
 	ctx := context.Background()
-	for _, mode := range []string{"verify", "measure", "profile", "execution", "tracking", "translation", "routing", "forwarding"} {
+	for _, mode := range []string{"verify", "measure", "profile-measure", "profile", "execution", "tracking", "translation", "routing", "forwarding"} {
 		modules := append([]string{"Spec", "Coverage"}, analysisDeps[mode]...)
 		r := object{"status": "PASS"}
 		switch mode {
 		case "verify":
 			r["schema"] = proofSchema
 			modules = append(modules, "Input", "PacketSets")
+		case "profile-measure":
+			r = object{"schema": profileVolumes}
 		case "measure":
 			r = object{"schema": "ipv4-volumes/v1"}
 		}

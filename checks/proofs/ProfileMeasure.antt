@@ -1,14 +1,14 @@
 -- SPDX-License-Identifier: Apache-2.0
 -- Projection is computed in AnTT from the original guarded entries.
 -- No predicate is removed, including mismatched protocols and families.
-from Prim.Native.Nat use ℕ, ◌+◌
-from std.Bool use true
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌
+from std.Bool use Bool, true
 from std.List use List, [], ◌∷◌
 from std.Path use refl, ◌≡◌
 from Rattle.rattle_net_acl.specs use Packet, Slot, slot, slot_first, slot_rules,
   predicates_ok, classify_slots, header_ok, evidence
 use Rattle.rattle_net_acl.specs.Mixed as mixed
-from Rattle.check_acl.crate.proofs.Interfaces use Context, matches_guard
+from Rattle.check_acl.crate.proofs.Interfaces use Context, matches_guard, pair, last
 from Rattle.check_acl.crate.proofs.Profile use
   Entry, Key, Policy, valid, entries_ok, winner, audit
 
@@ -48,3 +48,49 @@ agreement s c f p ok hp =
   let m = d s.management grind_qf hp in
   let g = d s.forbidden grind_qf hp in
   λ i. evidence (a i) (b i) (e i) (m i) (g i)
+
+-- The searcher submits applicability bits as well as the six trees.
+-- Check the bits even when the corresponding rules can never win.
+abbrev pub masks : Policy → Context → List (List Bool)
+masks s c =
+  let p = project s c in
+  mixed.mask p.current ∷ mixed.mask p.candidate ∷ mixed.mask p.exceptions ∷
+  mixed.mask p.management ∷ mixed.mask p.forbidden ∷ []
+
+pub record Result : Type 0 where
+  pub path : Context
+  pub family : ℕ
+  pub counts : mixed.Totals
+
+abbrev pub result : ℕ → ℕ → ℕ → mixed.Totals → Result
+result i o f n = record { path = pair i o; family = f; counts = n }
+
+abbrev pub Exact : Policy → ℕ → ℕ → Result → Result → Type 0
+Exact s i o a b =
+  let p = project s (pair i o) in
+  (a.path ≡ pair i o) × (a.family ≡ 4) × (b.path ≡ pair i o) × (b.family ≡ 6) ×
+  (mixed.sizes p 4 ≡ a.counts) × (mixed.sizes p 6 ≡ b.counts)
+
+pub measured : (s : Policy) (i o : ℕ) (x y : mixed.Trees) (a b : Result) →
+    a.path ≡ pair i o → a.family ≡ 4 → b.path ≡ pair i o → b.family ≡ 6 →
+    mixed.Certificate (project s (pair i o)) x y a.counts b.counts → Exact s i o a b
+measured s i o x y a b ca fa cb fb ok =
+  let eq = mixed.certify (project s (pair i o)) x y a.counts b.counts ok in
+  (ca, fa, cb, fb, eq.0, eq.1)
+
+-- Consume exactly two results per context in lexicographic slot order.
+-- Only the first ingress starts at egress 1, excluding (absent, absent).
+abbrev pub Columns : Policy → ℕ → ℕ → ℕ → List Result → Type 0
+Columns s i o n [] = n ≡ 0
+Columns s i o n (a ∷ []) = ⊥
+Columns s i o zero (a ∷ b ∷ rest) = ⊥
+Columns s i o (suc n) (a ∷ b ∷ rest) = Exact s i o a b × Columns s i (o + 1) n rest
+
+abbrev pub Lines : Policy → ℕ → ℕ → List (List Result) → Type 0
+Lines s i n [] = n ≡ 0
+Lines s i zero (r ∷ rs) = ⊥
+Lines s i (suc n) (r ∷ rs) = Columns s i 0 (last s.zones + 1) r × Lines s (i + 1) n rs
+
+abbrev pub Grid : Policy → List (List Result) → Type 0
+Grid s [] = ⊥
+Grid s (r ∷ rs) = (valid s ≡ true) × Columns s 0 1 (last s.zones) r × Lines s 1 (last s.zones) rs

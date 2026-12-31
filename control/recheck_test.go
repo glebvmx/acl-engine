@@ -11,7 +11,7 @@ import (
 )
 
 func TestRecheckDrift(t *testing.T) {
-	for _, mode := range []string{"measure", "verify", "profile", "execution", "tracking", "translation", "routing", "forwarding", "equivalent", "shadow", "shadows", "remove"} {
+	for _, mode := range []string{"measure", "verify", "profile-measure", "profile", "execution", "tracking", "translation", "routing", "forwarding", "equivalent", "shadow", "shadows", "remove"} {
 		t.Run(mode, func(t *testing.T) {
 			dir := t.TempDir()
 			keys := strings.Fields("current candidate operator")

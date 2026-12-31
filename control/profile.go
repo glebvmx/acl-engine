@@ -25,6 +25,7 @@ type forest struct {
 	sample flow
 	wins   [5]*entry
 	bad    []string
+	totals *volumes // non-nil only for complete measurements
 }
 
 func (p *forest) charge(n int) {
@@ -86,7 +87,11 @@ func (p *forest) visit(g groups, b region) string {
 		r := p.wins[k]
 		require((r == nil && len(rows) == 0) || (r != nil && len(rows) > 0 && r.index == rows[0].index), "profile replay mismatch")
 	}
-	p.bad = violations(p.wins)
+	if p.totals != nil {
+		p.totals.addRegion(b, p.wins)
+	} else {
+		p.bad = violations(p.wins)
+	}
 	return "leaf"
 }
 func through(typ string, terms []string) string {
@@ -96,6 +101,30 @@ func through(typ string, terms []string) string {
 	}
 	return s
 }
+func (p *forest) roots(i, o, f int) [3]string {
+	trees := [3]string{"leaf", "leaf", "leaf"}
+	if i+o != 0 {
+		for k, proto := range protocolsFor(f) {
+			p.charge(p.all.cost())
+			p.sample = flow{i: i, o: o, f: f, proto: proto}
+			sub := p.all.filter(func(r entry) bool { return r.family == f && r.proto == proto && r.applies(p.v, i, o) })
+			width, port := 32, 16
+			if f == 6 {
+				width = 128
+			}
+			if k == 2 {
+				port = 0
+			}
+			ip, pt := span{num(0), pow(width)}, span{num(0), pow(port)}
+			trees[k] = p.visit(sub, region{ip, ip, pt, pt})
+			if len(p.bad) > 0 {
+				return trees
+			}
+		}
+	}
+	return trees
+}
+
 func (p *forest) certify(name, pre string) string {
 	var out strings.Builder
 	var rows []string
@@ -108,25 +137,9 @@ func (p *forest) certify(name, pre string) string {
 			fmt := format("%s : Cell %s %d %d\n%s = cell %s %d %d", key, name, i, o, key, name, i, o)
 			out.WriteString(fmt)
 			for _, f := range []int{4, 6} {
-				trees := [3]string{"leaf", "leaf", "leaf"}
-				if i+o != 0 {
-					for k, proto := range protocolsFor(f) {
-						p.charge(p.all.cost())
-						p.sample = flow{i: i, o: o, f: f, proto: proto}
-						sub := p.all.filter(func(r entry) bool { return r.family == f && r.proto == proto && r.applies(p.v, i, o) })
-						width, port := 32, 16
-						if f == 6 {
-							width = 128
-						}
-						if k == 2 {
-							port = 0
-						}
-						ip, pt := span{num(0), pow(width)}, span{num(0), pow(port)}
-						trees[k] = p.visit(sub, region{ip, ip, pt, pt})
-						if len(p.bad) > 0 {
-							return p.refute(name, false)
-						}
-					}
+				trees := p.roots(i, o, f)
+				if len(p.bad) > 0 {
+					return p.refute(name, false)
 				}
 				out.WriteString(format(" (record { tcp = %s; udp = %s; icmp = %s })", trees[0], trees[1], trees[2]))
 			}
