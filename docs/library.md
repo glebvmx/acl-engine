@@ -4,6 +4,8 @@ This guide covers the standalone classification library. For the complete Rattle
 
 The public target is `@rattle_net_acl//:rattle_net_acl`. It contains the [Rattle implementation](../src/lib.rt), [AnTT specification](../specs/Lib.antt) and [proofs](../proofs/Lib.antt). Its only Bazel module dependency is Rattle. The library takes packet fields and borrowed slices of rules. It does not open files, parse firewall commands, configure networking or call a service.
 
+For planned API changes and compatibility checks, see the [Core 0.0.3 roadmap](core-roadmap-v0.0.3.md). The current installation instructions use 0.0.2.
+
 ## Install version 0.0.2
 
 Pin the [standalone release asset](https://github.com/glebvmx/rattle-acl-engine/releases/download/v0.0.2/rattle_net_acl-0.0.2.tar.gz) in the root module's `MODULE.bazel`. Supply the [pinned Rattle toolchain](verification.md#verify-locally) separately. The asset matches the [archive in Git](../dist/rattle_net_acl-0.0.2.tar.gz). Engine versions [0.0.3](release-v0.0.3.md), [0.0.4](release-v0.0.4.md) and [0.0.5](release-v0.0.5.md) use this core.

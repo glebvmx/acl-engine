@@ -2,6 +2,8 @@
 
 [Project](README.md) · [Verification guide](docs/verification.md) · [Contributing](CONTRIBUTING.md)
 
+The [Core 0.0.3 plan](docs/core-roadmap-v0.0.3.md) covers mixed IPv4 and IPv6 classification, checked IPv4 comparison and shadow evidence, and a family-aware index. The [adoption order](docs/core-roadmap-v0.0.3.md#version-and-adoption-order) keeps Engine 0.0.17 on Core 0.0.2.
+
 [**Engine 0.0.17**](docs/roadmap-v0.0.17.md) · [Evidence and limits](docs/review-v0.0.17.md). Diagnostic comparison skips unreachable cuts in all five IPv4 lists. Two 128-rule examples that exhausted ten million units now take 537 and 643 units.
 
 [**Engine 0.0.16**](docs/roadmap-v0.0.16.md) · [Evidence and limits](docs/review-v0.0.16.md). Shadow analysis can skip hidden rules after checking three or four fields together. AnTT checks the full ranked route table. Consuming an approval now includes a second read of the live inputs.
