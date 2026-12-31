@@ -20,6 +20,7 @@ func TestReleaseArchives(t *testing.T) {
 		{"0.0.1", "bffc0ee6dc6ca6620b93f4eabcf16099140f09e2", "fd720a3327b4cd134d330cf920749de150dc5b455adc70d8fdc2ff1ae7ec2431"},
 		{"0.0.2", "3e5ce44cfa3b76551d0a9ccc4a892a7411c74c9d", "8738a584b22b9077d59ccbe0b8c04f67481fe67a147facd7d8fc88274c47f805"},
 		{"0.0.3", "990e8e9cf67e83b5d96d250f111719881d3e3899", "c57d8b3afa9e30557e49ab9dfbb4a1b63fe3c9818393379f17535da0a685b341"},
+		{"0.0.4", "0487534e1c60e1ad36fbc0f8a9288d3ac9ab7003", "4d4875b800f8d975b270fb20889f3802eb85678efed7080eeed56b20c7bd16a7"},
 	} {
 		name := "rattle_net_acl-" + r.version
 		raw, err := os.ReadFile("../dist/" + name + ".tar.gz")
@@ -36,8 +37,11 @@ func TestReleaseArchives(t *testing.T) {
 			return out
 		}
 		files := []string{"BUILD.bazel", "LICENSE", "MODULE.bazel", "proofs/Indexed.antt", "proofs/Invariants.antt", "proofs/Lib.antt", "specs/Lib.antt", "src/lib.rt"}
-		if r.version == "0.0.3" {
+		if r.version == "0.0.3" || r.version == "0.0.4" {
 			files = append(files, "specs/Coverage.antt", "specs/PacketSets.antt", "specs/Shadow.antt")
+			if r.version == "0.0.4" {
+				files = append(files, "specs/Measure.antt", "specs/Mixed.antt")
+			}
 			slices.Sort(files)
 		}
 		// Installed archives also work in checkouts without the original history.
