@@ -2,6 +2,8 @@
 
 [Project](README.md) · [Verification guide](docs/verification.md) · [Contributing](CONTRIBUTING.md)
 
+[**Engine 0.0.16**](docs/roadmap-v0.0.16.md) · [Evidence and limits](docs/review-v0.0.16.md). Shadow analysis can skip hidden rules after checking three or four fields together. AnTT checks the full ranked route table. Consuming an approval now includes a second read of the live inputs.
+
 [**Engine 0.0.15**](docs/roadmap-v0.0.15.md) · [Evidence and limits](docs/review-v0.0.15.md). Shadow checks cover all six pairs of TCP and UDP fields. AnTT checks explicit chain schedules and branches. Live verification rereads its inputs after proof checking.
 
 [**Engine 0.0.14**](docs/roadmap-v0.0.14.md) · [Evidence and limits](docs/review-v0.0.14.md). Shadow analysis can combine an address range with a port range. AnTT checks ordered packet predicates. Live approvals cover both recheck source files.

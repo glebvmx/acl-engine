@@ -176,6 +176,17 @@ awk -v start="=== RUN   $child" '
 if check "$dir/late-child" >"$dir/error"; then echo "Accepted start after family PASS" >&2; exit 1; fi
 grep -Fxq "Out-of-order RUN for $child" "$dir/error"
 
+# Keep both sequences identical but reopen a completed sibling subtree.
+child=TestChoiceBinding/forwarding/swap
+awk -v child="$child" -v sibling=TestChoiceBinding/translation '
+    $3 == child { held[$2] = $0; next }
+    { print }
+    $3 == sibling && $2 in held { print held[$2]; n++ }
+    END { if (n != 2) exit 1 }
+' "$dir/full" >"$dir/reopened"
+if check "$dir/reopened" >"$dir/error"; then echo "Accepted reopened sibling" >&2; exit 1; fi
+grep -Fxq "Out-of-order RUN for $child" "$dir/error"
+
 # Preserve parent order but exchange two sibling starts or results.
 for pair in TestTraffic/live-exact,live-counters TestRecoveryConsumer/power-cut/after-sync,before-readback TestRecheckLiveCLI/drift-PASS,drift-FAIL; do
     a=${pair%,*}

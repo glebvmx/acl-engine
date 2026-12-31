@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -423,6 +424,9 @@ func (g *grant) consume(ctx context.Context, live LiveFiles, namespace uint64, r
 	if e != nil {
 		return nil, e
 	}
+	// Keep the exact input digests, including the refreshed listing, before
+	// substituting the verified digest for report comparison.
+	captured := maps.Clone(state["input_sha256"].(object))
 	if g.counters != nil {
 		hashes := state["input_sha256"].(object)
 		*audit = CounterAudit{g.counters.raw, hashes["running"].(string)}
@@ -448,6 +452,13 @@ func (g *grant) consume(ctx context.Context, live LiveFiles, namespace uint64, r
 	}
 	if e = evidenceOK(ctx, g.root, g.ids); e != nil {
 		return nil, e
+	}
+	_, _, after, e := live.capture(ctx)
+	if e != nil {
+		return nil, e
+	}
+	if !maps.Equal(captured, after["input_sha256"].(object)) {
+		return nil, errors.New("stale approval")
 	}
 	if e = g.check(); e != nil {
 		return nil, e

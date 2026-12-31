@@ -155,10 +155,13 @@ func compareTracked(ctx context.Context, all policies, budget int, m *traversalM
 	return compareCells(ctx, all, budget, m, nil)
 }
 
-const shadowRectangleLimit = 32
+const (
+	shadowRectangleLimit = 32
+	shadowSplitLimit     = 63
+)
 
-// Prefer a complete one-axis cover. Otherwise try a bounded two-axis
-// cover before falling back to the full shadow traversal.
+// Prefer a complete one-axis cover, then a bounded two-axis cover.
+// Only TCP and UDP can need a search over more than two axes.
 func shadowAxisPrefix(rules []rule, bounds box) []rule {
 	var positions []int
 	// Sort only the positions of rules spanning the cell on every other
@@ -232,7 +235,50 @@ func shadowAxisPrefix(rules []rule, bounds box) []rule {
 			}
 		}
 	}
+	// A successful pair has already shortened the list to fit the probe.
+	if dimensions == 4 && len(rules) > len(probe) {
+		if n := shadowVolumePrefix(probe, bounds); n > 0 {
+			return rules[:n]
+		}
+	}
 	return rules
+}
+
+// The first winner at the lower corner must be retained. It either
+// covers the whole cell or has an upper edge strictly inside it.
+// Share 63 splits across both branches, at most 127 visits of 32 rules.
+// A gap or an exhausted probe leaves the full traversal intact.
+func shadowVolumePrefix(probe []rule, bounds box) int {
+	left, prefix := shadowSplitLimit, 0
+	var covered func(box) bool
+	covered = func(cell box) bool {
+		corner := cell.corner()
+		for i, r := range probe {
+			if !r.bounds.contains(corner) {
+				continue
+			}
+			for axis, span := range r.bounds {
+				if span.end >= cell[axis].end {
+					continue
+				}
+				if left == 0 {
+					return false
+				}
+				left--
+				lower := cell
+				lower[axis].end = span.end
+				cell[axis].lo = span.end
+				return covered(lower) && covered(cell)
+			}
+			prefix = max(prefix, i+1)
+			return true
+		}
+		return false
+	}
+	if !covered(bounds) {
+		return 0
+	}
+	return prefix
 }
 
 // Only the whole-list shadow checker asks for a candidate packet per

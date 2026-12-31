@@ -109,7 +109,7 @@ denied = deny_forward snapshot snapshot_table snapshot_choices refl
 		symbols = "denied, witness, context"
 		conclusion = bad.refute("submitted_"+label, true) + "pub refused : Protected submitted submitted_table submitted_choices → ⊥\nrefused = denied\n"
 	}
-	link := forwardingImports + "from Rattle.check_acl.crate.proofs.Certificate use snapshot, snapshot_hashes, snapshot_new_links, snapshot_new_zones, snapshot_choices, snapshot_table, snapshot_source, snapshot_network_hashes, " + symbols + "\n"
+	link := forwardingImports + rankImports + "from Rattle.check_acl.crate.proofs.Certificate use snapshot, snapshot_hashes, snapshot_new_links, snapshot_new_zones, snapshot_choices, snapshot_table, snapshot_source, snapshot_network_hashes, " + symbols + "\n"
 	link += forwardModel(d, "submitted") + equalities("submitted", "snapshot", "", "_hashes", "_new_links", "_new_zones", "_choices", "_table", "_source", "_network_hashes")
 	link += bindPolicyInputs(v, d, true)
 	link += bindChoices(v, d["bindings"])
@@ -120,6 +120,6 @@ pub forward_optimal : optimal_legs original_leg submitted_table submitted_source
 forward_optimal = refl
 pub return_optimal : optimal_legs return_leg submitted_table submitted_source submitted_choices ≡ true
 return_optimal = refl
-` + conclusion
+` + rankBinding + conclusion
 	return proposal{info, claim, link, analysisDeps["forwarding"]}
 }

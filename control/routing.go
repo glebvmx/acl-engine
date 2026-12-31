@@ -100,6 +100,25 @@ func parseRoutes(v inventory, raw []byte) routeTable {
 	return sourceRoutes(v, raw).ranked()
 }
 
+const rankImports = `from native.Bool use eqb, leb, ltb
+from std.Bool use cond
+`
+
+// Reconstruct the entire ranked table from the declared rows in AnTT.
+// Insert each earlier row before ties in the already ranked suffix so
+// that equal lengths and metrics retain source order, even across families.
+const rankBinding = `abbrev insert_route : Route → List Route → List Route
+insert_route r [] = r ∷ []
+insert_route r (s ∷ ss) =
+  let first = cond (eqb r.length s.length) (leb r.metric s.metric) (ltb s.length r.length) in
+  cond first (r ∷ s ∷ ss) (s ∷ insert_route r ss)
+abbrev rank_routes : List Route → List Route
+rank_routes [] = []
+rank_routes (r ∷ rs) = insert_route r (rank_routes rs)
+pub ranked_complete : submitted_table ≡ rank_routes declared_rows
+ranked_complete = refl
+`
+
 // Both normalized tables use sourceRoutes, which removes down next hops.
 // Re-read the validated snapshot in file order and let AnTT filter each
 // original via list before comparing all source rows, including unused ones.
@@ -231,7 +250,7 @@ denied = reject_path policy policy_flow policy_table context.outgoing on_route r
 	inv, views := networkPolicies(d, false)
 	source := sourceRoutes(inv, d["routes"])
 	submitted := routeQuery(inv, d, source.generation)
-	link := routeImports + "from Rattle.check_acl.crate.proofs.Certificate use policy, policy_links, policy_zones, policy_table, policy_flow, policy_hashes, " + symbols + "\n"
+	link := routeImports + rankImports + "from Rattle.check_acl.crate.proofs.Certificate use policy, policy_links, policy_zones, policy_table, policy_flow, policy_hashes, " + symbols + "\n"
 	link += routingModel(d, "submitted", inv, views[0], source.ranked(), submitted)
 	link += equalities("submitted", "policy", "", "_links", "_zones", "_table", "_flow", "_hashes")
 	link += format("abbrev source_rows : List Route\nsource_rows = %s\npub original_row : picked submitted_flow submitted_table ≡ at_position %d source_rows\noriginal_row = refl\n", source.term(), selected.index)
@@ -240,6 +259,7 @@ denied = reject_path policy policy_flow policy_table context.outgoing on_route r
 	link += bindRouteOutputs(inv, d["routes"], "source_rows")
 	link += bindRouteQuery(inv, d["query"])
 	link += "pub ingress_up : occurs submitted_flow.input active_links ≡ true\ningress_up = refl\n"
+	link += rankBinding
 	link += modelConclusion(bad, "Preserves submitted submitted_flow submitted_table")
 	result := object{"schema": "routing/v1", "status": failed(bad != nil), "violations": badDetails(bad), "generation": generation, "skipped_down": skipped, "route_index": selected.index, "prefix": selected.net.String(), "metric": selected.metric, "ingress": v.label(f.i), "paths": paths, "violating_output": violating}
 	return proposal{result, proof, link, analysisDeps["routing"]}

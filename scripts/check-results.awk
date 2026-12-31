@@ -27,7 +27,7 @@ NR == FNR {
         print "Unexpected or malformed RUN for " $3; failed = 1
         next
     }
-    split($3, parts, "/")
+    level = split($3, parts, "/")
     owner = (parts[1] in cmd) ? 2 : 1
     if (owner != packages + 1 || $3 in started || $3 in seen) {
         print "Misplaced or duplicate RUN for " $3
@@ -36,10 +36,13 @@ NR == FNR {
     # Serial Go -v emits all starts in a test family before its results.
     parent = $3
     if (!sub(/\/[^/]+$/, "", parent)) current = $3
-    else if (current != parts[1] || current in seen || !(parent in started) || parent in seen) {
+    else if (current in seen || level > previous + 1 || active[level-1] != parent) {
         print "Out-of-order RUN for " $3
         failed = 1
     }
+    # Serial subtests cannot return to a sibling that already finished.
+    active[level] = $3
+    previous = level
     started[$3] = ++runs
 }
 /^ *--- PASS:/ {

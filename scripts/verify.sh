@@ -32,9 +32,9 @@ run_control() (
     unset ACL_RECOVERY_ROLE
     go vet ./... || exit 1
     # The CLI and library both exercise the same exclusive proof workspace.
-    # Hundreds of serial checks can take over 20 minutes on a shared host.
+    # The serial control tests can take over 40 minutes on a shared host.
     # This package timeout leaves each proof's 90-second deadline intact.
-    go test -p 1 -timeout=40m -count=1 -v "$@" ./...
+    go test -p 1 -timeout=75m -count=1 -v "$@" ./...
 )
 require_guest() {
     ACL_QEMU=${ACL_QEMU:-$(command -v qemu-system-x86_64 || true)}

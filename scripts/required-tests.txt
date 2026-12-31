@@ -46,6 +46,11 @@ TestChoicePayloadBinding/forwarding
 TestChoicePayloadBinding/translation
 TestCompilerProvenance
 TestConflictingObligations
+TestConsumeInputDrift
+TestConsumeInputDrift/counters-operator
+TestConsumeInputDrift/counters-running
+TestConsumeInputDrift/exact-candidate
+TestConsumeInputDrift/exact-current
 TestCounterApproval
 TestCounterApproval/bytes_decrease
 TestCounterApproval/candidate
@@ -247,6 +252,12 @@ TestProofWorkspaceLock/fifo-reader
 TestProofWorkspaceLock/hardlink
 TestProofWorkspaceLock/linked-workspace
 TestProofWorkspaceLock/symlink
+TestRankedReverseLimit
+TestRankedSource
+TestRankedSource/alter-default
+TestRankedSource/duplicate-local
+TestRankedSource/omit-backup
+TestRankedSource/swap-tie
 TestReadbackFence
 TestReadbackFence/alteredGuard
 TestReadbackFence/checkpoint
@@ -396,6 +407,12 @@ TestShadowTail
 TestShadowUnion
 TestShadowUnion/covered-128
 TestShadowUnion/gap-128
+TestShadowVolumeBounds
+TestShadowVolumeGrid
+TestShadowVolumeSplitLimit
+TestShadowVolumeUnion
+TestShadowVolumeUnion/four
+TestShadowVolumeUnion/three
 TestSharedClassifier
 TestSingleWriter
 TestSmallEnumeration

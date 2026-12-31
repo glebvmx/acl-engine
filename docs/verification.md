@@ -261,7 +261,7 @@ The theorem `ipv4_match` establishes equality with the existing IPv4 matching pr
 
 Use Linux x86-64, Go 1.22 or newer, Bazel 9.3.1, a populated Bazel dependency cache and [the pinned Rattle revision](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56) at `3237c1496bb7566637d2bacf51c67d8c984d4e56`. Set `RATTLE_ROOT` to the absolute path of the directory with Rattle's `MODULE.bazel` and prebuilt `build/rattle`. The verification script checks the source revision and the exact SHA-256 of the prebuilt compiler. It disables repository downloads and takes an exclusive lock for this workspace.
 
-Engine 0.0.15 uses the offline control A build of Rattle. Its `build/rattle` must have SHA-256 `d1f3a4fe775e090cf5aea9930d5a35e694679372661772f3e90e0321d9f6937f`. Matching the source revision alone is insufficient. Use a separate checkout to reproduce older engine results. The engine source distribution does not include the compiler. A change of toolchain requires fresh verification and new live approvals.
+Engine 0.0.16 uses the offline control A build of Rattle. Its `build/rattle` must have SHA-256 `d1f3a4fe775e090cf5aea9930d5a35e694679372661772f3e90e0321d9f6937f`. Matching the source revision alone is insufficient. Use a separate checkout to reproduce older engine results. The engine source distribution does not include the compiler. A change of toolchain requires fresh verification and new live approvals.
 
 ```sh
 export RATTLE_ROOT=/path/to/rattle/rattle
@@ -269,6 +269,8 @@ export RATTLE_ROOT=/path/to/rattle/rattle
 ./scripts/verify.sh --go
 ./scripts/verify.sh --netns
 ```
+
+Go runs the two packages serially with a 75-minute timeout per package. Individual proof checks retain their 90-second deadline. A package timeout fails the run even if all earlier checks passed.
 
 The first verification run checks the library contracts, theorems and typing evidence and runs a linked consumer with 67 checks. A second consumer encodes four decisions in its exit status. The script checks both executables against their Rattle verdicts. A negative control must fail to prove that an empty policy permits a TCP packet. Its expected diagnostic is in `.work/negative.log`. A [false index claim](../scripts/reject_index.rt) must fail when it treats the first match in a suffix as rule zero. A [borrow check](../scripts/reject_mutation.rt) must fail specifically at the assignment to a borrowed rule before the next prepared lookup. See `.work/negative_mutation.log`.
 
@@ -282,7 +284,7 @@ The default and `--netns` modes build an [external Rattle consumer](library.md) 
 
 The extended kernel fixtures need veth, IPIP, IPv6, conntrack and NAT support in disposable namespaces. They include a router and two endpoints, route withdrawals and the [single-use backend matrix](backend.md). These requirements apply to the test environment only.
 
-The [0.0.15 checks](review-v0.0.15.md) require 433 named results, including 152 top-level tests, in the full Go log. [The log checker](../scripts/check-results.sh) derives the owning package from the test sources and requires exactly one host `=== RUN` for each named result followed by its `--- PASS` at the expected depth before that package's summary. In the serial log a parent starts before its children, and its result precedes their indented results. No descendant may start after the top-level result. Required host results must follow the observed start order, including siblings. The checker rejects unlisted host starts and results, reversed order, duplicates and missing host lines even if a guest printed the same name. Portable CI exercises the parser and the `--go` entry point on synthetic logs, including a successful package summary with the entire guest subtree missing. Only the full suite exercises the namespace and guest fixtures.
+The [0.0.16 checks](review-v0.0.16.md) require 450 named results, including 159 top-level tests, in the full Go log. [The log checker](../scripts/check-results.sh) derives the owning package from the test sources and requires exactly one host `=== RUN` for each named result followed by its `--- PASS` at the expected depth before that package's summary. In the serial log a parent starts before its children, and its result precedes their indented results. No descendant may start after the top-level result. Moving to a sibling closes the previous branch, even if the start and result sequences still agree. Required host results must follow the observed start order, including siblings. The checker rejects unlisted host starts and results, reversed order, duplicates and missing host lines even if a guest printed the same name. Portable CI exercises the parser and the `--go` entry point on synthetic logs, including a successful package summary with the entire guest subtree missing. Only the full suite exercises the namespace and guest fixtures.
 
 Use a trusted, single-writer checkout. The suite checks fixed output paths and lock files for links, special files and unexpected owners before use. A rejected workspace entry stops the suite with exit 73. Verification requires a fresh successful result for the intended inputs.
 
