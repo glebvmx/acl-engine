@@ -2,6 +2,8 @@
 pub mod Coverage
 pub mod PacketSets
 pub mod Shadow
+pub mod Measure
+pub mod Mixed
 from Prim.Native.Nat use ℕ, ◌+◌, ◌/◌, ◌^◌, ◌-◌, ◌≤◌
 from std.Path use ◌≡◌, refl, ap, ◌∙◌
 from native.Bool use eqb, leb, ltb
@@ -316,3 +318,27 @@ change a = cond a.valid
     (cond a.candidate.permit (cond (same_index a.previous.index a.candidate.index) 0 3) 2)
     (cond a.candidate.permit 1 (cond (same_index a.previous.index a.candidate.index) 0 3)))
   4
+
+pub record Slot : Type 0 where
+  pub enabled : Bool
+  pub predicate : Predicate
+
+abbrev pub slot : Bool → Predicate → Slot
+slot e r = record { enabled = e; predicate = r }
+
+abbrev pub slot_rules : List Slot → List Predicate
+slot_rules [] = []
+slot_rules (s ∷ ss) = s.predicate ∷ slot_rules ss
+
+abbrev pub slot_first : Header → ℕ → List Slot → Decision
+slot_first _ _ [] = record { valid = true; permit = false; index = none }
+slot_first h i (s ∷ ss) = cond (s.enabled && hit h s.predicate)
+  (record { valid = true; permit = s.predicate.rule.permit; index = some i })
+  (slot_first h (i + 1) ss)
+
+abbrev pub classify_slots : Header → List Slot → Decision
+classify_slots h a = cond (header_ok h && predicates_ok (slot_rules a)) (slot_first h 0 a) reject
+
+abbrev pub audit_slots : Header → List Slot → List Slot → List Slot → List Slot → List Slot → Audit
+audit_slots h a b e m f = evidence (classify_slots h a) (classify_slots h b)
+  (classify_slots h e) (classify_slots h m) (classify_slots h f)

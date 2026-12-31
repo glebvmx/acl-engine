@@ -231,8 +231,8 @@ func componentsAt(ctx context.Context, root, base string) (object, error) {
 	}
 	files := []string{"specs/Lib.antt", "proofs/Lib.antt", "proofs/Indexed.antt", "proofs/Invariants.antt",
 		".bazelrc", ".bazelversion", "scripts/toolchain.sh", "src/lib.rt", "BUILD.bazel", "MODULE.bazel", "control/go.mod"}
-	// Core imports Shadow even when a live proof needs no shadow labels.
-	for _, name := range append([]string{"Coverage", "Shadow"}, backendModules...) {
+	// Bind all imported Core sources, including offline analyses.
+	for _, name := range append([]string{"Coverage", "Shadow", "Measure", "Mixed"}, backendModules...) {
 		files = append(files, modelPath("", name))
 	}
 	// RecheckLive and reportObject interpret the same evidence as the

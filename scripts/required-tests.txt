@@ -51,6 +51,7 @@ TestConsumeInputDrift/counters-operator
 TestConsumeInputDrift/counters-running
 TestConsumeInputDrift/exact-candidate
 TestConsumeInputDrift/exact-current
+TestCoreWindows
 TestCounterApproval
 TestCounterApproval/bytes_decrease
 TestCounterApproval/candidate
@@ -156,6 +157,8 @@ TestLiveProofDrift/exact-current
 TestLiveRecheckInputs
 TestLiveRecheckInputs/counters
 TestLiveRecheckInputs/exact
+TestLiveRecheckInputs/measure
+TestLiveRecheckInputs/mixed
 TestLiveRecheckInputs/shadow-counters
 TestLiveRecheckInputs/shadow-exact
 TestLiveRejection

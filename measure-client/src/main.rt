@@ -1,0 +1,28 @@
+// SPDX-License-Identifier: Apache-2.0
+#![total]
+use rattle_net_acl::{Header, Predicate, Slot, classify_slots, audit_slots};
+
+fn main() -> u8
+    ensures { result ≡ 70 }
+{
+    let p = Header { family: 4, fragment: false, src: 0, dst: 0, protocol: 6, sport: 0, dport: 0 };
+    let rows = [
+        Slot { enabled: false, predicate: Predicate { family: 4, src: 0, src_prefix: 0, dst: 0, dst_prefix: 0,
+            protocol: 6, sport_lo: 0, sport_hi: 65535, dport_lo: 0, dport_hi: 65535, permit: false } },
+        Slot { enabled: true, predicate: Predicate { family: 4, src: 0, src_prefix: 0, dst: 0, dst_prefix: 0,
+            protocol: 6, sport_lo: 0, sport_hi: 65535, dport_lo: 0, dport_hi: 65535, permit: true } },
+    ];
+    let a = audit_slots(&p, &[], &rows, &rows, &[], &rows);
+    if !a.valid || a.unauthorized || !a.isolation_violation || !a.candidate.permit { return 1; }
+    match a.candidate.index { Some(i) => if i != 1 { return 2; }, None => return 3, }
+    let bad = [
+        Slot { enabled: true, predicate: Predicate { family: 4, src: 0, src_prefix: 0, dst: 0, dst_prefix: 0,
+            protocol: 6, sport_lo: 0, sport_hi: 65535, dport_lo: 0, dport_hi: 65535, permit: false } },
+        Slot { enabled: false, predicate: Predicate { family: 6, src: 0, src_prefix: 0, dst: 0, dst_prefix: 129,
+            protocol: 17, sport_lo: 0, sport_hi: 65535, dport_lo: 0, dport_hi: 65535, permit: true } },
+    ];
+    if classify_slots(&p, &bad).valid { return 4; }
+    let empty = classify_slots(&p, &[]);
+    if !empty.valid || empty.permit || empty.index.is_some() { return 5; }
+    70
+}

@@ -1,11 +1,12 @@
 -- SPDX-License-Identifier: Apache-2.0
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 pub use Rattle.rattle_net_acl.specs.Coverage as Coverage
-pub mod Measure
+pub use Rattle.rattle_net_acl.specs.Measure as Measure
 pub mod Domain
 pub mod Network
 pub mod Interfaces
 pub mod Profile
+pub mod ProfileMeasure
 pub mod Execution
 pub mod Tracking
 pub mod Translation

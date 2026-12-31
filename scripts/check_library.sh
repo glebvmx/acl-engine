@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
 # Run from verify.sh after toolchain.sh has verified the compiler.
-# A single directory argument checks the downloaded 0.0.3 package in isolation.
+# A single directory argument checks the downloaded 0.0.4 package in isolation.
 # --local checks the consumer against the two local checkouts only.
 set -euo pipefail
 : "${RATTLE_ROOT:?}" "${USE_BAZEL_VERSION:?}"
@@ -65,6 +65,24 @@ verify_rejections() {
     echo "Rejected wrong winner, region, position, shortened prefix and borrowed mutation"
 }
 
+use_measure_client() {
+    cp measure-client/src/main.rt "$tmp/client/src/"
+    cp measure-client/proofs/* "$tmp/client/proofs/"
+}
+
+reject_measurements() {
+    local log="$tmp/false-measurements.log" goal
+    cat measure-client/reject.antt >> "$tmp/client/proofs/Claims.antt"
+    if compile_consumer "$@" >"$log" 2>&1; then exit 1; fi
+    for goal in wrong_unit swapped short_mask long_mask hidden_winner missing_cut invalid_suffix outside singleton missing_root; do
+        grep -Fq "$goal =" "$log" || { cut -c1-180 "$log" | tail -65; exit 1; }
+    done
+    # Swapping unequal totals produces two distinct failed equalities.
+    grep -Fq 'found 11 errors' "$log"
+    use_measure_client
+    echo 'Rejected false totals, masks, partitions, roots and invalid disabled rules'
+}
+
 verify_checkout() {
     # Exercise the published template exactly as a sibling client would use it.
     mkdir "$tmp/rattle"
@@ -74,8 +92,11 @@ verify_checkout() {
     verify_consumer
     use_core_client
     verify_consumer
-    cp "$tmp/client/bazel-bin/consumer.verdict" "$tmp/local.verdict"
     verify_rejections
+    use_measure_client
+    verify_consumer
+    cp "$tmp/client/bazel-bin/consumer.verdict" "$tmp/measure.verdict"
+    reject_measurements
     rm "$tmp/client/proofs/Claims.antt"
     cp wire/proofs/Lib.antt "$tmp/client/proofs/"
     cp wire/src/main.rt "$tmp/client/src/"
@@ -144,25 +165,28 @@ if (( $# == 0 )); then
     cat >"$tmp/client/MODULE.bazel" <<'MODULE'
 module(name = "acl_client")
 bazel_dep(name = "rattle")
-bazel_dep(name = "rattle_net_acl", version = "0.0.3")
+bazel_dep(name = "rattle_net_acl", version = "0.0.4")
 local_path_override(module_name = "rattle_net_acl", path = "../library")
 MODULE
     verify_consumer --override_module="rattle=$RATTLE_ROOT"
     echo 'Standalone Rattle module passed the external consumer check'
 fi
 
+if (( $# == 0 )); then
+    use_core_client
+    verify_package 0.0.3 \
+        c57d8b3afa9e30557e49ab9dfbb4a1b63fe3c9818393379f17535da0a685b341 \
+        xX2LOvqeMFV+Saud+7Shtj/jyYGDkzefF1NdoKaFs0E= \
+        https://github.com/glebvmx/rattle-acl-engine/releases/download/core-v0.0.3
+    verify_rejections --override_module="rattle=$RATTLE_ROOT" --distdir="$dist"
+fi
+
 # No sibling checkout, generated lockfile or Bazel output from the source run.
 mv "$tmp/client" "$tmp/old-client"
 mkdir -p "$tmp/client/src" "$tmp/client/proofs"
 cp "$tmp/old-client/BUILD.bazel" "$tmp/client/"
-use_core_client
+use_measure_client
 cache="$tmp/output"
-verify_package 0.0.3 \
-    c57d8b3afa9e30557e49ab9dfbb4a1b63fe3c9818393379f17535da0a685b341 \
-    xX2LOvqeMFV+Saud+7Shtj/jyYGDkzefF1NdoKaFs0E= \
-    https://raw.githubusercontent.com/glebvmx/rattle-acl-engine/0ba36a73cd7c0f0c22d4180f1f53492029534204/dist
-if (( $# == 0 )); then
-    cmp "$tmp/local.verdict" "$tmp/client/bazel-bin/consumer.verdict"
-    echo 'Core 0.0.3 checkout and package verdicts match'
-fi
-verify_rejections --override_module="rattle=$RATTLE_ROOT" --distdir="$dist"
+# The candidate pin is added only after the checkout client passes.
+echo 'Core 0.0.4 archive has not been pinned yet' >&2
+exit 1

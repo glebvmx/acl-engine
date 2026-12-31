@@ -1,0 +1,96 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌^◌
+from std.Path use refl, ◌≡◌
+from std.Bool use Bool, true, false
+from std.List use List, [], ◌∷◌
+from std.Option use some, none
+from Rattle.rattle_net_acl.specs use Predicate, Header, Slot, slot, classify_slots
+from Rattle.rattle_net_acl.specs.Coverage use Tree, leaf, cut, source, destination,
+  source_port, destination_port
+from Rattle.rattle_net_acl.specs.Mixed use Policy, policy, Bound, check, trees, Trees,
+  totals, Totals, sizes, Certificate, certify, EqualAccess, equal_iff, Clean, clean_iff
+
+abbrev row : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Predicate
+row f t ip k lo hi = record { family = f; rule = record {
+  src = ip; src_prefix = k; dst = ip; dst_prefix = k; protocol = t;
+  sport_lo = lo; sport_hi = hi; dport_lo = lo; dport_hi = hi; permit = true } }
+
+abbrev any : ℕ → ℕ → Slot
+any f t = slot true (row f t 0 0 0 65535)
+
+abbrev add : List Slot → Policy
+add rs = policy [] rs [] [] []
+
+abbrev all : Policy
+all = add (any 4 6 ∷ any 4 17 ∷ any 4 1 ∷ any 6 6 ∷ any 6 17 ∷ any 6 58 ∷ [])
+
+abbrev flat : Trees
+flat = trees leaf leaf leaf
+
+abbrev gain : ℕ → Totals
+gain n = totals n 0 n 0 0 0 n 0
+
+abbrev four : ℕ
+four = 2 ^ 97 + 2 ^ 64
+abbrev six : ℕ
+six = 2 ^ 289 + 2 ^ 256
+
+pub universe : (sizes all 4 ≡ gain four) × (sizes all 6 ≡ gain six)
+universe = certify all flat flat (gain four) (gain six) (refl, refl, refl, refl)
+
+abbrev top : ℕ
+top = 2 ^ 128 - 1
+
+abbrev last_pair : Tree → Tree
+last_pair t = cut source (top - 1) leaf (cut destination (top - 1) leaf t)
+
+abbrev one : Predicate
+one = row 6 6 top 128 65535 65535
+
+abbrev high : Tree
+high = last_pair (cut source_port 65534 leaf (cut destination_port 65534 leaf leaf))
+
+pub maximum : Certificate (add (slot true one ∷ [])) flat (trees high leaf leaf) (gain 0) (gain 1)
+maximum = (refl, refl, refl, refl)
+
+pub ping : Certificate (add (slot true (row 6 58 top 128 0 65535) ∷ []))
+    flat (trees leaf leaf (last_pair leaf)) (gain 0) (gain 1)
+ping = (refl, refl, refl, refl)
+
+abbrev moved : Policy
+moved = policy (any 6 6 ∷ []) (slot false one ∷ any 6 6 ∷ []) [] [] []
+
+pub winner : Certificate moved flat flat (gain 0) (totals 0 0 0 0 0 (2 ^ 288) 0 0)
+winner = (refl, refl, refl, refl)
+pub same : EqualAccess moved 6
+same = (equal_iff moved 6 flat refl).0 (refl, refl)
+pub safe : Clean moved 6
+safe = (clean_iff moved 6 flat refl).0 refl
+
+abbrev bad : Policy
+bad = add (any 4 6 ∷ slot false (row 6 6 top 129 0 65535) ∷ [])
+pub invalid : check bad 4 flat ≡ false
+invalid = refl
+pub empty : Certificate (add []) flat flat (gain 0) (gain 0)
+empty = (refl, refl, refl, refl)
+
+abbrev point : Header
+point = record { family = 6; fragment = false; packet = record {
+  src = top; dst = top; protocol = 6; sport = 65535; dport = 65535 } }
+
+pub disabled : Bound (one ∷ one ∷ []) (false ∷ true ∷ []) (slot false one ∷ slot true one ∷ [])
+disabled = (refl, refl)
+pub position : (classify_slots point (slot false one ∷ slot true one ∷ [])).index ≡ some 1
+position = refl
+pub implicit : (classify_slots point (slot false one ∷ [])).index ≡ none
+implicit = refl
+
+abbrev deny : Slot
+deny = slot true (record { family = 6; rule = record {
+  src = 0; src_prefix = 0; dst = 0; dst_prefix = 0; protocol = 6;
+  sport_lo = 0; sport_hi = 65535; dport_lo = 0; dport_hi = 65535; permit = false } })
+
+pub explicit : (classify_slots point (deny ∷ [])).index ≡ some 0
+explicit = refl
+pub denied : Certificate (add (deny ∷ [])) flat flat (gain 0) (totals 0 0 0 0 0 (2 ^ 288) 0 0)
+denied = (refl, refl, refl, refl)

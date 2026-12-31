@@ -1,0 +1,50 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Projection is computed in AnTT from the original guarded entries.
+-- No predicate is removed, including mismatched protocols and families.
+from Prim.Native.Nat use ℕ, ◌+◌
+from std.Bool use true
+from std.List use List, [], ◌∷◌
+from std.Path use refl, ◌≡◌
+from Rattle.rattle_net_acl.specs use Packet, Slot, slot, slot_first, slot_rules,
+  predicates_ok, classify_slots, header_ok, evidence
+use Rattle.rattle_net_acl.specs.Mixed as mixed
+from Rattle.check_acl.crate.proofs.Interfaces use Context, matches_guard
+from Rattle.check_acl.crate.proofs.Profile use
+  Entry, Key, Policy, valid, entries_ok, winner, audit
+
+abbrev pub slots : List ℕ → Context → List Entry → List Slot
+slots zs c [] = []
+slots zs c (e ∷ es) = slot (matches_guard zs e.guard c)
+  (record { family = e.predicate.family; rule = e.predicate.rule }) ∷ slots zs c es
+
+pub valid_slots : (zs : List ℕ) (c : Context) (rs : List Entry) →
+    entries_ok zs rs ≡ true → predicates_ok (slot_rules (slots zs c rs)) ≡ true
+valid_slots zs c [] ok = refl
+valid_slots zs c (e ∷ es) ok = grind_qf (valid_slots zs c es grind_qf)
+
+pub slot_order : (k : Key) (p : Packet) (i : ℕ) (rs : List Entry) →
+    slot_first (mixed.header k.family p) i (slots k.zones k.path rs) ≡ winner k p i rs
+slot_order k p i [] = refl
+slot_order k p i (e ∷ es) = grind_qf (slot_order k p (i + 1) es)
+
+pub decision : (k : Key) (p : Packet) (rs : List Entry) → entries_ok k.zones rs ≡ true →
+    header_ok (mixed.header k.family p) ≡ true →
+    classify_slots (mixed.header k.family p) (slots k.zones k.path rs) ≡ winner k p 0 rs
+decision k p rs ok hp = grind_qf (valid_slots k.zones k.path rs ok, slot_order k p 0 rs)
+
+abbrev pub project : Policy → Context → mixed.Policy
+project s c =
+  let g = slots s.zones c in
+  mixed.policy (g s.current) (g s.candidate) (g s.exceptions) (g s.management) (g s.forbidden)
+
+pub agreement : (s : Policy) (c : Context) (f : ℕ) (p : Packet) →
+    valid s ≡ true → header_ok (mixed.header f p) ≡ true →
+    mixed.report (project s c) f p ≡ audit s c f p
+agreement s c f p ok hp =
+  let d = decision (record { zones = s.zones; path = c; family = f }) p in
+  let a = d s.current grind_qf hp in
+  let b = d s.candidate grind_qf hp in
+  let e = d s.exceptions grind_qf hp in
+  let m = d s.management grind_qf hp in
+  let g = d s.forbidden grind_qf hp in
+  λ i. evidence (a i) (b i) (e i) (m i) (g i)

@@ -1,0 +1,30 @@
+
+pub wrong_unit : Certificate all flat flat (gain four) (gain (six + 1))
+wrong_unit = (refl, refl, refl, refl)
+
+pub swapped : Certificate all flat flat (gain six) (gain four)
+swapped = (refl, refl, refl, refl)
+
+pub short_mask : Bound (one ∷ []) [] (slot false one ∷ [])
+short_mask = (refl, refl)
+
+pub long_mask : Bound (one ∷ []) (false ∷ true ∷ []) (slot false one ∷ [])
+long_mask = (refl, refl)
+
+pub hidden_winner : check (add (slot true one ∷ any 6 6 ∷ [])) 6 flat ≡ true
+hidden_winner = refl
+
+pub missing_cut : check (add (slot true one ∷ [])) 6 flat ≡ true
+missing_cut = refl
+
+pub invalid_suffix : check bad 4 flat ≡ true
+invalid_suffix = refl
+
+pub outside : check all 6 (trees (cut source (2 ^ 128) leaf leaf) leaf leaf) ≡ true
+outside = refl
+
+pub singleton : check all 4 (trees leaf leaf (cut source_port 0 leaf leaf)) ≡ true
+singleton = refl
+
+pub missing_root : Trees
+missing_root = trees leaf leaf

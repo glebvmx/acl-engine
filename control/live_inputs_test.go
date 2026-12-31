@@ -24,6 +24,8 @@ func TestLiveRecheckInputs(t *testing.T) {
 		{"counters", "control/live_recheck.go", 42},
 		{"shadow-exact", "specs/Shadow.antt", 0},
 		{"shadow-counters", "specs/Shadow.antt", 42},
+		{"mixed", "specs/Mixed.antt", 0},
+		{"measure", "specs/Measure.antt", 42},
 	} {
 		t.Run(tc.mode, func(t *testing.T) {
 			g, err := verifyLive(ctx, "..", live, DefaultBudget, tc.namespace)
@@ -93,7 +95,7 @@ func TestLiveRecheckInputs(t *testing.T) {
 	if err := confirmLiveReport(ctx, root, live, 0, doc); err == nil || err.Error() != "backend components differ from report" {
 		t.Error("expected rejection before opening missing input", err)
 	}
-	for _, key := range []string{"control/recheck.go", "control/live_recheck.go", "specs/Shadow.antt"} {
+	for _, key := range []string{"control/recheck.go", "control/live_recheck.go", "specs/Shadow.antt", "specs/Mixed.antt", "specs/Measure.antt"} {
 		doc := document(rejected.Report).(object)
 		pins := doc["components"].(object)["model_sha256"].(object)
 		delete(pins, key)

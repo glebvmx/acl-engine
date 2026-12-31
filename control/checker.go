@@ -264,7 +264,7 @@ func modelKey(name string) string {
 }
 
 func packaged(name string) bool {
-	return name == "Coverage" || name == "PacketSets" || name == "Shadow"
+	return name == "Coverage" || name == "PacketSets" || name == "Shadow" || name == "Measure" || name == "Mixed"
 }
 
 func modelPath(root, name string) string {

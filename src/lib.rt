@@ -600,6 +600,12 @@ pub fn mixed_audit(
     let e = mixed_classify(p, exceptions);
     let m = mixed_classify(p, management);
     let f = mixed_classify(p, forbidden);
+    combine(a, b, e, m, f)
+}
+
+fn combine(a: Decision, b: Decision, e: Decision, m: Decision, f: Decision) -> Audit
+    ensures { result ≡ specs.evidence a b e m f }
+{
     let ok = a.valid && b.valid && e.valid && m.valid && f.valid;
     let unauthorized = ok && b.permit && !a.permit && !e.permit;
     let missing_management = ok && m.permit && !b.permit;
@@ -625,4 +631,56 @@ pub fn change(a: &Audit) -> u8
         Some(i) => match a.candidate.index { None => false, Some(j) => i == j },
     };
     if same { UNCHANGED } else { NEW_WINNER }
+}
+
+/// A predicate together with its applicability in one fixed context.
+/// Disabled rows retain their original positions and must still be valid.
+#[derive(Drop)]
+pub struct Slot {
+    pub enabled: bool,
+    pub predicate: Predicate,
+}
+
+impl Model for Slot {
+    ghost Value = { specs.Slot };
+    ghost Slot = { λ enabled predicate. specs.slot enabled predicate };
+}
+
+fn valid_slots(rules: &[Slot]) -> bool
+    ensures { result ≡ specs.predicates_ok (specs.slot_rules rules.now) }
+{
+    for rule in rules {
+        if !valid_predicate(&rule.predicate) { return false; }
+    }
+    true
+}
+
+pub fn classify_slots(p: &Header, rules: &[Slot]) -> Decision
+    ensures { result ≡ specs.classify_slots p.now rules.now }
+{
+    if !valid_header(p) || !valid_slots(rules) {
+        return Decision { valid: false, permit: false, index: None };
+    }
+    let mut index: usize = 0;
+    for rule in rules {
+        if rule.enabled && hit(p, &rule.predicate) {
+            return Decision { valid: true, permit: rule.predicate.permit, index: Some(index) };
+        }
+        index += 1;
+    }
+    Decision { valid: true, permit: false, index: None }
+}
+
+pub fn audit_slots(
+    p: &Header,
+    current: &[Slot],
+    proposed: &[Slot],
+    exceptions: &[Slot],
+    management: &[Slot],
+    forbidden: &[Slot],
+) -> Audit
+    ensures { result ≡ specs.audit_slots p.now current.now proposed.now exceptions.now management.now forbidden.now }
+{
+    combine(classify_slots(p, current), classify_slots(p, proposed),
+        classify_slots(p, exceptions), classify_slots(p, management), classify_slots(p, forbidden))
 }

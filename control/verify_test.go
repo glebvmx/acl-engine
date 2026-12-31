@@ -186,7 +186,7 @@ func isolatedWorker(t *testing.T, worker string) string {
 	if err := os.Mkdir(filepath.Join(root, "specs"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"Spec", "Coverage", "Shadow", "PacketSets"} {
+	for _, name := range []string{"Spec", "Coverage", "Shadow", "PacketSets", "Mixed", "Measure"} {
 		spec, err := os.ReadFile(modelPath("..", name))
 		if err != nil {
 			t.Fatal(err)

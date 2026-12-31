@@ -2,7 +2,7 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Rattle.rattle_net_acl.crate.given use valid_policy-given, first-given, start-given, predicates_ok-given, mixed_first-given, mixed_start-given
+from Rattle.rattle_net_acl.crate.given use valid_policy-given, first-given, start-given, predicates_ok-given, mixed_first-given, mixed_start-given, valid_slots-given, classify_slots-given
 use Rattle.rattle_net_acl.specs as specs
 from Prim.Native.Nat use ◌+◌, ◌≤◌
 from native.List use length
@@ -47,5 +47,18 @@ mixed_start = record {
   loop-rule = λ now.
     (now.index + specs.mixed_start now.rule-iterator now.family now.protocol now.dst now.k
       ≡ specs.mixed_start now.rules.now now.family now.protocol now.dst now.k)
+    × (now.index + length now.rule-iterator ≤ length now.rules.now);
+}
+
+abbrev pub valid_slots {𝓁} : valid_slots-given {𝓁, _}
+valid_slots = record {
+  loop-rule = λ now. specs.predicates_ok (specs.slot_rules now.rule-iterator)
+    ≡ specs.predicates_ok (specs.slot_rules now.rules.now);
+}
+
+abbrev pub classify_slots {𝓁} : classify_slots-given {𝓁, _}
+classify_slots = record {
+  loop-rule = λ now.
+    (specs.slot_first now.p.now now.index now.rule-iterator ≡ specs.slot_first now.p.now 0 now.rules.now)
     × (now.index + length now.rule-iterator ≤ length now.rules.now);
 }

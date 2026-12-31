@@ -7,11 +7,11 @@ from std.Bool use Bool, true, false, cond, not, ◌&&◌, ◌||◌
 from std.Option use Option, none, some
 from std.Path use ◌≡◌, ap, ◌∙◌, refl, sym
 from Rattle.rattle_net_acl.specs use Packet, Audit, packet_ok, IPv4, ipv4_packet_ok, ipv4_valid
-from Rattle.check_acl.crate.proofs.Coverage use
+from Rattle.rattle_net_acl.specs.Coverage use
   Span, span, In, Box, Inside, Policies, Axis, Tree, source, destination, source_port,
   destination_port, cut, leaf, root, corner, left, right, report, stable, audit_same, choose
 
-abbrev side : Axis → Box → Span
+abbrev pub side : Axis → Box → Span
 side source b = b.src
 side destination b = b.dst
 side source_port b = b.sport
@@ -32,7 +32,7 @@ uniform_leaf c b p ok h v = audit_same c b p h v grind_qf grind_qf
 abbrev width : Span → ℕ
 width s = (s.hi + 1) - s.lo
 
-abbrev volume : Box → ℕ
+abbrev pub volume : Box → ℕ
 volume b = width b.src * width b.dst * width b.sport * width b.dport
 
 -- The pivot belongs only to the left child. Bounds keep subtraction exact.
@@ -145,11 +145,11 @@ disjoint_cut destination_port n b p l r = exclusive p.dport n l.4.1 r.4.0
 -- Independent specification: sum a characteristic function once at each
 -- coordinate. This recursion knows nothing about policies or split trees.
 -- Keep the enumerator opaque so a concrete certificate never expands IPv4.
-enumerate : ℕ → ℕ → (ℕ → ℕ) → ℕ
+pub enumerate : ℕ → ℕ → (ℕ → ℕ) → ℕ
 enumerate lo zero f = 0
 enumerate lo (suc n) f = enumerate lo n f + f (lo + n)
 
-plus_eq : {a b x y : ℕ} → a ≡ x → b ≡ y → a + b ≡ x + y
+pub plus_eq : {a b x y : ℕ} → a ≡ x → b ≡ y → a + b ≡ x + y
 plus_eq {a} {b} {x} {y} l r = ap (λ j. j + b) l ∙ ap (λ j. x + j) r
 
 shuffle : (a b c d : ℕ) → (a + b) + (c + d) ≡ (a + c) + (b + d)
@@ -223,11 +223,11 @@ pairs b f d s = sum b.dst (addresses b f d s)
 abbrev ports : Box → (Packet → ℕ) → ℕ → ℕ
 ports b f d = sum b.sport (pairs b f d)
 
-abbrev grid : Box → (Packet → ℕ) → ℕ
+abbrev pub grid : Box → (Packet → ℕ) → ℕ
 grid b f = sum b.dport (ports b f)
 
 -- Split only the affected coordinate and lift through outer sums.
-grid_cut : (a : Axis) (n : ℕ) (b : Box) (f : Packet → ℕ) →
+pub grid_cut : (a : Axis) (n : ℕ) (b : Box) (f : Packet → ℕ) →
     (side a b).lo ≤ n → n < (side a b).hi →
     grid b f ≡ grid (left a n b) f + grid (right a n b) f
 grid_cut source n b f lo hi =
@@ -250,7 +250,7 @@ grid_cut source_port n b f lo hi =
     split_sum b.sport n (pairs b f d) lo hi)
 grid_cut destination_port n b f lo hi = split_sum b.dport n (ports b f) lo hi
 
-grid_const : (b : Box) (f : Packet → ℕ) (k : ℕ) →
+pub grid_const : (b : Box) (f : Packet → ℕ) (k : ℕ) →
     ((p : Packet) → Inside p b → f p ≡ k) →
     grid b f ≡ k * width b.src * width b.dst * width b.sport * width b.dport
 grid_const b f k eq =
@@ -263,10 +263,10 @@ grid_const b f k eq =
           eq (record { src = x; dst = y; protocol = b.protocol; sport = s; dport = d })
             (refl, hx, hy, hs, hd)))))
 
-abbrev bit : Bool → ℕ
+abbrev pub bit : Bool → ℕ
 bit hit = cond hit 1 0
 
-bit_volume : (b : Box) (hit : Bool) →
+pub bit_volume : (b : Box) (hit : Bool) →
     bit hit * width b.src * width b.dst * width b.sport * width b.dport ≡ cond hit (volume b) 0
 bit_volume b true =
   ap (λ k. k * width b.dst * width b.sport * width b.dport) (one-mul (width b.src))

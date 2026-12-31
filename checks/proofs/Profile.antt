@@ -28,7 +28,7 @@ pub record Policy : Type 0 where
   pub management : List Entry
   pub forbidden : List Entry
 
-abbrev entries_ok : List ℕ → List Entry → Bool
+abbrev pub entries_ok : List ℕ → List Entry → Bool
 entries_ok zs [] = true
 entries_ok zs (r ∷ rs) =
   valid_guard zs r.guard && predicate_ok r.predicate && entries_ok zs rs

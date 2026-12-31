@@ -1,0 +1,428 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Checked header counts for one context. A context supplies exactly one
+-- enable bit per predicate. Decoding and deciding the bits are caller work.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌/◌, ◌^◌, ◌≤◌, ◌<◌
+from native.Bool use eqb, leb, ltb
+from std.Bool use Bool, cond, false, true, not, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Option use none, some
+from std.Path use refl, ap, sym, ◌∙◌, ◌≡◌
+from Rattle.rattle_net_acl.specs use
+  Packet, Rule, Decision, Audit, evidence, in_interval, Header, Predicate,
+  predicate_ok, predicates_ok, header_ok, hit, prefix, width, control, reject,
+  mixed_first, mixed_classify, mixed_audit, v4, v4_rules, v4_agreement, checked_audit
+from Rattle.rattle_net_acl.specs.Coverage use
+  Span, span, In, monotone, positive, Test, Exact, both, fixed, both_ok, fixed_ok,
+  singleton, singleton_ok, port, port_ok, Box, box, Inside, corner, corner_in,
+  clean, choose, Tree, leaf, cut, Axis, source, destination, source_port, destination_port, left, right
+from Rattle.rattle_net_acl.specs.Measure use
+  side, volume, bit, bit_volume, grid, grid_const, grid_cut, plus_eq, cover_cut,
+  added, removed, unauthorized, missing, forbidden, same_action_new_index,
+  violating, unauthorized_and_forbidden
+
+pub from Rattle.rattle_net_acl.specs use
+  Slot, slot, slot_rules as rules, slot_first as first, classify_slots as classify
+
+abbrev pub mask : List Slot → List Bool
+mask [] = []
+mask (s ∷ ss) = s.enabled ∷ mask ss
+
+-- Equality with both projections rules out a shorter or longer mask.
+abbrev pub Bound : List Predicate → List Bool → List Slot → Type 0
+Bound rs bits ss = (rules ss ≡ rs) × (mask ss ≡ bits)
+
+abbrev pub enable : List Predicate → List Slot
+enable [] = []
+enable (r ∷ rs) = slot true r ∷ enable rs
+
+abbrev pub header : ℕ → Packet → Header
+header f p = record { family = f; fragment = false; packet = p }
+
+pub record Policy : Type 0 where
+  pub current : List Slot
+  pub candidate : List Slot
+  pub exceptions : List Slot
+  pub management : List Slot
+  pub forbidden : List Slot
+
+abbrev pub policy : List Slot → List Slot → List Slot → List Slot → List Slot → Policy
+policy a b e m f = record { current = a; candidate = b; exceptions = e; management = m; forbidden = f }
+
+abbrev pub valid : Policy → Bool
+valid s = predicates_ok (rules s.current) && predicates_ok (rules s.candidate) &&
+  predicates_ok (rules s.exceptions) && predicates_ok (rules s.management) && predicates_ok (rules s.forbidden)
+
+abbrev pub audit : Header → Policy → Audit
+audit h s = evidence (classify h s.current) (classify h s.candidate)
+  (classify h s.exceptions) (classify h s.management) (classify h s.forbidden)
+
+enable_rules : (rs : List Predicate) → rules (enable rs) ≡ rs
+enable_rules [] = refl
+enable_rules (r ∷ rs) = grind_qf (enable_rules rs)
+
+enable_first : (h : Header) (i : ℕ) (rs : List Predicate) →
+    first h i (enable rs) ≡ mixed_first h i rs
+enable_first h i [] = refl
+enable_first h i (r ∷ rs) = grind_qf (enable_first h (i + 1) rs)
+
+pub agreement : (h : Header) (rs : List Predicate) →
+    classify h (enable rs) ≡ mixed_classify h rs
+agreement h rs = grind_qf (enable_rules rs, enable_first h 0 rs)
+
+abbrev pub plain : List Predicate → List Predicate → List Predicate → List Predicate → List Predicate → Policy
+plain a b e m f = policy (enable a) (enable b) (enable e) (enable m) (enable f)
+
+pub all_enabled : (h : Header) (a b e m f : List Predicate) →
+    audit h (plain a b e m f) ≡ mixed_audit h a b e m f
+all_enabled h a b e m f = λ i. evidence (agreement h a i) (agreement h b i)
+  (agreement h e i) (agreement h m i) (agreement h f i)
+
+pub ipv4 : (p : Packet) (a b e m f : List Rule) →
+    audit (v4 p) (plain (v4_rules a) (v4_rules b) (v4_rules e) (v4_rules m) (v4_rules f))
+      ≡ checked_audit p a b e m f
+ipv4 p a b e m f =
+  all_enabled (v4 p) (v4_rules a) (v4_rules b) (v4_rules e) (v4_rules m) (v4_rules f)
+  ∙ (λ i. evidence (v4_agreement p a i) (v4_agreement p b i) (v4_agreement p e i)
+                   (v4_agreement p m i) (v4_agreement p f i))
+
+pub disjoint_changes : (a : Audit) → (added a && removed a) ≡ false
+disjoint_changes a = grind_qf
+
+pub disjoint_missing : (h : Header) (s : Policy) →
+    (missing (audit h s) && (unauthorized (audit h s) || forbidden (audit h s))) ≡ false
+disjoint_missing h s = grind_qf
+
+pub isolation : (a b e m f : Decision) → (evidence a b e m f).valid ≡ true →
+    forbidden (evidence a b e m f) ≡ (b.permit && f.permit)
+isolation a b e m f ok = grind_qf
+
+abbrev quotient : Span → ℕ → Span
+quotient b n = span (b.lo / 2 ^ n) (b.hi / 2 ^ n)
+
+abbrev address : ℕ → Span → ℕ → ℕ → Test
+address f b a n = both (fixed (leb n (width f)))
+  (singleton (quotient b (width f - n)) (a / 2 ^ (width f - n)))
+
+address_ok : (f : ℕ) (b : Span) (x a n : ℕ) → In x b →
+    Exact (address f b a n) (prefix f x a n)
+address_ok f b x a n h =
+  let e = width f - n in
+  let inside : In (x / 2 ^ e) (quotient b e) =
+      (monotone b.lo x _ (positive e) h.0, monotone x b.hi _ (positive e) h.1) in
+  let test = singleton_ok _ _ (a / 2 ^ e) inside in
+  (λ v. grind_qf, λ v. grind_qf)
+
+abbrev ports : ℕ → Box → Rule → Test
+ports f b r = cond (control f b.protocol) (fixed true)
+  (both (port b.sport r.sport_lo r.sport_hi) (port b.dport r.dport_lo r.dport_hi))
+
+ports_ok : (f : ℕ) (b : Box) (p : Packet) (r : Rule) → Inside p b →
+    Exact (ports f b r) (control f p.protocol ||
+      (in_interval p.sport r.sport_lo r.sport_hi && in_interval p.dport r.dport_lo r.dport_hi))
+ports_ok f b p r h =
+  let x = port_ok b.sport p.sport r.sport_lo r.sport_hi h.3 in
+  let y = port_ok b.dport p.dport r.dport_lo r.dport_hi h.4 in
+  (λ v. grind_qf, λ v. grind_qf)
+
+abbrev test : ℕ → Box → Slot → Test
+test k b e =
+  let r = e.predicate.rule in
+  both (fixed e.enabled)
+    (both (fixed (eqb k e.predicate.family))
+      (both (both (both (fixed (eqb b.protocol r.protocol))
+        (address k b.src r.src r.src_prefix))
+        (address k b.dst r.dst r.dst_prefix)) (ports k b r)))
+
+test_ok : (k : ℕ) (b : Box) (p : Packet) (e : Slot) → Inside p b →
+    Exact (test k b e) (e.enabled && hit (header k p) e.predicate)
+test_ok k b p e h =
+  let r = e.predicate.rule in
+  let prot : Exact (fixed (eqb b.protocol r.protocol)) (eqb p.protocol r.protocol)
+      = (λ v. grind_qf, λ v. grind_qf) in
+  let src = address_ok k b.src p.src r.src r.src_prefix h.1 in
+  let dst = address_ok k b.dst p.dst r.dst r.dst_prefix h.2 in
+  both_ok _ _ _ _ (fixed_ok _) (both_ok _ _ _ _ (fixed_ok _)
+    (both_ok _ _ _ _ (both_ok _ _ _ _ (both_ok _ _ _ _ prot src) dst) (ports_ok k b p r h)))
+
+abbrev uniform : ℕ → Box → List Slot → Bool
+uniform k b [] = true
+uniform k b (r ∷ rs) = (test k b r).always || ((test k b r).never && uniform k b rs)
+
+pub ordered : (k : ℕ) (b : Box) (p : Packet) (i : ℕ) (rs : List Slot) →
+    Inside p b → uniform k b rs ≡ true → first (header k p) i rs ≡ first (header k (corner b)) i rs
+ordered k b p i [] h ok = refl
+ordered k b p i (r ∷ rs) h ok =
+  let a = test_ok k b p r h in
+  let d = test_ok k b (corner b) r (corner_in p b h) in
+  choose (test k b r).always
+    (λ yes. grind_qf (a.0 yes, d.0 yes))
+    (λ no.
+      let miss : (test k b r).never ≡ true = grind_qf in
+      grind_qf (a.1 miss, d.1 miss, ordered k b p (i + 1) rs h grind_qf))
+
+abbrev pub settled : Policy → ℕ → Box → Bool
+settled s k b = uniform k b s.current && uniform k b s.candidate &&
+  uniform k b s.exceptions && uniform k b s.management && uniform k b s.forbidden
+
+abbrev pub report : Policy → ℕ → Packet → Audit
+report s k p = audit (header k p) s
+
+uniform_decision : (k : ℕ) (b : Box) (p : Packet) (a : List Slot) →
+    Inside p b → uniform k b a ≡ true → header_ok (header k p) ≡ true →
+    header_ok (header k (corner b)) ≡ true →
+    classify (header k p) a ≡ classify (header k (corner b)) a
+uniform_decision k b p a h ok hp hc = grind_qf (ordered k b p 0 a h ok)
+
+pub uniform_leaf : (s : Policy) (k : ℕ) (b : Box) (p : Packet) →
+    Inside p b → settled s k b ≡ true →
+    header_ok (header k p) ≡ true → header_ok (header k (corner b)) ≡ true →
+    report s k p ≡ report s k (corner b)
+uniform_leaf s k b p h ok hp hc =
+  let d = uniform_decision k b p in
+  let a = d s.current h grind_qf hp hc in
+  let z = d s.candidate h grind_qf hp hc in
+  let e = d s.exceptions h grind_qf hp hc in
+  let m = d s.management h grind_qf hp hc in
+  let f = d s.forbidden h grind_qf hp hc in
+  λ i. evidence (a i) (z i) (e i) (m i) (f i)
+
+abbrev pub root : ℕ → ℕ → ℕ → Box
+root k t top =
+  let ip = span 0 (2 ^ width k - 1) in
+  box t ip ip (span 0 top) (span 0 top)
+
+abbrev pub icmp : ℕ → ℕ
+icmp k = cond (eqb k 4) 1 58
+
+-- The root key is forced by the header. Its bounds are never client input.
+abbrev pub domain : ℕ → ℕ → Box
+domain k t = root k t (cond (control k t) 0 65535)
+
+abbrev pub InRoot : Header → ℕ → ℕ → Type 0
+InRoot h k t = (h.family ≡ k) × (h.fragment ≡ false) ×
+  ((eqb k 4 || eqb k 6) ≡ true) × ((eqb t 6 || eqb t 17 || control k t) ≡ true) ×
+  Inside h.packet (domain k t)
+
+pub locate : (h : Header) → header_ok h ≡ true → InRoot h h.family h.packet.protocol
+locate h ok = (refl, grind_qf, grind_qf, grind_qf,
+  (refl, (omega, grind_qf), (omega, grind_qf), (omega, grind_qf), (omega, grind_qf)))
+
+pub unique : (h : Header) (k t : ℕ) → InRoot h k t → (h.family ≡ k) × (h.packet.protocol ≡ t)
+unique h k t x = (x.0, x.4.0)
+
+pub admissible : (h : Header) (k t : ℕ) → InRoot h k t → header_ok h ≡ true
+admissible h k t x = grind_qf (x.0, x.1, x.2, x.3, x.4.0, x.4.1, x.4.2, x.4.3, x.4.4)
+
+abbrev pub nonempty : Box → Bool
+nonempty b = leb b.src.lo b.src.hi && leb b.dst.lo b.dst.hi &&
+  leb b.sport.lo b.sport.hi && leb b.dport.lo b.dport.hi
+
+pub split_nonempty : (a : Axis) (n : ℕ) (b : Box) → nonempty b ≡ true →
+    (side a b).lo ≤ n → n < (side a b).hi →
+    (nonempty (left a n b) ≡ true) × (nonempty (right a n b) ≡ true)
+split_nonempty source n b ok lo hi = (grind_qf, grind_qf)
+split_nonempty destination n b ok lo hi = (grind_qf, grind_qf)
+split_nonempty source_port n b ok lo hi = (grind_qf, grind_qf)
+split_nonempty destination_port n b ok lo hi = (grind_qf, grind_qf)
+
+abbrev pub checked : Policy → ℕ → Box → Tree → Bool
+checked s k b leaf = nonempty b && ltb 0 (volume b) && settled s k b
+checked s k b (cut a n l r) =
+  leb (side a b).lo n && ltb n (side a b).hi &&
+  checked s k (left a n b) l && checked s k (right a n b) r
+
+abbrev pub count : (Audit → Bool) → Policy → ℕ → Box → Tree → ℕ
+count f s k b leaf = cond (f (report s k (corner b))) (volume b) 0
+count f s k b (cut a n l r) = count f s k (left a n b) l + count f s k (right a n b) r
+
+abbrev pub ValidBox : ℕ → Box → Type 0
+ValidBox k b = (p : Packet) → Inside p b → header_ok (header k p) ≡ true
+
+abbrev pub Family : ℕ → Type 0
+Family k = (eqb k 4 || eqb k 6) ≡ true
+
+pub valid_tcp : (k : ℕ) → Family k → ValidBox k (root k 6 65535)
+valid_tcp k ok p h = grind_qf (h.0, h.1, h.2, h.3, h.4)
+pub valid_udp : (k : ℕ) → Family k → ValidBox k (root k 17 65535)
+valid_udp k ok p h = grind_qf (h.0, h.1, h.2, h.3, h.4)
+pub valid_control : (k : ℕ) → Family k → ValidBox k (root k (icmp k) 0)
+valid_control k ok p h = grind_qf (h.0, h.1, h.2, h.3, h.4)
+
+-- Every point of a checked child is also a point of its parent.
+valid_left : {k : ℕ} (a : Axis) (n : ℕ) (b : Box) →
+    ValidBox k b → n < (side a b).hi → ValidBox k (left a n b)
+valid_left source n b vb hi p h = vb p (h.0, (h.1.0, omega), h.2, h.3, h.4)
+valid_left destination n b vb hi p h = vb p (h.0, h.1, (h.2.0, omega), h.3, h.4)
+valid_left source_port n b vb hi p h = vb p (h.0, h.1, h.2, (h.3.0, omega), h.4)
+valid_left destination_port n b vb hi p h = vb p (h.0, h.1, h.2, h.3, (h.4.0, omega))
+
+valid_right : {k : ℕ} (a : Axis) (n : ℕ) (b : Box) →
+    ValidBox k b → (side a b).lo ≤ n → ValidBox k (right a n b)
+valid_right source n b vb lo p h = vb p (h.0, (omega, h.1.1), h.2, h.3, h.4)
+valid_right destination n b vb lo p h = vb p (h.0, h.1, (omega, h.2.1), h.3, h.4)
+valid_right source_port n b vb lo p h = vb p (h.0, h.1, h.2, (omega, h.3.1), h.4)
+valid_right destination_port n b vb lo p h = vb p (h.0, h.1, h.2, h.3, (omega, h.4.1))
+
+-- Direct membership is independent of the proposed tree.
+abbrev weight : (Audit → Bool) → Policy → ℕ → Packet → ℕ
+weight f s k p = bit (f (report s k p))
+
+pub count_exact : (f : Audit → Bool) (s : Policy) (k : ℕ) (b : Box) (t : Tree) →
+    ValidBox k b → checked s k b t ≡ true → count f s k b t ≡ grid b (weight f s k)
+count_exact f s k b leaf vb ok =
+  let v = f (report s k (corner b)) in
+  sym (grid_const b (weight f s k) (bit v) (λ p h.
+    ap (λ a. bit (f a)) (uniform_leaf s k b p h grind_qf (vb p h) (vb (corner b) (corner_in p b h))))
+    ∙ bit_volume b v)
+count_exact f s k b (cut a n l r) vb ok =
+  plus_eq (count_exact f s k (left a n b) l (valid_left {k = k} a n b vb grind_qf) grind_qf)
+          (count_exact f s k (right a n b) r (valid_right {k = k} a n b vb grind_qf) grind_qf)
+  ∙ sym (grid_cut a n b (weight f s k) grind_qf grind_qf)
+
+pub record Trees : Type 0 where
+  pub tcp : Tree
+  pub udp : Tree
+  pub control_tree : Tree
+
+abbrev pub trees : Tree → Tree → Tree → Trees
+trees t u i = record { tcp = t; udp = u; control_tree = i }
+
+abbrev pub check : Policy → ℕ → Trees → Bool
+check s k a = (eqb k 4 || eqb k 6) && valid s &&
+  checked s k (root k 6 65535) a.tcp && checked s k (root k 17 65535) a.udp &&
+  checked s k (root k (icmp k) 0) a.control_tree
+
+abbrev pub total : (Audit → Bool) → Policy → ℕ → Trees → ℕ
+total f s k a = count f s k (root k 6 65535) a.tcp + count f s k (root k 17 65535) a.udp
+  + count f s k (root k (icmp k) 0) a.control_tree
+
+pub cardinality : (Audit → Bool) → Policy → ℕ → ℕ
+cardinality f s k = grid (root k 6 65535) (weight f s k) + grid (root k 17 65535) (weight f s k)
+  + grid (root k (icmp k) 0) (weight f s k)
+
+pub exact : (f : Audit → Bool) (s : Policy) (k : ℕ) (a : Trees) →
+    check s k a ≡ true → total f s k a ≡ cardinality f s k
+unfolding cardinality
+exact f s k a ok =
+  plus_eq (plus_eq
+    (count_exact f s k (root k 6 65535) a.tcp (valid_tcp k grind_qf) grind_qf)
+    (count_exact f s k (root k 17 65535) a.udp (valid_udp k grind_qf) grind_qf))
+    (count_exact f s k (root k (icmp k) 0) a.control_tree (valid_control k grind_qf) grind_qf)
+
+pub record Totals : Type 0 where
+  pub gain : ℕ
+  pub loss : ℕ
+  pub expansion : ℕ
+  pub management_loss : ℕ
+  pub isolation_loss : ℕ
+  pub winner_change : ℕ
+  pub violations : ℕ
+  pub overlap : ℕ
+
+abbrev pub totals : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Totals
+totals g l e m i w v o = record { gain = g; loss = l; expansion = e; management_loss = m;
+  isolation_loss = i; winner_change = w; violations = v; overlap = o }
+
+abbrev pub summary : ((Audit → Bool) → ℕ) → Totals
+summary n = totals (n added) (n removed) (n unauthorized) (n missing) (n forbidden)
+  (n same_action_new_index) (n violating) (n unauthorized_and_forbidden)
+
+abbrev pub compute : Policy → ℕ → Trees → Totals
+compute s k a = summary (λ f. total f s k a)
+
+abbrev pub sizes : Policy → ℕ → Totals
+sizes s k = summary (λ f. cardinality f s k)
+
+-- Both sets of three trees and both claims are mandatory, even for an
+-- empty ACL. Only a checked certificate justifies interpreting the sums.
+abbrev pub Certificate : Policy → Trees → Trees → Totals → Totals → Type 0
+Certificate s x y u v = (check s 4 x ≡ true) × (check s 6 y ≡ true) ×
+  (compute s 4 x ≡ u) × (compute s 6 y ≡ v)
+
+pub sound : (s : Policy) (k : ℕ) (a : Trees) → check s k a ≡ true →
+    compute s k a ≡ sizes s k
+sound s k a ok = λ i. summary (λ f. exact f s k a ok i)
+
+pub certify : (s : Policy) (x y : Trees) (u v : Totals) → Certificate s x y u v →
+    (sizes s 4 ≡ u) × (sizes s 6 ≡ v)
+certify s x y u v h = (sym (sound s 4 x h.0) ∙ h.2, sym (sound s 6 y h.1) ∙ h.3)
+
+-- A zero sum on a checked tree excludes every member, since each leaf
+-- has strictly positive volume. No enumeration of the grid is needed.
+absent : (f : Audit → Bool) (s : Policy) (k : ℕ) (b : Box) (t : Tree) →
+    ValidBox k b → checked s k b t ≡ true → count f s k b t ≡ 0 →
+    (p : Packet) → Inside p b → f (report s k p) ≡ false
+absent f s k b leaf vb ok z p h =
+  grind_qf (uniform_leaf s k b p h grind_qf (vb p h) (vb (corner b) (corner_in p b h)))
+absent f s k b (cut a n l r) vb ok z p h =
+  cover_cut a n b p h (f (report s k p) ≡ false)
+    (absent f s k (left a n b) l (valid_left {k = k} a n b vb grind_qf) grind_qf grind_qf p)
+    (absent f s k (right a n b) r (valid_right {k = k} a n b vb grind_qf) grind_qf grind_qf p)
+
+abbrev pub Everywhere : ℕ → (Packet → Type 0) → Type 0
+Everywhere k claim = (p : Packet) → header_ok (header k p) ≡ true → claim p
+
+pub excludes : (f : Audit → Bool) (s : Policy) (k : ℕ) (a : Trees) →
+    check s k a ≡ true → total f s k a ≡ 0 →
+    Everywhere k (λ p. f (report s k p) ≡ false)
+excludes f s k a ok z p hp =
+  let h = (locate (header k p) hp).4 in
+  choose (eqb p.protocol 6)
+    (λ t. absent f s k (root k 6 65535) a.tcp (valid_tcp k grind_qf) grind_qf grind_qf p
+      (grind_qf, h.1, h.2, (omega, grind_qf), (omega, grind_qf)))
+    (λ nt. choose (eqb p.protocol 17)
+      (λ u. absent f s k (root k 17 65535) a.udp (valid_udp k grind_qf) grind_qf grind_qf p
+        (grind_qf, h.1, h.2, (omega, grind_qf), (omega, grind_qf)))
+      (λ nu. absent f s k (root k (icmp k) 0) a.control_tree (valid_control k grind_qf) grind_qf grind_qf p
+        (grind_qf, h.1, h.2, (omega, grind_qf), (omega, grind_qf))))
+
+zero_count : (f : Audit → Bool) (s : Policy) (k : ℕ) (b : Box) (t : Tree) →
+    ValidBox k b → checked s k b t ≡ true →
+    Everywhere k (λ p. f (report s k p) ≡ false) → count f s k b t ≡ 0
+zero_count f s k b leaf vb ok none_found =
+  let inside : Inside (corner b) b =
+      (refl, (omega, grind_qf), (omega, grind_qf), (omega, grind_qf), (omega, grind_qf)) in
+  grind_qf (none_found (corner b) (vb (corner b) inside))
+zero_count f s k b (cut a n l r) vb ok none_found =
+  plus_eq (zero_count f s k (left a n b) l (valid_left {k = k} a n b vb grind_qf) grind_qf none_found)
+          (zero_count f s k (right a n b) r (valid_right {k = k} a n b vb grind_qf) grind_qf none_found)
+
+pub zero_total : (f : Audit → Bool) (s : Policy) (k : ℕ) (a : Trees) →
+    check s k a ≡ true → Everywhere k (λ p. f (report s k p) ≡ false) → total f s k a ≡ 0
+zero_total f s k a ok none_found =
+  plus_eq (plus_eq
+    (zero_count f s k (root k 6 65535) a.tcp (valid_tcp k grind_qf) grind_qf none_found)
+    (zero_count f s k (root k 17 65535) a.udp (valid_udp k grind_qf) grind_qf none_found))
+    (zero_count f s k (root k (icmp k) 0) a.control_tree (valid_control k grind_qf) grind_qf none_found)
+
+abbrev pub EqualAccess : Policy → ℕ → Type 0
+EqualAccess s k = Everywhere k (λ p. (report s k p).previous.permit ≡ (report s k p).candidate.permit)
+
+abbrev pub Clean : Policy → ℕ → Type 0
+Clean s k = Everywhere k (λ p. clean (report s k p) ≡ true)
+
+abbrev pub Unchanged : Policy → ℕ → Trees → Type 0
+Unchanged s k a = (total added s k a ≡ 0) × (total removed s k a ≡ 0)
+
+pub equal_iff : (s : Policy) (k : ℕ) (a : Trees) → check s k a ≡ true →
+    (Unchanged s k a → EqualAccess s k) × (EqualAccess s k → Unchanged s k a)
+equal_iff s k a ok =
+  (λ z p hp. grind_qf (excludes added s k a ok z.0 p hp, excludes removed s k a ok z.1 p hp),
+   λ eq. (zero_total added s k a ok (λ p hp. grind_qf (eq p hp)),
+          zero_total removed s k a ok (λ p hp. grind_qf (eq p hp))))
+
+pub first_valid : (h : Header) (i : ℕ) (ss : List Slot) → (first h i ss).valid ≡ true
+first_valid h i [] = refl
+first_valid h i (s ∷ ss) = grind_qf (first_valid h (i + 1) ss)
+
+pub report_valid : (s : Policy) (k : ℕ) (p : Packet) → valid s ≡ true →
+    header_ok (header k p) ≡ true → (report s k p).valid ≡ true
+report_valid s k p ok hp =
+  let v = first_valid (header k p) 0 in
+  grind_qf (v s.current, v s.candidate, v s.exceptions, v s.management, v s.forbidden)
+
+pub clean_iff : (s : Policy) (k : ℕ) (a : Trees) → check s k a ≡ true →
+    ((total violating s k a ≡ 0) → Clean s k) × (Clean s k → total violating s k a ≡ 0)
+clean_iff s k a ok =
+  (λ z p hp. grind_qf (excludes violating s k a ok z p hp, report_valid s k p grind_qf hp),
+   λ safe. zero_total violating s k a ok (λ p hp. grind_qf (safe p hp)))
