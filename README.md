@@ -12,6 +12,7 @@ An operator authorizes HTTPS from `198.51.100.0/24` to **one server**. The candi
 | --- | --- | --- |
 | See which flows change | [`acl diff`](docs/go.md#commands) | Diagnostic counts and witnesses |
 | Count changed and violating packets | [`acl measure`](docs/go.md#checked-volumes) | Eight AnTT-checked IPv4 sums including the union of violations |
+| Count by interface pair | [`acl profile-measure`](docs/profile-measure.md) | Eight checked counts per pair for each of IPv4 and IPv6 |
 | Reproduce a decision or measurement | [`acl recheck`](docs/go.md#recheck-a-report) | Fresh verification and full report comparison |
 | Check the whole modeled policy | [`acl verify`](#check-the-proof) | PASS, FAIL with a witness, or UNKNOWN |
 | Compare and prove the same snapshot from Go | [`control.NewEngine`](control/engine.go) | Independent checks over one capture |
@@ -23,7 +24,7 @@ An operator authorizes HTTPS from `198.51.100.0/24` to **one server**. The candi
 
 Use Go 1.22 or newer on Linux from a repository checkout. The [Go command](docs/go.md) and engine use the standard library. The diagnostic command needs only the compiled Go executable.
 
-The **Engine 0.0.19** development checkout uses **rattle_net_acl 0.0.4**. The [Core measurement API](docs/core-v0.0.4.md) is available independently of the planned `profile-measure` command. Upgrade the CLI and proof sources together, use the [pinned compiler](docs/verification.md#verify-locally), regenerate reports from the original files and refresh live approvals. See the [0.0.18 verification scope](docs/core-v0.0.3.md) and the [0.0.18 release](https://github.com/glebvmx/rattle-acl-engine/releases/tag/v0.0.18).
+The **Engine 0.0.19** development checkout uses **rattle_net_acl 0.0.4**. The [profile measurement guide](docs/profile-measure.md) covers the CLI, Go API and evidence. Upgrade the CLI and proof sources together, use the [pinned compiler](docs/verification.md#verify-locally), regenerate reports from the original files and refresh live approvals. See the [0.0.18 verification scope](docs/core-v0.0.3.md) and the [0.0.18 release](https://github.com/glebvmx/rattle-acl-engine/releases/tag/v0.0.18).
 
 ```sh
 mkdir -p .work
@@ -139,6 +140,6 @@ Use the [consumer build instructions](docs/library.md#build-the-consumer) with t
 
 ## Evidence and project information
 
-**Planned work** · [Core 0.0.4](docs/core-roadmap-v0.0.4.md) will check exact IPv4 and IPv6 header counts. [Engine 0.0.19](docs/roadmap-v0.0.19.md) will report the counts for each interface pair in the offline profile.
+**Implementation checklists** · [Core 0.0.4](docs/core-roadmap-v0.0.4.md) · [Engine 0.0.19](docs/roadmap-v0.0.19.md)
 
 [Verification matrix](docs/review-v0.0.2.md#historical-checks) · [Counter and replay review](docs/review-v0.0.3.md) · [Gateway review](docs/review-v0.0.4.md) · [Operator guide](docs/gateway.md) · [Contributing](CONTRIBUTING.md) · [Security reports](SECURITY.md) · [Apache 2.0](LICENSE)

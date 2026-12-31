@@ -1,6 +1,6 @@
 # Dual-stack policy verification
 
-The offline `dual-stack/v1` profile checks the [packet domain](verification.md#dual-stack-reference-domain) for every input, forward and output interface pair. A PASS covers the supplied policy at that boundary. It cannot authorize a Linux transaction. The transaction adapter remains IPv4-only. [Core 0.0.3](library.md#mixed-policies) classifies mixed policies without interface guards. [Engine 0.0.19](roadmap-v0.0.19.md) plans to measure all affected headers by family and interface pair.
+The offline `dual-stack/v1` profile checks the [packet domain](verification.md#dual-stack-reference-domain) for every input, forward and output interface pair. A PASS covers the supplied policy at that boundary. It cannot authorize a Linux transaction. The transaction adapter remains IPv4-only. [Engine 0.0.19](profile-measure.md) uses [Core 0.0.4](core-v0.0.4.md) to check exact header counts by family and interface pair with `profile-measure`.
 
 ## Try the two candidates
 

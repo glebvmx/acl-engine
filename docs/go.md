@@ -61,6 +61,7 @@ The last command intentionally returns UNKNOWN. Place flags before the input pat
 | Command | Exit 0 | Exit 1 | Exit 2 |
 | --- | --- | --- | --- |
 | `diff` | Diagnostic completed with no invariant violation | Diagnostic found a violation | Inconclusive |
+| [`profile-measure`](profile-measure.md) | Checked counts per interface pair and family | Unused | UNKNOWN |
 | `measure` | Five change and violation counts plus three impact counts | Unused | UNKNOWN |
 | `recheck` | Reproduced PASS, MATCH, EQUIVALENT or a shadow status | Reproduced FAIL or DIFFERENT | UNKNOWN or report mismatch |
 | `verify` | PASS with a checked v2 receipt | FAIL with a v2 report and checked witness | UNKNOWN |
@@ -94,7 +95,7 @@ AnTT checks the modeled claims and their input bindings. The host, parser, proje
 
 PASS also includes the base64-encoded `ruleset` and `ruleset_sha256` over its decoded bytes. FAIL includes `violations` and the two proof paths. A change to any model digest alone makes [recheck](#recheck-a-report) return UNKNOWN.
 
-**Migration to the 0.0.19 development checkout.** Install the matching checkout and CLI together. Core 0.0.4 supplies Coverage, PacketSets, Shadow, Measure and Mixed under `specs/`. The existing `measure` command still counts IPv4 headers. Use the [Core client](core-v0.0.4.md) for mixed certificates. Recreate reports from their original inputs and refresh live approvals because source and model digests changed. The CLI schema and live IPv4 transaction boundary stay the same. The [mixed Core API](library.md#mixed-policies) can be used independently.
+**Migration to the 0.0.19 development checkout.** Install the matching checkout and CLI together. Core 0.0.4 supplies Coverage, PacketSets, Shadow, Measure and Mixed under `specs/`. The existing `measure` command still counts IPv4 headers. Use [`profile-measure`](profile-measure.md) for the new `dual-stack-volumes/v1` report or the [Core client](core-v0.0.4.md) for independent mixed certificates. Recreate reports from their original inputs and refresh live approvals because source and model digests changed. Existing report schemas and the live IPv4 transaction boundary stay the same. The [mixed Core API](library.md#mixed-policies) can be used independently.
 
 **Migration to 0.0.17.** `diff` and `Engine.Compare` count the cells actually visited. The [prefix search](review-v0.0.17.md) can lower `cells` or let a previously inconclusive comparison finish. Compare the volumes, witnesses and shadow labels when checking equivalent results across versions. The search applies independently to all five ACLs and validates even the unreachable rules. Upgrade the CLI and checkout together and refresh live approvals because the engine and comparison source digests changed.
 
@@ -197,6 +198,7 @@ Use the same command and place any flags before the inputs. Each extended check 
 | --- | --- | --- |
 | `shadow` | ACL, zero-based index | [One rule](verification.md#check-one-rule-for-shadowing) |
 | `shadows` | ACL | [Every position and the complete shadow list](#check-every-rule) |
+| `profile-measure` | current, candidate, operator | [Checked dual-stack volumes](profile-measure.md) |
 | `profile` | current, candidate, operator | [IPv4, IPv6, interfaces and zones](profile.md) |
 | `replay` | same three inputs, saved FAIL report | Recheck the witness against these snapshots |
 | `execution` | program, query | [Hook order and chain traversal](execution.md) |
@@ -280,7 +282,7 @@ Use `acl recheck MODEL OPERANDS... REPORT` with the original files, indices and 
 .work/acl recheck measure examples/current.json examples/candidate.json examples/operator.json .work/volumes.json
 ```
 
-In addition to the examples above, `recheck` supports [`shadows`](#check-every-rule), `profile`, `execution`, `tracking`, `translation` and `forwarding`. To reproduce a backend approval or rejection, use [the backend flags and `RecheckLive`](backend.md#recheck-a-backend-report). It compares the entire report, including hashes, proof identifiers, witnesses, traces, original positions and survivor maps. It never opens proof paths supplied in the report. The limit is 4 MiB. JSON object key order and whitespace may differ. Duplicate keys, changed fields and incomplete reports fail. Use the original input **bytes**, including whitespace. A different generation or model requires a fresh decision.
+In addition to the examples above, `recheck` supports [`shadows`](#check-every-rule), [`profile-measure`](profile-measure.md), `profile`, `execution`, `tracking`, `translation` and `forwarding`. To reproduce a backend approval or rejection, use [the backend flags and `RecheckLive`](backend.md#recheck-a-backend-report). It compares the entire report, including hashes, proof identifiers, witnesses, traces, original positions and survivor maps. It never opens proof paths supplied in the report. The limit is 4 MiB. JSON object key order and whitespace may differ. Duplicate keys, changed fields and incomplete reports fail. Use the original input **bytes**, including whitespace. A different generation or model requires a fresh decision.
 
 A reproduced FAIL remains a rejection. For execution, MATCH describes the requested query. For `shadows`, MATCH confirms both lists. For measurements, MATCH confirms both `counts` and `impact` and the complete evidence. The measurement example returns MATCH despite 4,278,190,080 unauthorized headers. Use `verify` for a policy decision. The output contains the model and status without any transaction or recommendation. This operation checks reproducibility, without authenticating the original sender. The earlier `replay` command continues to check dual-stack FAIL witnesses and permits obsolete proof paths.
 
