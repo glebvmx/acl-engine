@@ -112,7 +112,11 @@ from Rattle.check_acl.crate.proofs.Input use Documents, ReadAs, normalized
 from Rattle.check_acl.crate.proofs.Coverage use Preserved
 `)
 	if equiv {
-		out.WriteString("from Rattle.check_acl.crate.proofs.PacketSets use Equivalent, same_access, both_ways\n")
+		out.WriteString("from Rattle.check_acl.crate.proofs.PacketSets use Equivalent, same_access, both_ways, Different\n")
+		out.WriteString("from Rattle.rattle_net_acl.specs use ipv4_policy_ok\n")
+		if len(hits) == 0 {
+			out.WriteString("from std.Bool use true\nfrom std.Path use ◌≡◌\n")
+		}
 	}
 	var claims, packets []string
 	for _, k := range reasons {
@@ -153,6 +157,14 @@ submitted = record {
 	}
 	if equiv {
 		const pair = "(normalized submitted).current (normalized submitted).candidate"
+		for _, side := range []string{"current", "candidate"} {
+			fmt.Fprintf(&out, "\npub bounded_%[1]s : ipv4_policy_ok (normalized submitted).%[1]s ≡ true\nbounded_%[1]s = refl\n", side)
+		}
+		for _, name := range reasons {
+			if w, ok := hits[name]; ok {
+				fmt.Fprintf(&out, "\npub witness_%s : Different %s %s_packet (%s) (%s)\nwitness_%s = (refl, refl, refl, refl, refl)\n", name, pair, name, decisionProof(w.Previous), decisionProof(w.Candidate), name)
+			}
+		}
 		if len(hits) == 0 {
 			fmt.Fprintf(&out, "\npub same : Equivalent %s\nsame = same_access %s submitted_safe\n", pair, pair)
 		} else {

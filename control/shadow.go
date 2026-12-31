@@ -101,7 +101,7 @@ from Rattle.check_acl.crate.proofs.Shadow use
   Focus, original, without, count, Full, Partial, Clear, full_check, clear_check, removal
 from Rattle.check_acl.crate.proofs.PacketSets use Equivalent
 from Rattle.check_acl.crate.proofs.Certificate use %s
-from Rattle.rattle_net_acl.specs use Packet, policy_ok
+from Rattle.rattle_net_acl.specs use Packet, policy_ok, ipv4_policy_ok
 from std.Bool use true, false
 from std.List use [], ◌∷◌
 from std.Option use none, some
@@ -127,6 +127,8 @@ bound = (refl, refl)
 
 pub position : count selected.prefix ≡ %d
 position = refl
+pub bounded : ipv4_policy_ok (original selected) ≡ true
+bounded = refl
 pub valid : policy_ok (original selected) ≡ true
 valid = refl
 `, claim, original, ruleList(rules[:index]), ruleTerm(rules[index]), ruleList(rules[index+1:]), index)

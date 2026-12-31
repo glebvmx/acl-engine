@@ -2,7 +2,7 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Rattle.rattle_net_acl.crate.given use valid_policy-given, first-given, start-given
+from Rattle.rattle_net_acl.crate.given use valid_policy-given, first-given, start-given, predicates_ok-given, mixed_first-given, mixed_start-given
 use Rattle.rattle_net_acl.specs as specs
 from Prim.Native.Nat use ◌+◌, ◌≤◌
 from native.List use length
@@ -27,5 +27,25 @@ start = record {
   loop-rule = λ now.
     (now.index + specs.start now.rule-iterator now.protocol now.dst now.prefix
       ≡ specs.start now.rules.now now.protocol now.dst now.prefix)
+    × (now.index + length now.rule-iterator ≤ length now.rules.now);
+}
+
+abbrev pub predicates_ok {𝓁} : predicates_ok-given {𝓁, _}
+predicates_ok = record {
+  loop-rule = λ now. specs.predicates_ok now.rule-iterator ≡ specs.predicates_ok now.rules.now;
+}
+
+abbrev pub mixed_first {𝓁} : mixed_first-given {𝓁, _}
+mixed_first = record {
+  loop-rule = λ now.
+    (specs.mixed_first now.p.now now.index now.rule-iterator ≡ specs.mixed_first now.p.now now.offset now.rules.now)
+    × (now.index + length now.rule-iterator ≤ now.offset + length now.rules.now);
+}
+
+abbrev pub mixed_start {𝓁} : mixed_start-given {𝓁, _}
+mixed_start = record {
+  loop-rule = λ now.
+    (now.index + specs.mixed_start now.rule-iterator now.family now.protocol now.dst now.k
+      ≡ specs.mixed_start now.rules.now now.family now.protocol now.dst now.k)
     × (now.index + length now.rule-iterator ≤ length now.rules.now);
 }

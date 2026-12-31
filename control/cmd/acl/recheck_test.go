@@ -152,9 +152,9 @@ func TestRecheckCLI(t *testing.T) {
 					t.Fatal("incorrect proof version", string(m["schema"]))
 				}
 				for key, file := range map[string]string{
-					"coverage_sha256": "Coverage", "input_model_sha256": "Input", "packet_sets_sha256": "PacketSets",
+					"coverage_sha256": "specs/Coverage", "input_model_sha256": "checks/proofs/Input", "packet_sets_sha256": "specs/PacketSets",
 				} {
-					contents, err := os.ReadFile("../../../checks/proofs/" + file + ".antt")
+					contents, err := os.ReadFile("../../../" + file + ".antt")
 					if err != nil || string(m[key]) != fmt.Sprintf(`"%x"`, sha256.Sum256(contents)) {
 						t.Fatal("wrong model pin", key, err)
 					}
@@ -331,6 +331,9 @@ func checkAnalysisIdentity(t *testing.T, args []string, report record) {
 	pathFor := func(root, name string) string {
 		if name == "Spec" {
 			return filepath.Join(root, "specs", "Lib.antt")
+		}
+		if name == "Coverage" || name == "Shadow" || name == "PacketSets" {
+			return filepath.Join(root, "specs", name+".antt")
 		}
 		return filepath.Join(root, "checks", "proofs", name+".antt")
 	}

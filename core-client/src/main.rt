@@ -1,0 +1,45 @@
+// SPDX-License-Identifier: Apache-2.0
+#![total]
+use rattle_net_acl::{Header, Predicate, Decision, mixed_classify, prepare_mixed, mixed_audit, change, NEW_WINNER, INVALID};
+
+fn win(d: Decision, at: usize) -> bool
+    ensures { result ≡ (d.valid && d.permit && elim d.index [ Some i ↦ eqb i at | None ↦ false ]) }
+{
+    d.valid && d.permit && match d.index { Some(i) => i == at, None => false }
+}
+
+fn main() -> u8
+    ensures { result ≡ 70 }
+{
+    let p = Header { family: 4, fragment: false, src: 0, dst: 0xffffffff, protocol: 6, sport: 0, dport: 65535 };
+    let q = Header { family: 6, fragment: false, src: 0, dst: 0xffffffffffffffffffffffffffffffff, protocol: 17, sport: 65535, dport: 0 };
+    let frag = Header { family: 6, fragment: true, src: 0, dst: 0, protocol: 17, sport: 0, dport: 0 };
+    let rules = [
+        Predicate { family: 6, src: 7, src_prefix: 0, dst: 0xffffffffffffffffffffffffffffffff, dst_prefix: 65, protocol: 17,
+            sport_lo: 0, sport_hi: 65535, dport_lo: 0, dport_hi: 0, permit: true },
+        Predicate { family: 4, src: 7, src_prefix: 0, dst: 0xffffffff, dst_prefix: 32, protocol: 6,
+            sport_lo: 0, sport_hi: 0, dport_lo: 65535, dport_hi: 65535, permit: true },
+    ];
+    let old = [
+        Predicate { family: 4, src: 0, src_prefix: 0, dst: 0, dst_prefix: 0, protocol: 6,
+            sport_lo: 0, sport_hi: 65535, dport_lo: 0, dport_hi: 65535, permit: true },
+    ];
+    let acl = prepare_mixed(&rules);
+    let index = acl.index(4, 6, 0xffffffff, 32);
+    if !acl.is_valid() || index.offset() != 1 || !win(index.classify(&p), 1) { return 1; }
+    if !win(mixed_classify(&q, &rules), 0) || !win(index.classify(&q), 0) { return 2; }
+    if !win(acl.index(6, 17, 0, 129).classify(&q), 0) || acl.classify(&frag).valid { return 3; }
+    let a = mixed_audit(&p, &old, &rules, &[], &[], &[]);
+    if change(&a) != NEW_WINNER || !win(a.previous, 0) || !win(a.candidate, 1) { return 4; }
+    let bad = [
+        Predicate { family: 4, src: 0, src_prefix: 0, dst: 0, dst_prefix: 0, protocol: 6,
+            sport_lo: 0, sport_hi: 65535, dport_lo: 0, dport_hi: 65535, permit: true },
+        Predicate { family: 6, src: 0, src_prefix: 129, dst: 0, dst_prefix: 0, protocol: 17,
+            sport_lo: 0, sport_hi: 65535, dport_lo: 0, dport_hi: 65535, permit: false },
+    ];
+    let invalid = prepare_mixed(&bad);
+    if invalid.is_valid() || invalid.classify(&p).valid || invalid.index(4, 6, 0, 0).classify(&p).valid { return 5; }
+    let audit = mixed_audit(&p, &[], &old, &[], &bad, &[]);
+    if change(&audit) != INVALID || audit.unauthorized || mixed_classify(&p, &bad).valid { return 6; }
+    70
+}

@@ -163,7 +163,7 @@ func checkModelAt(ctx context.Context, root, compilerRoot string, term, binding 
 	var ids proofIDs
 	ids.components = map[string]string{}
 	mods := append([]string{"Coverage"}, deps...)
-	modules := "pub mod " + strings.Join(mods, "\npub mod ") + "\npub mod Certificate\npub mod Binding\n"
+	var modules strings.Builder
 	if len(term) > 4<<20 || len(binding) > 4<<20 {
 		return ids, errors.New("proof size limit")
 	}
@@ -204,15 +204,22 @@ func checkModelAt(ctx context.Context, root, compilerRoot string, term, binding 
 	}
 	files := map[string][]byte{
 		"BUILD.bazel": []byte(buildFile), "src/lib.rt": []byte("#![total]\n"),
-		"proofs/Lib.antt": []byte(modules), "proofs/Certificate.antt": term, "proofs/Binding.antt": binding,
+		"proofs/Certificate.antt": term, "proofs/Binding.antt": binding,
 	}
 	for _, name := range mods {
-		path := "proofs/" + name + ".antt"
-		files[path], err = readRegular(ctx, filepath.Join(root, "checks", path), 4<<20)
+		data, err := readRegular(ctx, modelPath(root, name), 4<<20)
 		if err != nil {
 			return ids, err
 		}
+		ids.components[modelKey(name)] = digest(data)
+		if packaged(name) {
+			fmt.Fprintf(&modules, "pub use Rattle.rattle_net_acl.specs.%s as %s\n", name, name)
+		} else {
+			fmt.Fprintf(&modules, "pub mod %s\n", name)
+			files["proofs/"+name+".antt"] = data
+		}
 	}
+	files["proofs/Lib.antt"] = []byte(modules.String() + "pub mod Certificate\npub mod Binding\n")
 	for name, data := range files {
 		if err = os.WriteFile(filepath.Join(dir, name), data, 0600); err != nil {
 			return ids, err
@@ -228,10 +235,6 @@ func checkModelAt(ctx context.Context, root, compilerRoot string, term, binding 
 			return ids, errors.New("proof inputs changed while checking")
 		}
 	}
-	for _, name := range mods {
-		key := modelKey(name)
-		ids.components[key] = digest(files["proofs/"+name+".antt"])
-	}
 	if err := requireModels(ctx, root, ids.components, append([]string{"Spec"}, mods...)...); err != nil {
 		return ids, err
 	}
@@ -241,9 +244,9 @@ func checkModelAt(ctx context.Context, root, compilerRoot string, term, binding 
 			return ids, fmt.Errorf("missing %s evidence", part)
 		}
 	}
-	ids.coverage = digest(files["proofs/Coverage.antt"])
+	ids.coverage = ids.components[modelKey("Coverage")]
 	ids.model = digest(files["proofs/Input.antt"])
-	ids.sets = digest(files["proofs/PacketSets.antt"])
+	ids.sets = ids.components[modelKey("PacketSets")]
 	ids.certificate, err = saveProof(ctx, workDir, term)
 	if err != nil {
 		return ids, err
@@ -260,7 +263,14 @@ func modelKey(name string) string {
 	return strings.ToLower(name) + "_sha256"
 }
 
+func packaged(name string) bool {
+	return name == "Coverage" || name == "PacketSets" || name == "Shadow"
+}
+
 func modelPath(root, name string) string {
+	if packaged(name) {
+		return filepath.Join(root, "specs", name+".antt")
+	}
 	if name == "Spec" {
 		return filepath.Join(root, "specs", "Lib.antt")
 	}

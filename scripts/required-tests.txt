@@ -176,6 +176,7 @@ TestMeasuredChanges/unauthorized
 TestMeasuredChanges/unauthorized_and_forbidden
 TestMeasuredChanges/violating
 TestMeasuredRecheck
+TestMixedCore
 TestMixedShadows
 TestMixedShadows/duplicate-128
 TestMixedShadows/union-128

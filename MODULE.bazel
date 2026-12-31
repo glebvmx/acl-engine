@@ -1,2 +1,2 @@
-module(name = "rattle_net_acl", version = "0.0.2")
+module(name = "rattle_net_acl", version = "0.0.3")
 bazel_dep(name = "rattle")

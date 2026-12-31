@@ -7,10 +7,10 @@ package control
 import "context"
 
 // Version identifies the engine source distribution.
-const Version = "0.0.17"
+const Version = "0.0.18"
 
 // CoreVersion identifies the separately packaged Rattle library.
-const CoreVersion = "0.0.2"
+const CoreVersion = "0.0.3"
 
 // Engine holds one immutable snapshot of a policy change. Its diagnostic
 // and proof checks use the same three documents, with a fresh work budget

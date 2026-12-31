@@ -231,12 +231,12 @@ func TestShadowBatch(t *testing.T) {
 	if got, err := CheckShadows(stopped, "..", path, DefaultBudget); got != nil || err != context.Canceled {
 		t.Fatal("cancel", got, err)
 	}
-	root := filepath.Join(dir, "checks", "proofs")
-	if err := os.MkdirAll(root, 0700); err != nil {
-		t.Fatal(err)
-	}
 	for _, m := range shadowModules {
-		if err := os.WriteFile(filepath.Join(root, m+".antt"), []byte(m), 0600); err != nil {
+		path := modelPath(dir, m)
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(m), 0600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -244,7 +244,7 @@ func TestShadowBatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(root, "Shadow.antt"), []byte("changed"), 0600); err != nil {
+	if err := os.WriteFile(modelPath(dir, "Shadow"), []byte("changed"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if err := requireModels(ctx, dir, models, shadowModules...); err == nil {

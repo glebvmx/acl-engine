@@ -8,9 +8,9 @@ from std.List use List, [], ◌∷◌
 from std.Option use Option, none, some
 from std.Path use refl, sym, ap, ◌∙◌, ◌≡◌
 from Rattle.rattle_net_acl.specs use
-  Rule, Packet, Decision, packet_ok, policy_ok, same_block, matches, first, classify
-from Rattle.check_acl.crate.proofs.Coverage use IPv4, Policies, Preserved, Tree, root, check, certify
-from Rattle.check_acl.crate.proofs.PacketSets use Equivalent
+  Rule, Packet, Decision, packet_ok, policy_ok, ipv4_policy_ok, same_block, matches, first, classify
+from Rattle.rattle_net_acl.specs.Coverage use IPv4, Policies, Preserved, Tree, root, check, certify
+from Rattle.rattle_net_acl.specs.PacketSets use Equivalent
 
 pub record Focus : Type 0 where
   pub prefix : List Rule
@@ -258,7 +258,7 @@ pub data Label : Type 0 where
   joined : Tree → Tree → Tree → Label
   mixed : Packet → Packet → Label
 
-abbrev check_label : Focus → Label → Bool
+abbrev pub check_label : Focus → Label → Bool
 check_label f hidden = covered f.target f.prefix
 check_label f (joined t u i) = union_check f t u i
 check_label f clear = apart f.target f.prefix
@@ -266,13 +266,13 @@ check_label f (mixed b l) =
   bounded b && bounded l && matches b f.target && matches l f.target &&
   earlier b f.prefix && not (earlier l f.prefix)
 
-abbrev meaning : Focus → Label → Type 0
+abbrev pub meaning : Focus → Label → Type 0
 meaning f hidden = Full f
 meaning f (joined t u i) = Full f
 meaning f clear = Clear f
 meaning f (mixed b l) = Partial f b l
 
-label_ok : (f : Focus) (s : Label) → check_label f s ≡ true →
+pub label_ok : (f : Focus) (s : Label) → check_label f s ≡ true →
     policy_ok (original f) ≡ true → meaning f s
 label_ok f hidden h ok = λ p v hit. has_earlier p f.target f.prefix hit h
 label_ok f (joined t u i) h ok = union_ok f t u i h
@@ -314,3 +314,47 @@ certify_list a (_ ∷ _) tail [] ok h = grind_qf
 certify_list a (r ∷ rs) tail (l ∷ ls) ok h =
   (label_ok (focus a r (append rs tail)) l grind_qf ok,
    certify_list (append a (r ∷ [])) rs tail ls (grind_qf (snoc a r (append rs tail))) grind_qf)
+
+abbrev pub Evidence : List Rule → ℕ → Focus → Label → Type 0
+Evidence rs i f l = (rs ≡ original f) × (i ≡ count f.prefix) ×
+  (ipv4_policy_ok (original f) ≡ true) × (check_label f l ≡ true)
+
+pub certify_at : (rs : List Rule) (i : ℕ) (f : Focus) (l : Label) →
+    Evidence rs i f l → meaning f l
+certify_at rs i f l h = label_ok f l h.3 (grind_qf (h.2))
+
+-- A matching prefix fixes the entire first decision, including its index.
+pub first_prefix : (p : Packet) (i : ℕ) (a tail : List Rule) → earlier p a ≡ true →
+    first p i (append a tail) ≡ first p i a
+first_prefix p i [] tail hit = grind_qf
+first_prefix p i (r ∷ rs) tail hit =
+  choose (matches p r) (λ yes. grind_qf)
+    (λ no. grind_qf (first_prefix p (i + 1) rs tail grind_qf))
+
+abbrev pub Covers : ℕ → List Rule → Type 0
+Covers t a = (p : Packet) → IPv4 p → p.protocol ≡ t → earlier p a ≡ true
+
+pub keep_prefix : (t : ℕ) (a tail : List Rule) →
+    ipv4_policy_ok (append a tail) ≡ true → ipv4_policy_ok a ≡ true →
+    Covers t a → (p : Packet) → IPv4 p → p.protocol ≡ t →
+    classify p (append a tail) ≡ classify p a
+keep_prefix t a tail valid ok covers p v proto =
+  grind_qf (first_prefix p 0 a tail (covers p v proto))
+
+-- Each of the five reductions needs its own evidence. An unchanged
+-- operand needs no coverage proof.
+abbrev pub Keeps : ℕ → List Rule → List Rule → Type 0
+Keeps t a b = (p : Packet) → IPv4 p → p.protocol ≡ t → classify p a ≡ classify p b
+
+pub keep_five : (t : ℕ) (a b : Policies) →
+    Keeps t a.current b.current → Keeps t a.candidate b.candidate →
+    Keeps t a.exceptions b.exceptions → Keeps t a.management b.management →
+    Keeps t a.forbidden b.forbidden →
+    (p : Packet) → IPv4 p → p.protocol ≡ t →
+    (classify p a.current ≡ classify p b.current) ×
+    (classify p a.candidate ≡ classify p b.candidate) ×
+    (classify p a.exceptions ≡ classify p b.exceptions) ×
+    (classify p a.management ≡ classify p b.management) ×
+    (classify p a.forbidden ≡ classify p b.forbidden)
+keep_five t a b ca cb ce cm cf p v proto =
+  (ca p v proto, cb p v proto, ce p v proto, cm p v proto, cf p v proto)

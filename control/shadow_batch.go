@@ -5,7 +5,6 @@ package control
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"strings"
 )
 
@@ -16,7 +15,7 @@ var shadowModules = []string{"Coverage", "Input", "PacketSets", "Shadow"}
 func shadowModels(ctx context.Context, root string) (map[string]string, error) {
 	models := map[string]string{}
 	for _, module := range shadowModules {
-		data, err := readRegular(ctx, filepath.Join(root, "checks", "proofs", module+".antt"), 4<<20)
+		data, err := readRegular(ctx, modelPath(root, module), 4<<20)
 		if err != nil {
 			return nil, err
 		}
@@ -219,6 +218,8 @@ checked = certify_list before rules after labels refl refl
 	link := format(`-- SPDX-License-Identifier: Apache-2.0
 from Rattle.check_acl.crate.proofs.Input use Documents, ReadAs
 from Rattle.check_acl.crate.proofs.Shadow use Correct, append, count
+from Rattle.rattle_net_acl.specs use ipv4_policy_ok
+from std.Bool use true
 from Rattle.check_acl.crate.proofs.Certificate use before, rules, after, labels, checked
 from std.List use [], ◌∷◌
 from std.Option use none, some
@@ -230,6 +231,8 @@ pub bound : ReadAs submitted (record {
   current = append before (append rules after); candidate = []; exceptions = []; management = []; forbidden = [];
 })
 bound = (refl, refl)
+pub bounded : ipv4_policy_ok (append before (append rules after)) ≡ true
+bounded = refl
 pub position : count before ≡ %d
 position = refl
 pub length : count rules ≡ %d

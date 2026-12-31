@@ -5,6 +5,7 @@ from Prim.Native.Nat use ℕ, ◌/◌, ◌^◌, ◌-◌
 from native.Bool use eqb, leb, ltb
 from std.Bool use Bool, cond, false, true, not, ◌&&◌, ◌||◌
 from std.Path use refl, ◌≡◌
+use Rattle.rattle_net_acl.specs as core
 from Rattle.rattle_net_acl.specs use Packet, Rule, transport, in_interval, matches
 
 pub record Header : Type 0 where
@@ -146,3 +147,19 @@ control_range = refl
 
 pub udp_overflow : predicate_ok (service 6 64 17 0 65536) ≡ false
 udp_overflow = refl
+
+-- The offline model remains independent of the implementation.
+abbrev to_core : Header → core.Header
+to_core h = record { family = h.family; fragment = h.fragment; packet = h.packet }
+
+abbrev to_predicate : Predicate → core.Predicate
+to_predicate q = record { family = q.family; rule = q.rule }
+
+pub header_bridge : (h : Header) → header_ok h ≡ core.header_ok (to_core h)
+header_bridge h = refl
+
+pub rule_bridge : (q : Predicate) → predicate_ok q ≡ core.predicate_ok (to_predicate q)
+rule_bridge q = refl
+
+pub hit_bridge : (h : Header) (q : Predicate) → hit h q ≡ core.hit (to_core h) (to_predicate q)
+hit_bridge h q = refl

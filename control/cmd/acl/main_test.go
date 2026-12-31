@@ -54,12 +54,12 @@ func TestEngineCLI(t *testing.T) {
 		var out bytes.Buffer
 		var meta map[string]string
 		if run(ctx, []string{flag}, &out) != 0 || json.Unmarshal(out.Bytes(), &meta) != nil ||
-			meta["name"] != "Rattle ACL Engine" || meta["version"] != "0.0.17" ||
+			meta["name"] != "Rattle ACL Engine" || meta["version"] != "0.0.18" ||
 			meta["kind"] != "version" || len(meta) != 5 {
 			t.Fatal(flag, out.String())
 		}
 		manifest, err := os.ReadFile("../../../MODULE.bazel")
-		if err != nil || meta["core"] != "rattle_net_acl" || meta["core_version"] != "0.0.2" ||
+		if err != nil || meta["core"] != "rattle_net_acl" || meta["core_version"] != "0.0.3" ||
 			!bytes.Contains(manifest, []byte(`module(name = "`+meta["core"]+`", version = "`+meta["core_version"]+`")`)) {
 			t.Fatal("core version mismatch", meta, err)
 		}

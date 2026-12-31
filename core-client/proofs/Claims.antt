@@ -1,0 +1,83 @@
+-- SPDX-License-Identifier: Apache-2.0
+from Prim.Native.Nat use ℕ, ◌^◌
+from std.Path use refl, ◌≡◌
+from std.Bool use Bool, true, false
+from std.Option use none, some
+from std.List use List, [], ◌∷◌
+from Rattle.rattle_net_acl.specs use Rule, Packet, header_ok, predicate_ok
+from Rattle.rattle_net_acl.specs.Coverage use leaf, cut, destination_port
+from Rattle.rattle_net_acl.specs.PacketSets use check_same, certify_same, Equivalent, Different
+from Rattle.rattle_net_acl.specs.Shadow use
+  Focus, original, Evidence, joined, mixed, hidden, clear, certify_at, Full, earlier
+
+abbrev pkt : ℕ → Packet
+pkt d = record { protocol = 6; src = 0; dst = 0; sport = 0; dport = d }
+
+abbrev tcp : ℕ → ℕ → Bool → Rule
+tcp l h a = record {
+  protocol = 6; src = 0; src_prefix = 0; dst = 0; dst_prefix = 0;
+  sport_lo = 0; sport_hi = 65535; dport_lo = l; dport_hi = h; permit = a
+}
+
+abbrev all : Rule
+all = tcp 0 65535 true
+abbrev split : List Rule
+split = tcp 0 32767 true ∷ tcp 32768 65535 true ∷ []
+
+pub same : Equivalent (all ∷ []) split
+same = certify_same (all ∷ []) split (cut destination_port 32767 leaf leaf) leaf leaf refl
+
+pub missing : check_same (all ∷ []) split leaf leaf leaf ≡ false
+missing = refl
+
+pub added : Different [] split (pkt 65535)
+    (record { valid = true; permit = false; index = none })
+    (record { valid = true; permit = true; index = some 1 })
+added = (refl, refl, refl, refl, refl)
+
+abbrev at_end : List Rule → Focus
+at_end a = record { prefix = a; target = all; suffix = [] }
+abbrev low : Rule
+low = tcp 0 65534 false
+abbrev high : Rule
+high = tcp 32768 65535 false
+abbrev both : Focus
+both = at_end (low ∷ high ∷ [])
+
+pub joint : Full both
+joint = certify_at (original both) 2 both
+  (joined (cut destination_port 32767 leaf (cut destination_port 65534 leaf leaf)) leaf leaf)
+  (refl, refl, refl, refl)
+
+pub single : Evidence (all ∷ all ∷ []) 1 (at_end (all ∷ [])) hidden
+single = (refl, refl, refl, refl)
+
+pub gap : Evidence (low ∷ all ∷ []) 1 (at_end (low ∷ [])) (mixed (pkt 0) (pkt 65535))
+gap = (refl, refl, refl, refl)
+
+pub first : Evidence (all ∷ []) 0 (at_end []) clear
+first = (refl, refl, refl, refl)
+
+pub shortened : earlier (pkt 65535) (low ∷ []) ≡ false
+shortened = refl
+
+pub too_wide : header_ok (record { family = 6; fragment = false;
+  packet = record { protocol = 6; src = 2 ^ 128; dst = 0; sport = 0; dport = 0 } }) ≡ false
+too_wide = refl
+
+pub too_high : predicate_ok (record { family = 6; rule = tcp 1 65536 false }) ≡ false
+too_high = refl
+
+pub invalid_source : predicate_ok (record { family = 6; rule = record {
+    protocol = 6; src = 2 ^ 128; src_prefix = 128; dst = 0; dst_prefix = 0;
+    sport_lo = 0; sport_hi = 65535; dport_lo = 0; dport_hi = 0; permit = true
+  } }) ≡ false
+invalid_source = refl
+
+pub wrong_control : header_ok (record { family = 4; fragment = false;
+  packet = record { protocol = 58; src = 0; dst = 0; sport = 0; dport = 0 } }) ≡ false
+wrong_control = refl
+
+pub wrong_control6 : header_ok (record { family = 6; fragment = false;
+  packet = record { protocol = 1; src = 0; dst = 0; sport = 0; dport = 0 } }) ≡ false
+wrong_control6 = refl

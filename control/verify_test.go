@@ -183,15 +183,17 @@ func isolatedWorker(t *testing.T, worker string) string {
 	if err := os.Symlink(checks, filepath.Join(root, "checks")); err != nil {
 		t.Fatal(err)
 	}
-	spec, err := os.ReadFile("../specs/Lib.antt")
-	if err != nil {
-		t.Fatal(err)
-	}
 	if err := os.Mkdir(filepath.Join(root, "specs"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(root, "specs", "Lib.antt"), spec, 0600); err != nil {
-		t.Fatal(err)
+	for _, name := range []string{"Spec", "Coverage", "Shadow", "PacketSets"} {
+		spec, err := os.ReadFile(modelPath("..", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(modelPath(root, name), spec, 0600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := os.Mkdir(filepath.Join(root, "scripts"), 0700); err != nil {
 		t.Fatal(err)

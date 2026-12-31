@@ -126,7 +126,7 @@ func TestFixtureSources(t *testing.T) {
 				continue
 			}
 			key := fmt.Sprintf("prefix_case_%d_%d", width, n)
-			fmt.Fprintf(&goals, "pub %s : prefix 6 %s %s %d ≡ %t\n%s = refl\n", key, x, addrNumber(addr), width, p.Contains(asAddr(6, x)), key)
+			fmt.Fprintf(&goals, "pub %s : core.prefix 6 %s %s %d ≡ %t\n%s = refl\n", key, x, addrNumber(addr), width, p.Contains(asAddr(6, x)), key)
 		}
 	}
 	dir := os.Getenv("ACL_FIXTURE_DIR")

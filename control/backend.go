@@ -232,7 +232,7 @@ func componentsAt(ctx context.Context, root, base string) (object, error) {
 	files := []string{"specs/Lib.antt", "proofs/Lib.antt", "proofs/Indexed.antt", "proofs/Invariants.antt",
 		".bazelrc", ".bazelversion", "scripts/toolchain.sh", "src/lib.rt", "BUILD.bazel", "MODULE.bazel", "control/go.mod"}
 	for _, name := range append([]string{"Coverage"}, backendModules...) {
-		files = append(files, "checks/proofs/"+name+".antt")
+		files = append(files, modelPath("", name))
 	}
 	// RecheckLive and reportObject interpret the same evidence as the
 	// verifier. Bind their sources for both approvals and rejections.

@@ -1,4 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
+pub mod Coverage
+pub mod PacketSets
+pub mod Shadow
 from Prim.Native.Nat use ℕ, ◌+◌, ◌/◌, ◌^◌, ◌-◌, ◌≤◌
 from std.Path use ◌≡◌, refl, ap, ◌∙◌
 from native.Bool use eqb, leb, ltb
@@ -184,3 +187,132 @@ pub record Bucket : Type 0 where
 
 abbrev pub bucket : List Rule → ℕ → ℕ → ℕ → Bucket
 bucket rs t d k = record { rules = rs; protocol = t; dst = d; prefix = k }
+
+pub record Header : Type 0 where
+  pub family : ℕ
+  pub fragment : Bool
+  pub packet : Packet
+
+pub record Predicate : Type 0 where
+  pub family : ℕ
+  pub rule : Rule
+
+abbrev supported : ℕ → Bool
+supported f = eqb f 4 || eqb f 6
+
+abbrev pub width : ℕ → ℕ
+width f = cond (eqb f 4) 32 128
+
+abbrev pub control : ℕ → ℕ → Bool
+control f proto = eqb proto (cond (eqb f 4) 1 58)
+
+abbrev pub addresses : ℕ → ℕ → ℕ → Bool
+addresses f s d =
+  supported f && ltb s (2 ^ width f) && ltb d (2 ^ width f)
+
+-- A fragment flag includes any IPv6 fragment header, including atomic
+-- fragments. An incomplete header must never enter the classifier.
+abbrev pub header_ok : Header → Bool
+header_ok h =
+  let p = h.packet in
+  not h.fragment && addresses h.family p.src p.dst &&
+  ((transport p.protocol && leb p.sport 65535 && leb p.dport 65535) ||
+   (control h.family p.protocol && eqb p.sport 0 && eqb p.dport 0))
+
+abbrev pub predicate_ok : Predicate → Bool
+predicate_ok q =
+  let r = q.rule in
+  addresses q.family r.src r.dst &&
+  leb r.src_prefix (width q.family) && leb r.dst_prefix (width q.family) &&
+  cond (control q.family r.protocol)
+    (eqb r.sport_lo 0 && eqb r.sport_hi 65535 && eqb r.dport_lo 0 && eqb r.dport_hi 65535)
+    (transport r.protocol && leb r.sport_lo r.sport_hi && leb r.sport_hi 65535 &&
+     leb r.dport_lo r.dport_hi && leb r.dport_hi 65535)
+
+abbrev pub prefix : ℕ → ℕ → ℕ → ℕ → Bool
+prefix f a b k = cond (leb k (width f))
+  (eqb (a / 2 ^ (width f - k)) (b / 2 ^ (width f - k))) false
+
+-- As with the IPv4 reference, validate the whole policy before matching.
+abbrev pub hit : Header → Predicate → Bool
+hit h q =
+  let p = h.packet in
+  let r = q.rule in
+  eqb h.family q.family &&
+  (eqb p.protocol r.protocol &&
+   prefix h.family p.src r.src r.src_prefix &&
+   prefix h.family p.dst r.dst r.dst_prefix &&
+   (control h.family p.protocol || (in_interval p.sport r.sport_lo r.sport_hi &&
+      in_interval p.dport r.dport_lo r.dport_hi)))
+
+abbrev pub v4 : Packet → Header
+v4 p = record { family = 4; fragment = false; packet = p }
+
+abbrev pub v4_rule : Rule → Predicate
+v4_rule r = record { family = 4; rule = r }
+
+abbrev pub predicates_ok : List Predicate → Bool
+predicates_ok [] = true
+predicates_ok (r ∷ rs) = predicate_ok r && predicates_ok rs
+
+abbrev pub mixed_first : Header → ℕ → List Predicate → Decision
+mixed_first _ _ [] = record { valid = true; permit = false; index = none }
+mixed_first p i (r ∷ rs) = cond (hit p r)
+  (record { valid = true; permit = r.rule.permit; index = some i })
+  (mixed_first p (i + 1) rs)
+
+abbrev pub mixed_classify : Header → List Predicate → Decision
+mixed_classify h rs = cond (header_ok h && predicates_ok rs) (mixed_first h 0 rs) reject
+
+abbrev pub mixed_audit : Header → List Predicate → List Predicate →
+    List Predicate → List Predicate → List Predicate → Audit
+mixed_audit h a b e m f = evidence (mixed_classify h a) (mixed_classify h b)
+  (mixed_classify h e) (mixed_classify h m) (mixed_classify h f)
+
+abbrev pub v4_rules : List Rule → List Predicate
+v4_rules [] = []
+v4_rules (r ∷ rs) = v4_rule r ∷ v4_rules rs
+
+pub v4_policy : (rs : List Rule) → predicates_ok (v4_rules rs) ≡ ipv4_policy_ok rs
+v4_policy [] = refl
+v4_policy (r ∷ rs) = grind_qf (v4_policy rs)
+
+pub v4_first : (p : Packet) (i : ℕ) (rs : List Rule) →
+    mixed_first (v4 p) i (v4_rules rs) ≡ first p i rs
+v4_first p i [] = refl
+v4_first p i (r ∷ rs) = grind_qf (v4_first p (i + 1) rs)
+
+pub v4_agreement : (p : Packet) (rs : List Rule) →
+    mixed_classify (v4 p) (v4_rules rs) ≡ checked_classify p rs
+v4_agreement p rs = grind_qf (v4_policy rs, v4_first p 0 rs)
+
+abbrev pub mixed_possible : Predicate → ℕ → ℕ → ℕ → ℕ → Bool
+mixed_possible q f t d k = eqb f q.family && eqb t q.rule.protocol &&
+  prefix f d q.rule.dst (cond (ltb k q.rule.dst_prefix) k q.rule.dst_prefix)
+
+abbrev pub mixed_start : List Predicate → ℕ → ℕ → ℕ → ℕ → ℕ
+mixed_start [] f t d k = 0
+mixed_start (q ∷ rs) f t d k =
+  cond (mixed_possible q f t d k) 0 (mixed_start rs f t d k + 1)
+
+pub record MixedBucket : Type 0 where
+  pub rules : List Predicate
+  pub family : ℕ
+  pub protocol : ℕ
+  pub dst : ℕ
+  pub prefix : ℕ
+
+abbrev pub mixed_bucket : List Predicate → ℕ → ℕ → ℕ → ℕ → MixedBucket
+mixed_bucket rs f t d k = record { rules = rs; family = f; protocol = t; dst = d; prefix = k }
+
+abbrev pub same_index : Option ℕ → Option ℕ → Bool
+same_index none none = true
+same_index (some i) (some j) = eqb i j
+same_index _ _ = false
+
+abbrev pub change : Audit → ℕ
+change a = cond a.valid
+  (cond a.previous.permit
+    (cond a.candidate.permit (cond (same_index a.previous.index a.candidate.index) 0 3) 2)
+    (cond a.candidate.permit 1 (cond (same_index a.previous.index a.candidate.index) 0 3)))
+  4

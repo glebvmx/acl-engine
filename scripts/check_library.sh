@@ -26,12 +26,16 @@ load("@rattle//bazel:rules.bzl", "rattle_binary")
 rattle_binary(name = "consumer", deps = ["@rattle_net_acl//:rattle_net_acl"])
 BUILD
 
-verify_consumer() (
+compile_consumer() (
     cd "$tmp/client"
     bazel --batch --ignore_all_rc_files --output_base="$cache" build "$@" \
         --repository_disable_download --incompatible_strict_action_env \
         --sandbox_default_allow_network=false \
         --jobs=8 --color=no --curses=no //:consumer
+)
+verify_consumer() (
+    compile_consumer "$@"
+    cd "$tmp/client"
     test -s bazel-bin/consumer.theorem
     cmp bazel-bin/consumer bazel-bin/consumer.verdict
     test ! -s bazel-bin/consumer.verdict.axioms
@@ -40,6 +44,27 @@ verify_consumer() (
     test "$actual" = 70
 )
 
+use_core_client() {
+    cp core-client/src/main.rt "$tmp/client/src/"
+    cp core-client/proofs/* "$tmp/client/proofs/"
+}
+
+verify_rejections() {
+    local log="$tmp/rejected.log" goal
+    cat core-client/reject.antt >> "$tmp/client/proofs/Claims.antt"
+    if compile_consumer "$@" > "$log" 2>&1; then exit 1; fi
+    for goal in wrong_winner missing_region wrong_target false_cover; do
+        grep -Fq "$goal" "$log" || { cut -c1-180 "$log" | tail -45; exit 1; }
+    done
+    use_core_client
+    cp core-client/reject_mutation.rt "$tmp/client/src/main.rt"
+    if compile_consumer "$@" > "$log" 2>&1; then exit 1; fi
+    grep -Fq 'error: this is assigned while it is borrowed' "$log"
+    grep -Fq 'prepare_mixed(&rules)' "$log"
+    use_core_client
+    echo "Rejected wrong winner, region, position, shortened prefix and borrowed mutation"
+}
+
 verify_checkout() {
     # Exercise the published template exactly as a sibling client would use it.
     mkdir "$tmp/rattle"
@@ -47,6 +72,13 @@ verify_checkout() {
     ln -s "$PWD" "$tmp/rattle-acl-engine"
     cp examples/local.MODULE.bazel "$tmp/client/MODULE.bazel"
     verify_consumer
+    use_core_client
+    verify_consumer
+    cp "$tmp/client/bazel-bin/consumer.verdict" "$tmp/local.verdict"
+    verify_rejections
+    rm "$tmp/client/proofs/Claims.antt"
+    cp wire/proofs/Lib.antt "$tmp/client/proofs/"
+    cp wire/src/main.rt "$tmp/client/src/"
     echo 'Local checkout passed with both module overrides'
 }
 

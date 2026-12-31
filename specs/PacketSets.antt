@@ -3,8 +3,8 @@
 from std.Bool use Bool, true, false, not, ◌&&◌, ◌||◌
 from std.List use List, []
 from std.Path use ◌≡◌
-from Rattle.rattle_net_acl.specs use Packet, Rule, classify
-from Rattle.check_acl.crate.proofs.Coverage use Policies, IPv4, Preserved
+from Rattle.rattle_net_acl.specs use Packet, Rule, Decision, classify, checked_classify, ipv4_policy_ok
+from Rattle.rattle_net_acl.specs.Coverage use Policies, IPv4, Preserved, Tree, root, check, certify
 
 abbrev pub PacketSet : Type 0
 PacketSet = Packet → Bool
@@ -98,3 +98,21 @@ same_access a b ok p h =
 
 pub both_ways : (a b : List Rule) → Equivalent a b → Preserved (comparison a b)
 both_ways a b eq p h = grind_qf (eq p h, h.4)
+
+-- Failure only rejects this certificate. Difference needs a separate witness.
+abbrev pub check_same : List Rule → List Rule → Tree → Tree → Tree → Bool
+check_same a b t u i =
+  let c = comparison a b in
+  ipv4_policy_ok a && ipv4_policy_ok b &&
+  check c (root 6 65535) t && check c (root 17 65535) u && check c (root 1 0) i
+
+pub certify_same : (a b : List Rule) (t u i : Tree) →
+    check_same a b t u i ≡ true → Equivalent a b
+certify_same a b t u i ok =
+  same_access a b (certify (comparison a b) t u i grind_qf grind_qf grind_qf)
+
+-- Compare complete checked decisions, including implicit versus explicit deny.
+abbrev pub Different : List Rule → List Rule → Packet → Decision → Decision → Type 0
+Different a b p x y =
+  (checked_classify p a ≡ x) × (checked_classify p b ≡ y) ×
+  (x.valid ≡ true) × (y.valid ≡ true) × (x.permit ≡ not y.permit)

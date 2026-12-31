@@ -1,0 +1,14 @@
+
+pub wrong_winner : Different [] split (pkt 65535)
+    (record { valid = true; permit = false; index = none })
+    (record { valid = true; permit = true; index = some 0 })
+wrong_winner = (refl, refl, refl, refl, refl)
+
+pub missing_region : check_same (all ∷ []) split leaf leaf leaf ≡ true
+missing_region = refl
+
+pub wrong_target : Evidence (all ∷ all ∷ []) 0 (at_end (all ∷ [])) hidden
+wrong_target = (refl, refl, refl, refl)
+
+pub false_cover : earlier (pkt 65535) (low ∷ []) ≡ true
+false_cover = refl

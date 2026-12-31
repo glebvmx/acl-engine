@@ -130,7 +130,15 @@ echo "Mutation of a borrowed ACL rejected"
 
 # Use the same temporary package for a positive, executable scale check.
 sed 's/check_acl/index_check/g' checks/BUILD.bazel > "$fixture/BUILD.bazel"
-(cd control && ACL_FIXTURE_DIR="$fixture" go test -count=1 -run '^TestFixtureSources$' .)
+(cd control && ACL_FIXTURE_DIR="$fixture" go test -count=1 -run '^Test(FixtureSources|MixedCore)$' .)
+mv "$fixture/mixed.rt" "$fixture/src/main.rt"
+build "//$fixture:index_check"
+probe="bazel-bin/$fixture/index_check"
+test -s "$probe.theorem"
+cmp "$probe" "$probe.verdict"
+test ! -s "$probe.verdict.axioms"
+"$probe"
+echo "Mixed Go/Rattle decisions, audit flags and 128 through 1024 rule lookups passed"
 mv "$fixture/index.rt" "$fixture/src/main.rt"
 echo 'pub mod Network' >> "$fixture/proofs/Lib.antt"
 cp checks/proofs/Network.antt "$fixture/proofs/Network.antt"

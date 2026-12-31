@@ -8,8 +8,9 @@ from native.Nat use div-div-eq-div-mul, pow-add
 from std.Bool use Bool, true, false
 from std.List use List, [], ◌∷◌
 from std.Path use ap, sym, refl, ◌∙◌, ◌≡◌
-from Rattle.rattle_net_acl.crate.needs use impl-Indexed-a-classify-returns-goal
-from Rattle.rattle_net_acl.specs use Packet, Rule, same_block, matches, possible, start, first
+from Rattle.rattle_net_acl.crate.needs use impl-Indexed-a-classify-returns-goal, impl-MixedIndexed-a-classify-returns-goal
+from Rattle.rattle_net_acl.specs use Packet, Rule, same_block, matches, possible, start, first,
+  Header, Predicate, width, prefix, hit, mixed_possible, mixed_first, mixed_start
 
 -- An address pair in a finer CIDR also shares every shorter prefix.
 shorter : (x y a b : ℕ) → a ≤ b → same_block x y b ≡ true →
@@ -52,4 +53,40 @@ impl-Indexed-a-classify-returns known =
   let b = known.fields_of-self in
   let p = known.args.p.now in
   let eq = skip p b.rules.now b.protocol b.dst b.prefix 0 grind_qf grind_qf in
+  grind_qf
+
+-- Prefix overlap is independent of the address width. The two matches
+-- supply both prefix bounds and the equality of the families.
+mixed_shorter : (f x y a b : ℕ) → a ≤ b → prefix f x y b ≡ true →
+    x / 2 ^ (width f - a) ≡ y / 2 ^ (width f - a)
+mixed_shorter f x y a b le same =
+  let fine : x / 2 ^ (width f - b) ≡ y / 2 ^ (width f - b) = grind_qf in
+  let widths : (width f - b) + (b - a) ≡ width f - a = grind_qf in
+  let shrink = λ (v : ℕ).
+        div-div-eq-div-mul v (2 ^ (width f - b)) (2 ^ (b - a))
+        ∙ ap (λ z. v / z) (sym (pow-add 2 (width f - b) (b - a)) ∙ ap (λ z. 2 ^ z) widths) in
+  sym (shrink x) ∙ ap (λ v. v / 2 ^ (b - a)) fine ∙ shrink y
+
+mixed_overlap : (p : Header) (r : Predicate) (f t d k : ℕ) →
+    p.family ≡ f → p.packet.protocol ≡ t → prefix f p.packet.dst d k ≡ true → hit p r ≡ true →
+    mixed_possible r f t d k ≡ true
+mixed_overlap p r f t d k family proto inside h =
+  choose (ltb k r.rule.dst_prefix)
+    (λ lt. grind_qf (mixed_shorter f p.packet.dst r.rule.dst k r.rule.dst_prefix grind_qf grind_qf))
+    (λ ge. grind_qf (mixed_shorter f p.packet.dst d r.rule.dst_prefix k grind_qf inside))
+
+mixed_skip : (p : Header) (rs : List Predicate) (f t d k i : ℕ) →
+    p.family ≡ f → p.packet.protocol ≡ t → prefix f p.packet.dst d k ≡ true →
+    mixed_first p (i + mixed_start rs f t d k) (drop (mixed_start rs f t d k) rs) ≡ mixed_first p i rs
+mixed_skip p [] f t d k i family proto inside = refl
+mixed_skip p (r ∷ rs) f t d k i family proto inside =
+  choose (mixed_possible r f t d k)
+    (λ yes. grind_qf)
+    (λ no. grind_qf (mixed_overlap p r f t d k family proto inside, mixed_skip p rs f t d k (i + 1) family proto inside))
+
+pub impl-MixedIndexed-a-classify-returns {𝓁} : impl-MixedIndexed-a-classify-returns-goal {𝓁}
+impl-MixedIndexed-a-classify-returns known =
+  let b = known.fields_of-self in
+  let p = known.args.p.now in
+  let eq = mixed_skip p b.rules.now b.family b.protocol b.dst b.prefix 0 grind_qf grind_qf grind_qf in
   grind_qf

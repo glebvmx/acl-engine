@@ -340,3 +340,289 @@ pub fn audit_packet(
         isolation_violation,
     }
 }
+
+pub const ICMPV6: u8 = 58;
+
+/// Network-order addresses. IPv4 uses the low 32 bits with a zero high part.
+#[derive(Drop)]
+pub struct Header {
+    pub family: u8,
+    pub fragment: bool,
+    pub src: u128,
+    pub dst: u128,
+    pub protocol: u8,
+    pub sport: u16,
+    pub dport: u16,
+}
+
+impl Model for Header {
+    ghost Value = { specs.Header };
+    ghost Header = {
+        λ family fragment src dst protocol sport dport. record {
+            family = family; fragment = fragment;
+            packet = record { src = src; dst = dst; protocol = protocol; sport = sport; dport = dport };
+        }
+    };
+}
+
+#[derive(Drop)]
+pub struct Predicate {
+    pub family: u8,
+    pub src: u128,
+    pub src_prefix: u8,
+    pub dst: u128,
+    pub dst_prefix: u8,
+    pub protocol: u8,
+    pub sport_lo: u16,
+    pub sport_hi: u16,
+    pub dport_lo: u16,
+    pub dport_hi: u16,
+    pub permit: bool,
+}
+
+impl Model for Predicate {
+    ghost Value = { specs.Predicate };
+    ghost Predicate = {
+        λ family src src_prefix dst dst_prefix protocol sport_lo sport_hi dport_lo dport_hi permit.
+        record { family = family; rule = record {
+            src = src; src_prefix = src_prefix; dst = dst; dst_prefix = dst_prefix;
+            protocol = protocol; sport_lo = sport_lo; sport_hi = sport_hi;
+            dport_lo = dport_lo; dport_hi = dport_hi; permit = permit;
+        } }
+    };
+}
+
+fn width(f: u8) -> u8
+    ensures { result ≡ specs.width f }
+{
+    if f == 4 { 32 } else { 128 }
+}
+
+fn control(f: u8, t: u8) -> bool
+    ensures { result ≡ specs.control f t }
+{
+    if f == 4 { t == ICMP } else { t == ICMPV6 }
+}
+
+fn addresses(f: u8, src: u128, dst: u128) -> bool
+    ensures { result ≡ specs.addresses f src dst }
+{
+    if f == 4 { return src <= 4294967295 && dst <= 4294967295; }
+    f == 6
+}
+
+/// For IPv6 /0, avoid shifting a 128-bit value by its full width.
+fn prefix(f: u8, x: u128, y: u128, k: u8) -> bool
+    ensures { result ≡ specs.prefix f x y k }
+{
+    let bits = width(f);
+    if k > bits { return false; }
+    if bits == 128 && k == 0 { return true; }
+    let shift = (bits as u128) - (k as u128);
+    (x >> shift) == (y >> shift)
+}
+
+pub fn valid_header(p: &Header) -> bool
+    ensures { result ≡ specs.header_ok p.now }
+{
+    !p.fragment && addresses(p.family, p.src, p.dst)
+        && (transport(p.protocol) || (control(p.family, p.protocol) && p.sport == 0 && p.dport == 0))
+}
+
+pub fn valid_predicate(r: &Predicate) -> bool
+    ensures { result ≡ specs.predicate_ok r.now }
+{
+    if !addresses(r.family, r.src, r.dst) { return false; }
+    if r.src_prefix > width(r.family) || r.dst_prefix > width(r.family) { return false; }
+    if control(r.family, r.protocol) {
+        return r.sport_lo == 0 && r.sport_hi == 65535
+            && r.dport_lo == 0 && r.dport_hi == 65535;
+    }
+    transport(r.protocol) && r.sport_lo <= r.sport_hi && r.dport_lo <= r.dport_hi
+}
+
+fn predicates_ok(rules: &[Predicate]) -> bool
+    ensures { result ≡ specs.predicates_ok rules.now }
+{
+    for rule in rules {
+        if !valid_predicate(rule) { return false; }
+    }
+    true
+}
+
+fn hit(p: &Header, r: &Predicate) -> bool
+    ensures { result ≡ specs.hit p.now r.now }
+{
+    if p.family != r.family || p.protocol != r.protocol { return false; }
+    if !prefix(p.family, p.src, r.src, r.src_prefix) { return false; }
+    if !prefix(p.family, p.dst, r.dst, r.dst_prefix) { return false; }
+    control(p.family, p.protocol) || (port_in_range(p.sport, r.sport_lo, r.sport_hi)
+        && port_in_range(p.dport, r.dport_lo, r.dport_hi))
+}
+
+fn mixed_first(p: &Header, rules: &[Predicate], offset: usize) -> Decision
+    requires { offset + length rules.now < 2 ^ usize_bits }
+    ensures { result ≡ specs.mixed_first p.now offset rules.now }
+{
+    let mut index = offset;
+    for rule in rules {
+        if hit(p, rule) {
+            return Decision { valid: true, permit: rule.permit, index: Some(index) };
+        }
+        index += 1;
+    }
+    Decision { valid: true, permit: false, index: None }
+}
+
+pub fn mixed_classify(p: &Header, rules: &[Predicate]) -> Decision
+    ensures { result ≡ specs.mixed_classify p.now rules.now }
+{
+    if !valid_header(p) || !predicates_ok(rules) {
+        return Decision { valid: false, permit: false, index: None };
+    }
+    mixed_first(p, rules, 0)
+}
+
+/// A validated mixed ACL. All indices refer to the full borrowed slice.
+#[derive(Drop)]
+pub struct MixedPrepared<'a> {
+    rules: &'a [Predicate],
+    valid: bool,
+    ghost checked: { valid ≡ specs.predicates_ok rules.now },
+}
+
+impl<'a> Model for MixedPrepared<'a> {
+    ghost Value = { List specs.Predicate };
+    ghost MixedPrepared = { λ rules valid. rules.now };
+}
+
+pub fn prepare_mixed<'a>(rules: &'a [Predicate]) -> MixedPrepared<'a>
+    ensures { result ≡ rules.now }
+{
+    MixedPrepared { rules, valid: predicates_ok(rules) }
+}
+
+impl<'a> MixedPrepared<'a> {
+    pub fn is_valid(&self) -> bool
+        ensures { result ≡ specs.predicates_ok self.now }
+    {
+        self.valid
+    }
+
+    pub fn classify(&self, p: &Header) -> Decision
+        ensures { result ≡ specs.mixed_classify p.now self.now }
+    {
+        if !self.valid || !valid_header(p) {
+            return Decision { valid: false, permit: false, index: None };
+        }
+        mixed_first(p, self.rules, 0)
+    }
+
+    pub fn index(&self, family: u8, protocol: u8, dst: u128, prefix: u8) -> MixedIndexed<'a>
+        ensures { result ≡ specs.mixed_bucket self.now family protocol dst prefix }
+    {
+        let offset = mixed_start(self.rules, family, protocol, dst, prefix);
+        MixedIndexed { rules: self.rules, valid: self.valid, family, protocol, dst, prefix, offset }
+    }
+}
+
+fn mixed_start(rules: &[Predicate], family: u8, protocol: u8, dst: u128, k: u8) -> usize
+    ensures bound { result ≤ length rules.now }
+    ensures exact { result ≡ specs.mixed_start rules.now family protocol dst k }
+{
+    let mut index: usize = 0;
+    for rule in rules {
+        if family == rule.family && protocol == rule.protocol {
+            let common = if k < rule.dst_prefix { k } else { rule.dst_prefix };
+            if prefix(family, dst, rule.dst, common) { return index; }
+        }
+        index += 1;
+    }
+    index
+}
+
+#[derive(Drop)]
+pub struct MixedIndexed<'a> {
+    rules: &'a [Predicate],
+    valid: bool,
+    family: u8,
+    protocol: u8,
+    dst: u128,
+    prefix: u8,
+    offset: usize,
+    ghost checked: { valid ≡ specs.predicates_ok rules.now },
+    ghost position: { offset ≡ specs.mixed_start rules.now family protocol dst prefix },
+    ghost bounded: { offset ≤ length rules.now },
+}
+
+impl<'a> Model for MixedIndexed<'a> {
+    ghost Value = { specs.MixedBucket };
+    ghost MixedIndexed = {
+        λ rules valid family protocol dst prefix offset.
+            specs.mixed_bucket rules.now family protocol dst prefix
+    };
+}
+
+impl<'a> MixedIndexed<'a> {
+    pub fn offset(&self) -> usize
+        ensures { result ≡ specs.mixed_start self.now.rules self.now.family self.now.protocol self.now.dst self.now.prefix }
+    {
+        self.offset
+    }
+
+    pub fn classify(&self, p: &Header) -> Decision
+        ensures { result ≡ specs.mixed_classify p.now self.now.rules }
+    {
+        if !self.valid || !valid_header(p) {
+            return Decision { valid: false, permit: false, index: None };
+        }
+        if p.family != self.family || p.protocol != self.protocol ||
+           !prefix(self.family, p.dst, self.dst, self.prefix) {
+            return mixed_first(p, self.rules, 0);
+        }
+        let suffix = self.rules.split_at(self.offset).1;
+        mixed_first(p, suffix, self.offset)
+    }
+}
+
+pub fn mixed_audit(
+    p: &Header,
+    current: &[Predicate],
+    proposed: &[Predicate],
+    exceptions: &[Predicate],
+    management: &[Predicate],
+    forbidden: &[Predicate],
+) -> Audit
+    ensures { result ≡ specs.mixed_audit p.now current.now proposed.now exceptions.now management.now forbidden.now }
+{
+    let a = mixed_classify(p, current);
+    let b = mixed_classify(p, proposed);
+    let e = mixed_classify(p, exceptions);
+    let m = mixed_classify(p, management);
+    let f = mixed_classify(p, forbidden);
+    let ok = a.valid && b.valid && e.valid && m.valid && f.valid;
+    let unauthorized = ok && b.permit && !a.permit && !e.permit;
+    let missing_management = ok && m.permit && !b.permit;
+    let isolation_violation = ok && b.permit && f.permit;
+    Audit { previous: a, candidate: b, valid: ok, unauthorized, missing_management, isolation_violation }
+}
+
+pub const UNCHANGED: u8 = 0;
+pub const ADDED: u8 = 1;
+pub const REMOVED: u8 = 2;
+pub const NEW_WINNER: u8 = 3;
+pub const INVALID: u8 = 4;
+
+pub fn change(a: &Audit) -> u8
+    ensures { result ≡ specs.change a.now }
+{
+    if !a.valid { return INVALID; }
+    if a.previous.permit != a.candidate.permit {
+        return if a.candidate.permit { ADDED } else { REMOVED };
+    }
+    let same = match a.previous.index {
+        None => match a.candidate.index { None => true, Some(_) => false },
+        Some(i) => match a.candidate.index { None => false, Some(j) => i == j },
+    };
+    if same { UNCHANGED } else { NEW_WINNER }
+}
