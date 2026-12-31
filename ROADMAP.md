@@ -4,6 +4,15 @@
 
 ## Next versions
 
+The [ACL audit](docs/rfc-audit.md) found two input differences and gaps in the evidence for protocol selection, model digests and Linux fragment handling. These checklists are proposals. Check an item only after recording the corresponding proof, test or observation.
+
+| Proposed version | Deliverable | Acceptance example |
+| --- | --- | --- |
+| [Core 0.0.5 · 15 items](docs/core-roadmap-v0.0.5.md) | Make family and protocol selection reproducible for every protocol number | An IPv4 deny cannot capture a mapped IPv6 destination. [Rule 1 wins](docs/core-roadmap-v0.0.5.md#mapped-address-example). |
+| [Engine 0.0.20 · 15 items](docs/roadmap-v0.0.20.md) | Align offline IPv4 measurements, check report dependencies independently and observe fragment handling on Linux | A reassembled UDP datagram can reach the input rule. [Record what each hook saw](docs/roadmap-v0.0.20.md#c-observe-the-ipv4-input-path). |
+
+## Current candidates
+
 The two candidate versions address one question. How many IPv4 and IPv6 headers gain access, lose access or violate policy on each interface pair?
 
 | Version | Deliverable | Acceptance example |
@@ -15,15 +24,15 @@ The [Core candidate](docs/core-v0.0.4.md) includes six-root certificates and a p
 
 ## Audit follow-up
 
-The [30 checks](docs/RFC.md) and [reproduction notes](docs/rfc-audit.md) suggest the following work after the current candidates. Version numbers are proposals. No release or change of input compatibility is implied.
+The [30 checks](docs/RFC.md) and [reproduction notes](docs/rfc-audit.md) map to the following acceptance criteria. The current candidates retain their existing input formats.
 
 | Priority | Target | Acceptance check |
 | --- | --- | --- |
-| P2 · E01–E02 | Engine 0.0.20 | Publish the shared IPv4 input subset. Pin outcomes for `/08`, `/032`, `-0` and 65536 across both measurement paths. Preserve existing accepted inputs and check changes against the IPv4 parser proof and batch renderer. |
-| P2 · E10–E11 | Engine 0.0.20 | In a disposable namespace record hook visibility, verdict and counters for DF alone, MF, a later fragment, a truncated transport header and a reassembled datagram. Distinguish pre-hook loss from a guard drop. |
-| P2 · C04–C05 | Core 0.0.5 | Make the 512 family and protocol checks permanent, including fragment rejection. Preserve the IPv6 winner for a mapped address behind a broad IPv4 deny. Compare the Engine conversion with Core on the same inputs. |
-| P2 · E13 | Engine 0.0.20 | Test the eight expected model digests independently of the dependency table. Omit or corrupt each one and require refusal before proof construction. |
-| P3 · C10–C12, E15 | Core 0.0.5 and Engine 0.0.20 | Keep an example for each failure channel, covering invalid Core input, offline UNKNOWN and a visible fragment dropped by the IPv4 guard. |
+| P2 · E01–E02 | [Engine A](docs/roadmap-v0.0.20.md#a-align-offline-ipv4-inputs) | Agree on `/08`, `/032`, `-0` and 65536 while preserving the live parser boundary. |
+| P2 · E10–E11 | [Engine C](docs/roadmap-v0.0.20.md#c-observe-the-ipv4-input-path) | Distinguish pre-hook loss, visible fragments, incomplete headers and delivery after reassembly. |
+| P2 · C04–C05 | [Core A–C](docs/core-roadmap-v0.0.5.md#a-specify-the-accepted-domain) | Keep the 512 family and protocol pairs and mapped-address comparisons in the required suite. |
+| P2 · E13 | [Engine B](docs/roadmap-v0.0.20.md#b-check-report-dependencies-independently) | Omit or corrupt each of eight model digests and require refusal before proof construction. |
+| P3 · C10–C12, E15 | [Core D](docs/core-roadmap-v0.0.5.md#d-qualify-the-core) and [Engine D](docs/roadmap-v0.0.20.md#d-qualify-the-version-pair) | Keep separate examples of invalid Core input, offline UNKNOWN and a visible fragment dropped by the IPv4 guard. |
 
 ## Version history
 

@@ -144,4 +144,6 @@ Use the [consumer build instructions](docs/library.md#build-the-consumer) with t
 
 **Implementation checklists** · [Core 0.0.4](docs/core-roadmap-v0.0.4.md) · [Engine 0.0.19](docs/roadmap-v0.0.19.md)
 
+**Planned audit follow-up** · [Core 0.0.5](docs/core-roadmap-v0.0.5.md) · [Engine 0.0.20](docs/roadmap-v0.0.20.md)
+
 [Verification matrix](docs/review-v0.0.2.md#historical-checks) · [Counter and replay review](docs/review-v0.0.3.md) · [Gateway review](docs/review-v0.0.4.md) · [Operator guide](docs/gateway.md) · [Contributing](CONTRIBUTING.md) · [Security reports](SECURITY.md) · [Apache 2.0](LICENSE)
