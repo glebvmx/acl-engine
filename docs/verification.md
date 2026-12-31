@@ -242,7 +242,7 @@ The [diagnostic scan](../control/diff.go) charges work before descending. It str
 
 ## Dual-stack reference domain
 
-[Network.antt](../checks/proofs/Network.antt) defines the domain for [offline dual-stack verification](profile.md). The Rattle classifier, Go adapter and generated Linux table remain IPv4-only. They cannot authorize IPv6 changes.
+[Network.antt](../checks/proofs/Network.antt) connects [offline dual-stack verification](profile.md) to the [Core specification](../specs/Lib.antt). The [Rattle library](../src/lib.rt) exposes `mixed_classify` and `prepare_mixed` for both families. Go supports dual-stack `profile` and `profile-measure` offline. The original IPv4 APIs and the [live Linux transaction](linux.md) remain IPv4-only. See the [standards matrix](RFC.md) for the adapter assumptions.
 
 Headers and rule predicates carry the IP version explicitly. The domain uses mathematical naturals in network byte order. IPv4 addresses must fit 32 bits and IPv6 addresses must fit 128 bits. A prefix of length `k` selects equal integer block numbers after division by `2^(width-k)`. The prefix length must be in the inclusive interval from zero to the address width. Matching assumes valid headers and a fully validated rule list.
 
@@ -255,7 +255,9 @@ Headers and rule predicates carry the IP version explicitly. The domain uses mat
 
 An input adapter must establish the family, fragment flag and complete-header assumption before evaluating the predicate. Incomplete or unsupported inputs must give UNKNOWN. The model cannot infer fragmentation that is no longer observable after reassembly.
 
-The theorem `ipv4_match` establishes equality with the existing IPv4 matching predicate. `family_separation` and `fragment_excluded` cover cross-family matches and the invalidity of fragmented packets. The [boundary generator](../control/fixtures_test.go) adds 512 closed checks at every IPv6 prefix length using Go's `net/netip` as an independent reference. A deliberately false /65 claim must fail in the temporary consumer. These checks do not yet establish ordered dual-stack policy equivalence or kernel behavior.
+The theorem `ipv4_match` establishes equality with the existing IPv4 matching predicate. `family_separation` and `fragment_excluded` cover cross-family matches and the invalidity of fragmented packets. The [boundary generator](../control/fixtures_test.go) adds 512 closed checks across all IPv6 prefix lengths using Go's `net/netip` as an independent reference. A deliberately false /65 claim must fail in the temporary consumer.
+
+[ProfileMeasure.antt](../checks/proofs/ProfileMeasure.antt) proves that projecting interface guards into Core slots preserves order and decisions. Its `agreement` and `measured` results connect the profile audit to [exact mixed counts](core-v0.0.4.md). These claims depend on normalized inputs. Kernel parsing and reassembly remain outside the proofs.
 
 ## Verify locally
 

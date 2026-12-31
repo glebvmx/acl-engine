@@ -13,6 +13,18 @@ The two candidate versions address one question. How many IPv4 and IPv6 headers 
 
 The [Core candidate](docs/core-v0.0.4.md) includes six-root certificates and a proof connecting interface guards to Core decisions. The [Engine measurement guide](docs/profile-measure.md) shows how to reproduce a complete report. The live IPv4 boundary is unchanged.
 
+## Audit follow-up
+
+The [30 checks](docs/RFC.md) and [reproduction notes](docs/rfc-audit.md) suggest the following work after the current candidates. Version numbers are proposals. No release or change of input compatibility is implied.
+
+| Priority | Target | Acceptance check |
+| --- | --- | --- |
+| P2 · E01–E02 | Engine 0.0.20 | Publish the shared IPv4 input subset. Pin outcomes for `/08`, `/032`, `-0` and 65536 across both measurement paths. Preserve existing accepted inputs and check changes against the IPv4 parser proof and batch renderer. |
+| P2 · E10–E11 | Engine 0.0.20 | In a disposable namespace record hook visibility, verdict and counters for DF alone, MF, a later fragment, a truncated transport header and a reassembled datagram. Distinguish pre-hook loss from a guard drop. |
+| P2 · C04–C05 | Core 0.0.5 | Make the 512 family and protocol checks permanent, including fragment rejection. Preserve the IPv6 winner for a mapped address behind a broad IPv4 deny. Compare the Engine conversion with Core on the same inputs. |
+| P2 · E13 | Engine 0.0.20 | Test the eight expected model digests independently of the dependency table. Omit or corrupt each one and require refusal before proof construction. |
+| P3 · C10–C12, E15 | Core 0.0.5 and Engine 0.0.20 | Keep an example for each failure channel, covering invalid Core input, offline UNKNOWN and a visible fragment dropped by the IPv4 guard. |
+
 ## Version history
 
 [**Engine 0.0.18 and Core 0.0.3**](docs/core-roadmap-v0.0.3.md) add a dual-stack classifier, a family-aware index and packaged IPv4 coverage and shadow proofs. See the [checks and lookup costs](docs/core-v0.0.3.md).

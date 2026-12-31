@@ -4,6 +4,8 @@
 
 [Try the CLI](#try-the-example) · [Go API](docs/go.md#one-snapshot-for-two-checks) · [Rattle core](#use-the-library) · [Proofs](docs/verification.md) · [Linux integration](docs/linux.md) · [Latest release](https://github.com/glebvmx/rattle-acl-engine/releases/latest) · [Roadmap](ROADMAP.md)
 
+See the [standards matrix](docs/RFC.md) and [ACL audit](docs/rfc-audit.md) for the dual-stack proof scope, input differences and Linux limits.
+
 ![HTTPS policy change with 256 proposed destinations. Only 192.0.2.10 is authorized. The other 255 addresses violate the policy.](docs/https.svg)
 
 An operator authorizes HTTPS from `198.51.100.0/24` to **one server**. The candidate opens the entire destination subnet. A connection test to the intended server succeeds in both cases. The engine finds a packet that exposes the difference.
