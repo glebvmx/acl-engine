@@ -87,14 +87,15 @@ Additional verified technical entries for direct updates concern ICMP extension 
 
 ## Reproduce the audit
 
-Use the [pinned toolchain](verification.md#verify-locally) in an isolated Linux checkout at the audited commit, with Go 1.24.4, the offline dependency cache and namespace support. Keep the workspace exclusive. Never use a production firewall. The focused rerun used the following selection from the repository root.
+Use the [pinned toolchain](verification.md#verify-locally) in an isolated Linux checkout at the audited commit, with Go 1.24.4, the offline dependency cache and namespace support. Keep the workspace exclusive. Never use a production firewall. The focused rerun used a prepared workspace. On a fresh checkout first run [offline verification](../scripts/verify.sh) with `./scripts/verify.sh` to populate `bazel-bin/wire/wire_probe` for `TestSharedClassifier` and `TestNetworkModels/wire`. Use the namespace prerequisites in the [Linux guide](linux.md). Then run the selection from the repository root.
 
 ```bash
+export CGO_ENABLED=0 GOTOOLCHAIN=local GOPROXY=off GOWORK=off GOFLAGS= GOENV=off
 (cd control && go test -p 1 -timeout 25m -count=1 -v \
   -run '^Test(CIDRPrefixGrid|NetworkModels|SplitForwarding|Traffic|HookVisibility|HookMatrix|StrictReadback|ProfileVolumesWinners|ProfileVolumesGuards|ProfileVolumesLimits|MixedCore|AuditFlags|SharedClassifier|RejectBadInput|BackendEvents|ReadbackFence|RecheckLiveCLI|ProfileMeasureCLI|SuiteLocks)$' ./...)
 ```
 
-The rerun passed 19 top-level tests, 60 including subtests, with no skips. The two extra probes below ran separately. The input comparison logs outcomes for inspection against the table. The protocol and winner checks assert the expected results.
+All 46 selected [manifest entries](../scripts/required-tests.txt) passed with no skips (19 top-level tests and 27 subtests). The RUN and PASS names matched the selection. Following the [suite counting rule](../scripts/check-results.awk#L48-L50), the total excludes 14 nested `TestKernelChild` runs. The two extra probes below ran separately. The input comparison logs outcomes for inspection against the table. The protocol and winner checks assert the expected results.
 
 The prior [integration CI](https://github.com/glebvmx/rattle-acl-engine/actions/runs/53010126893) and [full qualification procedure](profile-measure.md) provide separate evidence. The retained integration results recorded 409 offline checks and 473 named checks each for `--go` and `--netns`, including five power cuts per run. The audit verified the retained manifests and reused that evidence. It did not repeat full qualification.
 
