@@ -77,10 +77,13 @@ TestCounterApproval/verdict
 TestCounterMask
 TestCountsAndShadowing
 TestDiagnosticCLI
+TestDiffCoveredCLI
+TestDiffFivePrefixes
 TestEdgeRefutation
 TestEdgeRollbackAndBudget
 TestEngineBoundary
 TestEngineCLI
+TestEngineDiffVolume
 TestEngineSnapshot
 TestEvidenceAliases
 TestEvidenceAliases/hardlink

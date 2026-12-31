@@ -49,7 +49,7 @@ func TestShadowRectangleUnion(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The lower destination half alone has at least 65³ × 59 TCP cells.
-	if _, err := compare(ctx, all, MaxBudget); err == nil || err.Error() != "budget exhausted" {
+	if _, err := unprunedDiff(ctx, all, MaxBudget); err == nil || err.Error() != "budget exhausted" {
 		t.Fatal("full comparison", err)
 	}
 	var sweep traversalMeter
@@ -63,6 +63,7 @@ func TestShadowRectangleUnion(t *testing.T) {
 		live[2] != (point{0, 0, 0, 32768}) || live[3] != (point{0, 128 << 24, 0, 0}) {
 		t.Fatal("rectangle union", err, sweep.spent, diff.Cells, len(diff.Shadowing), live[2], live[3])
 	}
+	checkDiffBudget(t, all, sweep.spent, diff)
 	cost := work{ctx, DefaultBudget - sweep.spent}
 	rows, _, err := batchLabels(&cost, all[1], live)
 	// The two partial labels at indices 2 and 3 add five and seven units.

@@ -48,7 +48,7 @@ func TestShadowPortUnion(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The unmodified comparison must still traverse 65³ × 63 TCP cells.
-	if _, err := compare(ctx, all, MaxBudget); err == nil || err.Error() != "budget exhausted" {
+	if _, err := unprunedDiff(ctx, all, MaxBudget); err == nil || err.Error() != "budget exhausted" {
 		t.Fatal("full comparison", err)
 	}
 	var sweep traversalMeter
@@ -58,6 +58,7 @@ func TestShadowPortUnion(t *testing.T) {
 	if err != nil || sweep.spent != 451 || diff.Cells != 7 || len(diff.Shadowing) != 127 || live[2][3] != 45001 {
 		t.Fatal("port union", err, sweep.spent, diff.Cells, len(diff.Shadowing), live[2])
 	}
+	checkDiffBudget(t, all, sweep.spent, diff)
 	cost := work{ctx, DefaultBudget - sweep.spent}
 	rows, _, err := batchLabels(&cost, all[1], live)
 	const exact = 451 + 8264 + 128
@@ -140,7 +141,7 @@ func TestShadowPortUnionGap(t *testing.T) {
 		if err != nil || live[5] != tc.want {
 			t.Fatal(tc.name, err, live)
 		}
-		ref, err := compare(ctx, all, DefaultBudget)
+		ref, err := unprunedDiff(ctx, all, DefaultBudget)
 		if err != nil || tc.name == "covered" && ref.Cells <= diff.Cells {
 			t.Fatal(tc.name, err, ref.Cells, diff.Cells)
 		}

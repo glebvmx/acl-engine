@@ -47,6 +47,7 @@ type Shadow struct {
 }
 
 // Diff is diagnostic. It cannot be converted to an Approval.
+// Cells counts visited regions after excluding unreachable rule boundaries.
 type Diff struct {
 	Cells      int                `json:"cells"`
 	Equivalent bool               `json:"equivalent"`
@@ -281,9 +282,38 @@ func shadowVolumePrefix(probe []rule, bounds box) int {
 	return prefix
 }
 
+// A complete prefix fixes the first match independently in each ACL.
+// Keep the original indices and leave all five inputs intact for replay,
+// shadow volumes and the charge for scanning every rule.
+func visibleRules(all policies, proto string) policies {
+	bounds := domain(proto)
+	var active policies
+	for i, rules := range all {
+		var group []rule
+		for _, r := range rules {
+			if r.protocol != proto {
+				continue
+			}
+			group = append(group, r)
+			if r.bounds == bounds {
+				break
+			}
+		}
+		if len(group) > 1 {
+			group = shadowAxisPrefix(group, bounds)
+		}
+		active[i] = group
+	}
+	return active
+}
+
 // Only the whole-list shadow checker asks for a candidate packet per
 // winning rule. Keep the first cell in deterministic traversal order.
 func compareCells(ctx context.Context, all policies, budget int, m *traversalMeter, live []point) (Diff, error) {
+	return sweepCells(ctx, all, budget, m, live, visibleRules)
+}
+
+func sweepCells(ctx context.Context, all policies, budget int, m *traversalMeter, live []point, selectProtocol func(policies, string) policies) (Diff, error) {
 	cost := work{ctx, budget}
 	if m != nil {
 		defer func() { m.spent = budget - cost.left }()
@@ -297,23 +327,7 @@ func compareCells(ctx context.Context, all policies, budget int, m *traversalMet
 		if err := cost.spend(1 + all.size()); err != nil {
 			return Diff{}, err
 		}
-		var active policies
-		for i, rules := range all {
-			for _, r := range rules {
-				if r.protocol != proto {
-					continue
-				}
-				active[i] = append(active[i], r)
-				// Only the shadow sweep can omit cuts after a complete
-				// cover. Proof generation and replay keep the full ACL.
-				if live != nil && i == 1 && r.bounds == bounds {
-					break
-				}
-			}
-		}
-		if live != nil {
-			active[1] = shadowAxisPrefix(active[1], bounds)
-		}
+		active := selectProtocol(all, proto)
 		var visit func(policies, box, int) error
 		visit = func(g policies, b box, dim int) error {
 			if m != nil {

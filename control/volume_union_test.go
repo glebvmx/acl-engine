@@ -84,8 +84,8 @@ func TestShadowVolumeUnion(t *testing.T) {
 				t.Fatal(err)
 			}
 			// The first deny contains at least 28 isolated refinements per
-			// axis. Full comparison needs at least 57^4 cells.
-			if _, err := compare(ctx, all, MaxBudget); err == nil || err.Error() != "budget exhausted" {
+			// axis. Unpruned comparison needs at least 57^4 cells.
+			if _, err := unprunedDiff(ctx, all, MaxBudget); err == nil || err.Error() != "budget exhausted" {
 				t.Fatal("full comparison", err)
 			}
 			var sweep traversalMeter
@@ -99,6 +99,7 @@ func TestShadowVolumeUnion(t *testing.T) {
 				len(diff.Shadowing) != 128-count+1 || live[1] != want {
 				t.Fatal("volume sweep", err, sweep.spent, diff.Cells, len(diff.Shadowing), live[1])
 			}
+			checkDiffBudget(t, all, sweep.spent, diff)
 			cost := work{ctx, DefaultBudget - sweep.spent}
 			rows, _, err := batchLabels(&cost, all[1], live)
 			exact := tc.scan + 128*129/2 + 3 + 128 // One partial at index 1.

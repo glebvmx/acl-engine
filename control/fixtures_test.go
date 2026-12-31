@@ -3,6 +3,7 @@
 package control
 
 import (
+	"context"
 	"fmt"
 	"math/big"
 	"math/bits"
@@ -74,9 +75,23 @@ fn main() -> u8
         || !permits(web.classify(&p), 129) { return 3; }
     if !permits(classify(&q, &rules), 130) || !permits(udp.classify(&q), 130)
         || !permits(dns.classify(&q), 130) { return 4; }
+    let covered = [
+@COVERED@
+    ];
+    let first = Packet { src: 0, dst: 0, protocol: TCP, sport: 0, dport: 32768 };
+    if !permits(classify(&first, &covered), 1) { return 5; }
     0
 }
 `
+
+func rattleRows(rules []rule) string {
+	rows := []string{}
+	for _, r := range rules {
+		a, b, c, d := r.bounds[0], r.bounds[1], r.bounds[2], r.bounds[3]
+		rows = append(rows, fmt.Sprintf("        Rule { src: %d, src_prefix: %d, dst: %d, dst_prefix: %d, protocol: %s, sport_lo: %d, sport_hi: %d, dport_lo: %d, dport_hi: %d, permit: %t }", a.lo, 33-bits.Len64(a.end-a.lo), b.lo, 33-bits.Len64(b.end-b.lo), strings.ToUpper(r.protocol), c.lo, c.end-1, d.lo, d.end-1, r.permit))
+	}
+	return strings.Join(rows, ",\n")
+}
 
 func TestFixtureSources(t *testing.T) {
 	docs := edgeSet(128, false)
@@ -85,12 +100,22 @@ func TestFixtureSources(t *testing.T) {
 	if e != nil || len(g[1]) != 131 {
 		t.Fatal(e)
 	}
-	rows := []string{}
-	for _, r := range g[1] {
-		a, b, c, d := r.bounds[0], r.bounds[1], r.bounds[2], r.bounds[3]
-		rows = append(rows, fmt.Sprintf("        Rule { src: %d, src_prefix: %d, dst: %d, dst_prefix: %d, protocol: %s, sport_lo: %d, sport_hi: %d, dport_lo: %d, dport_hi: %d, permit: %t }", a.lo, 33-bits.Len64(a.end-a.lo), b.lo, 33-bits.Len64(b.end-b.lo), strings.ToUpper(r.protocol), c.lo, c.end-1, d.lo, d.end-1, r.permit))
+	program := strings.Replace(indexProgram, "@ROWS@", rattleRows(g[1]), 1)
+
+	// Check the first added packet against the full four-axis candidate in
+	// Rattle, including the suffix omitted from the diagnostic partition.
+	covered, err := parsePolicies(sample("[]", string(encodeTest(t, volumeInput(4))), emptyGuard), false)
+	if err != nil {
+		t.Fatal(err)
 	}
-	program := strings.Replace(indexProgram, "@ROWS@", strings.Join(rows, ",\n"), 1)
+	diff, err := compare(context.Background(), covered, DefaultBudget)
+	first := diff.Changes["added"]
+	if err != nil || first.Src != "0.0.0.0" || first.Dst != "0.0.0.0" || first.Protocol != "tcp" ||
+		first.Sport != 0 || first.Dport != 32768 || first.Candidate.Action != "permit" ||
+		first.Candidate.Index == nil || *first.Candidate.Index != 1 {
+		t.Fatal("unexpected four-axis witness", first, err)
+	}
+	program = strings.Replace(program, "@COVERED@", rattleRows(covered[1]), 1)
 	var goals strings.Builder
 	addr := netip.MustParseAddr("2001:db8:abc:deff:ffff:ffff:ffff:fffe")
 	for width := 0; width <= 128; width++ {

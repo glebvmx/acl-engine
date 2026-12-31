@@ -54,7 +54,7 @@ func TestEngineCLI(t *testing.T) {
 		var out bytes.Buffer
 		var meta map[string]string
 		if run(ctx, []string{flag}, &out) != 0 || json.Unmarshal(out.Bytes(), &meta) != nil ||
-			meta["name"] != "Rattle ACL Engine" || meta["version"] != "0.0.16" ||
+			meta["name"] != "Rattle ACL Engine" || meta["version"] != "0.0.17" ||
 			meta["kind"] != "version" || len(meta) != 5 {
 			t.Fatal(flag, out.String())
 		}
@@ -76,5 +76,23 @@ func TestEngineCLI(t *testing.T) {
 		if run(ctx, args, &out) != 2 || json.Unmarshal(out.Bytes(), &report) != nil || report["status"] != "UNKNOWN" {
 			t.Fatal(args, out.String())
 		}
+	}
+}
+
+func TestDiffCoveredCLI(t *testing.T) {
+	current := tempJSON(t, []byte(`[]`))
+	candidate := tempJSON(t, []byte(`[
+		{"action":"permit","protocol":"tcp","src":"0.0.0.0/0","dst":"0.0.0.0/0","sport":[0,65535],"dport":[0,65535]},
+		{"action":"deny","protocol":"tcp","src":"255.255.255.255/32","dst":"0.0.0.0/0","sport":[0,65535],"dport":[443,443]}
+	]`))
+	operator := tempJSON(t, []byte(`{"exceptions":[],"management":[],"forbidden":[]}`))
+	// Three scans of two rules, two empty protocols and one TCP cell.
+	d := command(t, 1, "diff", "-budget", "41", current, candidate, operator)
+	if d["kind"] != "diagnostic" || d["cells"] != float64(3) || d["added"] != "79228162514264337593543950336" ||
+		d["violations"].(map[string]any)["unauthorized"] == nil {
+		t.Fatal(d)
+	}
+	if short := command(t, 2, "diff", "-budget", "40", current, candidate, operator); len(short) != 2 {
+		t.Fatal("partial diagnostic", short)
 	}
 }

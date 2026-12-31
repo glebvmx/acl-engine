@@ -94,6 +94,8 @@ AnTT checks the modeled claims and their input bindings. The host, parser, proje
 
 PASS also includes the base64-encoded `ruleset` and `ruleset_sha256` over its decoded bytes. FAIL includes `violations` and the two proof paths. A change to any model digest alone makes [recheck](#recheck-a-report) return UNKNOWN.
 
+**Migration to 0.0.17.** `diff` and `Engine.Compare` count the cells actually visited. The [prefix search](review-v0.0.17.md) can lower `cells` or let a previously inconclusive comparison finish. Compare the volumes, witnesses and shadow labels when checking equivalent results across versions. The search applies independently to all five ACLs and validates even the unreachable rules. Upgrade the CLI and checkout together and refresh live approvals because the engine and comparison source digests changed.
+
 **Migration to 0.0.16.** Upgrade the CLI and checkout together. Regenerate reports from the original inputs, including the route and forwarding bindings. Obtain new live approvals. Hold the writer lock through verification, consumption, submission and readback. A second counter refresh during [consumption](backend.md#from-evidence-to-a-single-transaction) invalidates the grant.
 
 **Migration to 0.0.15.** Upgrade the CLI and checkout together. Regenerate shadow, execution and backend reports from their original inputs. Request fresh live approvals. Keep all four [live files](backend.md#check-a-snapshot) stable throughout verification. Both full test modes now require the [guest prerequisites](verification.md#verify-locally).

@@ -45,7 +45,7 @@ func TestShadowPortCover(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := compare(ctx, all, MaxBudget); err == nil || err.Error() != "budget exhausted" {
+	if _, err := unprunedDiff(ctx, all, MaxBudget); err == nil || err.Error() != "budget exhausted" {
 		t.Fatal("expected full comparison to exhaust the budget", err)
 	}
 	var sweep traversalMeter
@@ -55,6 +55,7 @@ func TestShadowPortCover(t *testing.T) {
 	if err != nil || sweep.spent != 430 || diff.Cells != 4 || len(diff.Shadowing) != 126 || live[1][3] != 32768 {
 		t.Fatal("port cover", err, sweep.spent, diff.Cells, len(diff.Shadowing), live[1])
 	}
+	checkDiffBudget(t, all, sweep.spent, diff)
 	cost := work{ctx, DefaultBudget - sweep.spent}
 	rows, _, err := batchLabels(&cost, all[1], live)
 	const exact = 430 + 8256 + 128
@@ -127,7 +128,7 @@ func TestShadowPortGap(t *testing.T) {
 		if err != nil || live[3] != tc.want || live[1][3] != 53 {
 			t.Fatal(tc.name, err, live)
 		}
-		ref, err := compare(ctx, all, DefaultBudget)
+		ref, err := unprunedDiff(ctx, all, DefaultBudget)
 		if err != nil || (tc.name == "covered" && ref.Cells <= diff.Cells) {
 			t.Fatal(tc.name, err, ref.Cells, diff.Cells)
 		}

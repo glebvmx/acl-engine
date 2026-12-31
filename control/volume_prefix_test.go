@@ -102,7 +102,7 @@ func TestShadowVolumeBounds(t *testing.T) {
 			if err != nil || live[n] != want {
 				t.Fatal(mask, gap, err, live[n], want)
 			}
-			ref, err := compare(ctx, all, DefaultBudget)
+			ref, err := unprunedDiff(ctx, all, DefaultBudget)
 			if err != nil || gap == -1 && ref.Cells <= diff.Cells || gap != -1 && ref.Cells != diff.Cells {
 				t.Fatal(mask, gap, err, ref.Cells, diff.Cells)
 			}

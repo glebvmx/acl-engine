@@ -47,8 +47,8 @@ func TestShadowTail(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The public comparison still reports exact cell counts or exhaustion.
-	if _, err := compare(ctx, all, MaxBudget); err == nil || err.Error() != "budget exhausted" {
+	// The original traversal exhausts even the maximum budget.
+	if _, err := unprunedDiff(ctx, all, MaxBudget); err == nil || err.Error() != "budget exhausted" {
 		t.Fatal("expected the full partition to exceed the maximum", err)
 	}
 	var sweep traversalMeter
@@ -58,6 +58,7 @@ func TestShadowTail(t *testing.T) {
 	if err != nil || sweep.spent != 419 || diff.Cells != 3 || len(diff.Shadowing) != 127 {
 		t.Fatal("shadow sweep", err, sweep.spent, diff.Cells, len(diff.Shadowing))
 	}
+	checkDiffBudget(t, all, sweep.spent, diff)
 	cost := work{ctx, DefaultBudget - sweep.spent}
 	rows, _, err := batchLabels(&cost, all[1], live)
 	const exact = 419 + 8256 + 128
@@ -122,7 +123,7 @@ func TestShadowProtocolBoundary(t *testing.T) {
 	if err != nil || !sameJSON(diff.Shadowing, want) || live[2][0] != 1<<31 || live[6][3] != 1 {
 		t.Fatal("wrong cutoff", err, live, diff.Shadowing)
 	}
-	ref, err := compare(ctx, all, DefaultBudget)
+	ref, err := unprunedDiff(ctx, all, DefaultBudget)
 	if err != nil || ref.Cells <= diff.Cells {
 		t.Fatal("missing redundant cut", err, ref.Cells, diff.Cells)
 	}

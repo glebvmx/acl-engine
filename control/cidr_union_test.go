@@ -48,7 +48,7 @@ func TestShadowCIDRUnion(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Full comparison would visit 65³ × 59 cells in the lower half alone.
-	if _, err := compare(ctx, all, MaxBudget); err == nil || err.Error() != "budget exhausted" {
+	if _, err := unprunedDiff(ctx, all, MaxBudget); err == nil || err.Error() != "budget exhausted" {
 		t.Fatal("full comparison", err)
 	}
 	var sweep traversalMeter
@@ -61,6 +61,7 @@ func TestShadowCIDRUnion(t *testing.T) {
 	if err != nil || sweep.spent != scan || diff.Cells != 5 || len(diff.Shadowing) != 126 || live[1] != (point{0, 192 << 24, 0, 0}) {
 		t.Fatal("CIDR union", err, sweep.spent, diff.Cells, len(diff.Shadowing), live[1])
 	}
+	checkDiffBudget(t, all, sweep.spent, diff)
 	cost := work{ctx, DefaultBudget - sweep.spent}
 	rows, _, err := batchLabels(&cost, all[1], live)
 	// A single partial label at index 1 adds three units to the prefix scans.
@@ -139,7 +140,7 @@ func TestShadowCIDRGap(t *testing.T) {
 			if err != nil || live[33] != want {
 				t.Fatal(field, name, err, live[33], want)
 			}
-			ref, err := compare(ctx, all, DefaultBudget)
+			ref, err := unprunedDiff(ctx, all, DefaultBudget)
 			if err != nil || name == "covered" && ref.Cells <= diff.Cells {
 				t.Fatal(field, name, err, ref.Cells, diff.Cells)
 			}

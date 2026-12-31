@@ -88,7 +88,7 @@ func TestShadowRectangleGap(t *testing.T) {
 				if err != nil || live[4] != want {
 					t.Fatal(ip, port, gap, err, live)
 				}
-				ref, err := compare(ctx, all, DefaultBudget)
+				ref, err := unprunedDiff(ctx, all, DefaultBudget)
 				if err != nil || gap == -1 && ref.Cells <= diff.Cells || gap != -1 && ref.Cells != diff.Cells {
 					t.Fatal(ip, port, gap, err, ref.Cells, diff.Cells)
 				}

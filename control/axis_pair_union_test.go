@@ -81,7 +81,7 @@ func TestShadowAxisPairUnion(t *testing.T) {
 			}
 			// The first quadrant alone yields at least 65³ × 57 cells in the
 			// unpruned traversal, even though all its suffixes are hidden.
-			if _, err := compare(ctx, all, MaxBudget); err == nil || err.Error() != "budget exhausted" {
+			if _, err := unprunedDiff(ctx, all, MaxBudget); err == nil || err.Error() != "budget exhausted" {
 				t.Fatal("full comparison", err)
 			}
 			var sweep traversalMeter
@@ -91,6 +91,7 @@ func TestShadowAxisPairUnion(t *testing.T) {
 			if err != nil || sweep.spent != tc.scan || diff.Cells != tc.cells || len(diff.Shadowing) != 124+tc.partial {
 				t.Fatal("pair sweep", err, sweep.spent, diff.Cells, len(diff.Shadowing))
 			}
+			checkDiffBudget(t, all, sweep.spent, diff)
 			cost := work{ctx, DefaultBudget - sweep.spent}
 			rows, _, err := batchLabels(&cost, all[1], live)
 			exact := tc.scan + 128*129/2 + 128
