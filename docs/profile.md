@@ -1,6 +1,6 @@
 # Dual-stack policy verification
 
-The offline `dual-stack/v1` profile checks the [packet domain](verification.md#dual-stack-reference-domain) for every input, forward and output interface pair. A PASS covers the supplied policy at that boundary. It cannot authorize a Linux transaction. The IPv4 transaction adapter and the Rattle packet classifier continue to use the IPv4 format.
+The offline `dual-stack/v1` profile checks the [packet domain](verification.md#dual-stack-reference-domain) for every input, forward and output interface pair. A PASS covers the supplied policy at that boundary. It cannot authorize a Linux transaction. The transaction adapter remains IPv4-only. [Core 0.0.3](library.md#mixed-policies) classifies mixed policies without interface guards. [Engine 0.0.19](roadmap-v0.0.19.md) plans to measure all affected headers by family and interface pair.
 
 ## Try the two candidates
 

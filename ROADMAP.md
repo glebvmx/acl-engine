@@ -2,6 +2,19 @@
 
 [Project](README.md) · [Verification guide](docs/verification.md) · [Contributing](CONTRIBUTING.md)
 
+## Next versions
+
+The next two checklists address one question. How many IPv4 and IPv6 headers gain access, lose access or violate policy on each interface pair?
+
+| Planned version | Deliverable | Acceptance example |
+| --- | --- | --- |
+| [Core 0.0.4 · 15 items](docs/core-roadmap-v0.0.4.md) | Public AnTT proofs of exact counts for mixed policies | One unrestricted IPv6 TCP permit covers 2^288 headers. |
+| [Engine 0.0.19 · 15 items](docs/roadmap-v0.0.19.md) | Offline `profile-measure` and reproducible reports | [One WAN permit](docs/roadmap-v0.0.19.md#proposed-acceptance-example) breaks isolation even with an exception. |
+
+Develop against the local Core checkout, pin the standalone candidate once and qualify the pair on one integration revision. Both plans preserve the live IPv4 boundary.
+
+## Version history
+
 [**Engine 0.0.18 and Core 0.0.3**](docs/core-roadmap-v0.0.3.md) add a dual-stack classifier, a family-aware index and packaged IPv4 coverage and shadow proofs. See the [checks and lookup costs](docs/core-v0.0.3.md).
 
 [**Engine 0.0.17**](docs/roadmap-v0.0.17.md) · [Evidence and limits](docs/review-v0.0.17.md). Diagnostic comparison skips unreachable cuts in all five IPv4 lists. Two 128-rule examples that exhausted ten million units now take 537 and 643 units.
@@ -32,7 +45,7 @@
 
 Engine 0.0.5 adds [whole-ACL shadow checks](docs/go.md#check-every-rule), more [report comparisons](docs/go.md#recheck-a-report) and [versioned verification reports](docs/go.md#verification-reports). [Engine 0.0.4](docs/release-v0.0.4.md) added checked IPv4 measurements, report verification, tracked forwarding and recovery checks to [Engine 0.0.3](docs/release-v0.0.3.md). The [standalone core](MODULE.bazel) remains at **0.0.2**. Repository checklists and development milestones have their own numbering.
 
-**Core releases** · [v0.0.2](https://github.com/glebvmx/rattle-acl-engine/releases/tag/v0.0.2) · [Release checklist and evidence](docs/roadmap-v0.0.2.md) · [v0.0.1 review](docs/review-v0.0.1.md)
+**Core releases** · [0.0.3](https://github.com/glebvmx/rattle-acl-engine/releases/tag/core-v0.0.3) · [v0.0.2](https://github.com/glebvmx/rattle-acl-engine/releases/tag/v0.0.2) · [Release checklist and evidence](docs/roadmap-v0.0.2.md) · [v0.0.1 review](docs/review-v0.0.1.md)
 
 **Repository checks** · [v0.0.3 roadmap](docs/roadmap-v0.0.3.md) · [v0.0.3 verification review](docs/review-v0.0.3.md)
 

@@ -23,7 +23,7 @@ An operator authorizes HTTPS from `198.51.100.0/24` to **one server**. The candi
 
 Use Go 1.22 or newer on Linux from a repository checkout. The [Go command](docs/go.md) and engine use the standard library. The diagnostic command needs only the compiled Go executable.
 
-**Rattle ACL Engine 0.0.18** on `main` uses **rattle_net_acl 0.0.3**. Upgrade the CLI and proof sources together, use the [pinned compiler](docs/verification.md#verify-locally), regenerate reports from the original files and refresh live approvals. See the [0.0.18 verification scope](docs/core-v0.0.3.md) or use the [0.0.16 release](https://github.com/glebvmx/rattle-acl-engine/releases/tag/v0.0.16).
+**Rattle ACL Engine 0.0.18** on `main` uses **rattle_net_acl 0.0.3**. Upgrade the CLI and proof sources together, use the [pinned compiler](docs/verification.md#verify-locally), regenerate reports from the original files and refresh live approvals. See the [0.0.18 verification scope](docs/core-v0.0.3.md) and the [0.0.18 release](https://github.com/glebvmx/rattle-acl-engine/releases/tag/v0.0.18).
 
 ```sh
 mkdir -p .work
@@ -138,5 +138,7 @@ fn main() -> u8
 Use the [consumer build instructions](docs/library.md#build-the-consumer) with this source for exit 0 or with the [full example](wire/src/main.rt) for exit 70. Both use only Rattle and the public library target.
 
 ## Evidence and project information
+
+**Planned work** · [Core 0.0.4](docs/core-roadmap-v0.0.4.md) will check exact IPv4 and IPv6 header counts. [Engine 0.0.19](docs/roadmap-v0.0.19.md) will report the counts for each interface pair in the offline profile.
 
 [Verification matrix](docs/review-v0.0.2.md#historical-checks) · [Counter and replay review](docs/review-v0.0.3.md) · [Gateway review](docs/review-v0.0.4.md) · [Operator guide](docs/gateway.md) · [Contributing](CONTRIBUTING.md) · [Security reports](SECURITY.md) · [Apache 2.0](LICENSE)
