@@ -173,11 +173,13 @@ MODULE
 fi
 
 if (( $# == 0 )); then
+    # The IPv4-only client adds its own Domain module.
+    rm "$tmp/client/proofs/Domain.antt"
     use_core_client
     verify_package 0.0.3 \
         c57d8b3afa9e30557e49ab9dfbb4a1b63fe3c9818393379f17535da0a685b341 \
         xX2LOvqeMFV+Saud+7Shtj/jyYGDkzefF1NdoKaFs0E= \
-        https://github.com/glebvmx/rattle-acl-engine/releases/download/core-v0.0.3
+        https://raw.githubusercontent.com/glebvmx/rattle-acl-engine/0ba36a73cd7c0f0c22d4180f1f53492029534204/dist
     verify_rejections --override_module="rattle=$RATTLE_ROOT" --distdir="$dist"
 fi
 
@@ -187,6 +189,12 @@ mkdir -p "$tmp/client/src" "$tmp/client/proofs"
 cp "$tmp/old-client/BUILD.bazel" "$tmp/client/"
 use_measure_client
 cache="$tmp/output"
-# The candidate pin is added only after the checkout client passes.
-echo 'Core 0.0.4 archive has not been pinned yet' >&2
-exit 1
+verify_package 0.0.4 \
+    4d4875b800f8d975b270fb20889f3802eb85678efed7080eeed56b20c7bd16a7 \
+    TUh1uAD42XWycPsgiJ84AuuFZ47+1wgO7tVrIMe9Fqc= \
+    https://raw.githubusercontent.com/glebvmx/rattle-acl-engine/65bc357cc43ad21d49d0a47014bc290b96112575/dist
+if (( $# == 0 )); then
+    cmp "$tmp/measure.verdict" "$tmp/client/bazel-bin/consumer.verdict"
+    echo 'Core 0.0.4 checkout and package verdicts match'
+fi
+reject_measurements --override_module="rattle=$RATTLE_ROOT" --distdir="$dist"

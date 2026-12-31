@@ -6,12 +6,12 @@
 
 The next two checklists address one question. How many IPv4 and IPv6 headers gain access, lose access or violate policy on each interface pair?
 
-| Planned version | Deliverable | Acceptance example |
+| Version | Deliverable | Acceptance example |
 | --- | --- | --- |
 | [Core 0.0.4 · 15 items](docs/core-roadmap-v0.0.4.md) | Public AnTT proofs of exact counts for mixed policies | One unrestricted IPv6 TCP permit covers 2^288 headers. |
 | [Engine 0.0.19 · 15 items](docs/roadmap-v0.0.19.md) | Offline `profile-measure` and reproducible reports | [One WAN permit](docs/roadmap-v0.0.19.md#proposed-acceptance-example) breaks isolation even with an exception. |
 
-Develop against the local Core checkout, pin the standalone candidate once and qualify the pair on one integration revision. Both plans preserve the live IPv4 boundary.
+The [Core candidate](docs/core-v0.0.4.md) includes six-root certificates and a proof connecting interface guards to Core decisions. Engine command and report work remains on the Engine checklist. Both plans preserve the live IPv4 boundary.
 
 ## Version history
 

@@ -4,6 +4,24 @@ This guide covers the standalone classification library. For the complete Rattle
 
 The public target is `@rattle_net_acl//:rattle_net_acl`. It contains the [Rattle implementation](../src/lib.rt), [AnTT specification](../specs/Lib.antt) and [proofs](../proofs/Lib.antt). Its only Bazel module dependency is Rattle. The library takes packet fields and borrowed slices of rules. It does not open files, parse firewall commands, configure networking or call a service.
 
+## Install version 0.0.4
+
+Use the [pinned compiler](verification.md#verify-locally) with this root module override. Check the [archive](../dist/rattle_net_acl-0.0.4.tar.gz) against SHA-256 `4d4875b800f8d975b270fb20889f3802eb85678efed7080eeed56b20c7bd16a7`.
+
+```starlark
+bazel_dep(name = "rattle_net_acl", version = "0.0.4")
+archive_override(
+    module_name = "rattle_net_acl",
+    urls = ["https://raw.githubusercontent.com/glebvmx/rattle-acl-engine/65bc357cc43ad21d49d0a47014bc290b96112575/dist/rattle_net_acl-0.0.4.tar.gz"],
+    integrity = "sha256-TUh1uAD42XWycPsgiJ84AuuFZ47+1wgO7tVrIMe9Fqc=",
+    strip_prefix = "rattle_net_acl-0.0.4",
+)
+```
+
+Copy the [measurement client](../measure-client) with its `src` and `proofs` directories. Set its BUILD dependency to `@rattle_net_acl//:rattle_net_acl`. For a single header, call `classify_slots` or `audit_slots` with borrowed slices of `Slot { enabled, predicate }`. Disabled rows still occupy positions and must be valid. Check `valid` before reading the decision.
+
+For counts, import `Rattle.rattle_net_acl.specs.Mixed` in AnTT. Supply `policy current candidate exceptions management forbidden`, two triples of trees (TCP, UDP, control) and two records of eight natural numbers. See the [field order and proof obligations](core-v0.0.4.md#certificate) and [complete claims](../measure-client/proofs/Claims.antt).
+
 ## Install version 0.0.3
 
 Engine 0.0.18 uses this [source archive](../dist/rattle_net_acl-0.0.3.tar.gz) from Git. The [compiler pin](verification.md#verify-locally) is unchanged. The archive has SHA-256 `c57d8b3afa9e30557e49ab9dfbb4a1b63fe3c9818393379f17535da0a685b341`. Verify it with the [checksum](../dist/rattle_net_acl-0.0.3.tar.gz.sha256) before use.
@@ -100,7 +118,7 @@ For the archive examples, supply the Rattle checkout on the command line.
 bazel build --override_module="rattle=$RATTLE_ROOT" //:consumer
 ```
 
-The IPv4 example packs four UDP decisions into exit code 70. The [consumer checks](../scripts/check_library.sh) exercise both historical archives and run the mixed client against the checkout and the pinned 0.0.3 package. Both clients must match their checked verdicts, have no verdict axioms and exit with 70.
+The IPv4 example packs four UDP decisions into exit code 70. The [consumer checks](../scripts/check_library.sh) exercise the three historical archives and compare the measurement client against the checkout and pinned 0.0.4 package. All clients must match their checked verdicts, have no verdict axioms and exit with 70.
 
 ## API
 

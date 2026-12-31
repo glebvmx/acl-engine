@@ -23,7 +23,7 @@ An operator authorizes HTTPS from `198.51.100.0/24` to **one server**. The candi
 
 Use Go 1.22 or newer on Linux from a repository checkout. The [Go command](docs/go.md) and engine use the standard library. The diagnostic command needs only the compiled Go executable.
 
-**Rattle ACL Engine 0.0.18** on `main` uses **rattle_net_acl 0.0.3**. Upgrade the CLI and proof sources together, use the [pinned compiler](docs/verification.md#verify-locally), regenerate reports from the original files and refresh live approvals. See the [0.0.18 verification scope](docs/core-v0.0.3.md) and the [0.0.18 release](https://github.com/glebvmx/rattle-acl-engine/releases/tag/v0.0.18).
+The **Engine 0.0.19** development checkout uses **rattle_net_acl 0.0.4**. The [Core measurement API](docs/core-v0.0.4.md) is available independently of the planned `profile-measure` command. Upgrade the CLI and proof sources together, use the [pinned compiler](docs/verification.md#verify-locally), regenerate reports from the original files and refresh live approvals. See the [0.0.18 verification scope](docs/core-v0.0.3.md) and the [0.0.18 release](https://github.com/glebvmx/rattle-acl-engine/releases/tag/v0.0.18).
 
 ```sh
 mkdir -p .work
@@ -115,9 +115,9 @@ See the [verification guide](docs/verification.md) for the packet model, API, in
 
 ## Use the library
 
-**Core 0.0.3** classifies mixed IPv4 and IPv6 policies, compares two decisions and checks IPv4 coverage and shadow evidence. The [public target](BUILD.bazel) depends only on [Rattle](https://github.com/anthropics/rattle). The CLI and live transaction profile retain their IPv4 limits.
+**Core 0.0.4** checks exact IPv4 and IPv6 header counts for a fixed context, preserves original winner positions and retains the IPv4 coverage and shadow proofs. The [public target](BUILD.bazel) depends only on [Rattle](https://github.com/anthropics/rattle). The CLI and live transaction profile retain their IPv4 limits.
 
-[Core archive](dist/rattle_net_acl-0.0.3.tar.gz) · [SHA-256](dist/rattle_net_acl-0.0.3.tar.gz.sha256) · [Bazel installation](docs/library.md#install-version-003) · [15 criteria](docs/core-roadmap-v0.0.3.md) · [Checks and lookup costs](docs/core-v0.0.3.md)
+[Core archive](dist/rattle_net_acl-0.0.4.tar.gz) · [SHA-256](dist/rattle_net_acl-0.0.4.tar.gz.sha256) · [Bazel installation](docs/library.md#install-version-004) · [15 criteria](docs/core-roadmap-v0.0.4.md) · [Measurement proofs and examples](docs/core-v0.0.4.md)
 
 For local development, set up the [pinned toolchain](docs/verification.md#verify-locally) and run `./scripts/verify.sh --local`. This checks a separate client using [local overrides](docs/library.md#use-a-local-checkout) for Rattle and the ACL checkout. It needs no registry entry or release download.
 

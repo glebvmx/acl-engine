@@ -75,6 +75,6 @@ Require successful exits, the shared Rattle and Go fixtures, negative proof cont
 
 ## Assurance boundary
 
-[Measure](../checks/proofs/Measure.antt) proves volume conservation for each valid cut and by induction for the sum over all leaves of any checked tree. The checker evaluates the eight policy-specific sums for the supplied tree. The small-domain experiment independently compares them with packet enumeration. A general cardinality theorem for each policy predicate remains outside this result.
+[Measure](../specs/Measure.antt) proves volume conservation for each valid cut and by induction for the sum over all leaves of any checked tree. The checker evaluates the eight policy-specific sums for the supplied tree. The small-domain experiment independently compares them with packet enumeration. A general cardinality theorem for each policy predicate remains outside this result.
 
 The [nine bounded milestones](roadmap-evidence.md) keep their limits. Go still parses and hashes inputs and projects route eligibility. The model accepts the supplied connection classification, finite allocations and generation. Maximum-size parsing does not guarantee a completed proof within budget. The backend covers a restricted input profile. The kernel, live state collection, physical storage and end-to-end management path remain operational dependencies for a deployment.
