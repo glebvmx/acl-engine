@@ -1,6 +1,15 @@
-# Rattle ACL Engine
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/qedran-dark.svg">
+  <img src="assets/qedran-light.svg" width="360" alt="QEDRAN — Quod Erat Demonstrandum.">
+</picture>
 
-**Check a firewall change before applying it.** Rattle ACL Engine compares ordered IPv4 policies, finds newly permitted traffic and checks the candidate against constraints controlled by the operator. The Go API and CLI use Rattle and AnTT for checked decisions and counterexamples.
+# Qedran ACL Engine
+
+**Check a firewall change before applying it.** Qedran ACL Engine compares ordered IPv4 policies, finds newly permitted traffic and checks the candidate against constraints controlled by the operator. The Go API and CLI use the existing Rattle core and AnTT for checked decisions and counterexamples.
+
+[Qedran](https://github.com/glebvmx/rattler) · **Designed for AI. Verified by mathematics.**
+
+AnTT checks the specified IPv4 policy model under its stated assumptions. It does not establish correctness of the entire compiler, the host firewall or a live deployment. Published archives, imports and commands keep their original names.
 
 [Try the CLI](#try-the-example) · [Go API](docs/go.md#one-snapshot-for-two-checks) · [Rattle core](#use-the-library) · [Proofs](docs/verification.md) · [Linux integration](docs/linux.md) · [Latest release](https://github.com/glebvmx/rattle-acl-engine/releases/latest) · [Roadmap](ROADMAP.md)
 
