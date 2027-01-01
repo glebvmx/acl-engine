@@ -4,6 +4,8 @@ The [engine and CLI](../control/engine.go) use the Go standard library. The [Rat
 
 ## One snapshot for two checks
 
+The GitHub repository name and the Go module path are separate. Keep the published import path and the receipt schema strings when updating repository links.
+
 Import `github.com/glebvmx/rattle-acl-engine/control` from the [Go module](../control/go.mod). The following function takes paths supplied by the caller. Use the repository root as `root` and protect the operator file separately from the candidate.
 
 ```go
