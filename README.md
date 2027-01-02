@@ -7,11 +7,11 @@
 
 **Check a firewall change before applying it.** Qedran ACL Engine compares ordered IPv4 policies, finds newly permitted traffic and checks the candidate against constraints controlled by the operator. The Go API and CLI use the existing policy core and AnTT for checked decisions and counterexamples.
 
-[Qedran](https://github.com/glebvmx/rattler) · **Designed for AI. Verified by mathematics.**
+[Qedran](https://github.com/glebvmx/qedran) · **Designed for AI. Verified by mathematics.**
 
 AnTT checks the specified IPv4 policy model under its stated assumptions. It does not establish correctness of the entire compiler, the host firewall or a live deployment. The GitHub repository is moving to `acl-engine`. Published archives, imports and commands keep their original names.
 
-[Try the CLI](#try-the-example) · [Go API](docs/go.md#one-snapshot-for-two-checks) · [Policy core](#use-the-library) · [Proofs](docs/verification.md) · [Linux integration](docs/linux.md) · [Latest release](https://github.com/glebvmx/rattle-acl-engine/releases/latest) · [Roadmap](ROADMAP.md)
+[Try the CLI](#try-the-example) · [Go API](docs/go.md#one-snapshot-for-two-checks) · [Policy core](#use-the-library) · [Proofs](docs/verification.md) · [Linux integration](docs/linux.md) · [Latest release](https://github.com/glebvmx/acl-engine/releases/latest) · [Roadmap](ROADMAP.md)
 
 See the [standards matrix](docs/RFC.md) and [ACL audit](docs/rfc-audit.md) for the dual-stack proof scope, input differences and Linux limits.
 
@@ -35,7 +35,7 @@ An operator authorizes HTTPS from `198.51.100.0/24` to **one server**. The candi
 
 Use Go 1.22 or newer on Linux from a repository checkout. The [Go command](docs/go.md) and engine use the standard library. The diagnostic command needs only the compiled Go executable.
 
-The **Engine 0.0.19** development checkout uses **rattle_net_acl 0.0.4**. The [profile measurement guide](docs/profile-measure.md) covers the CLI, Go API and evidence. Upgrade the CLI and proof sources together, use the [pinned compiler](docs/verification.md#verify-locally), regenerate reports from the original files and refresh live approvals. See the [0.0.18 verification scope](docs/core-v0.0.3.md) and the [0.0.18 release](https://github.com/glebvmx/rattle-acl-engine/releases/tag/v0.0.18).
+The **Engine 0.0.19** development checkout uses **rattle_net_acl 0.0.4**. The [profile measurement guide](docs/profile-measure.md) covers the CLI, Go API and evidence. Upgrade the CLI and proof sources together, use the [pinned compiler](docs/verification.md#verify-locally), regenerate reports from the original files and refresh live approvals. See the [0.0.18 verification scope](docs/core-v0.0.3.md) and the [0.0.18 release](https://github.com/glebvmx/acl-engine/releases/tag/v0.0.18).
 
 ```sh
 mkdir -p .work
