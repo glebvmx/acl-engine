@@ -2,7 +2,7 @@
 
 [30 checks](RFC.md) · [Proposed work](../ROADMAP.md#audit-follow-up) · [Reproduction](#reproduce-the-audit)
 
-**Result.** Within the declared ACL profiles the review found no confirmed false permit, unsafe live approval or incorrect theorem result. Two spellings of IPv4 input produce different acceptance decisions. The most important missing Linux evidence concerns what reaches the IPv4 fragment guard. Keep deployment limited to the [existing IPv4 contract](linux.md). The audit covers [integration commit c0264ac](https://github.com/glebvmx/rattle-acl-engine/commit/c0264ac4bff1b90874b36bd8f0fd4058104a0790). It makes no production observation or release decision.
+**Result.** Within the declared ACL profiles the review found no confirmed false permit, unsafe live approval or incorrect theorem result. Two spellings of IPv4 input produce different acceptance decisions. The most important missing Linux evidence concerns what reaches the IPv4 fragment guard. Keep deployment limited to the [existing IPv4 contract](linux.md). The audit covers [integration commit c0264ac](https://github.com/glebvmx/acl-engine/commit/c0264ac4bff1b90874b36bd8f0fd4058104a0790). It makes no production observation or release decision.
 
 P0 denotes a false permit or unsafe live authorization. P1 denotes incorrect modeled semantics or invalid proof acceptance. P2 covers interoperability and missing evidence. P3 covers documentation. These priorities apply to the stated profile. They do not rate the safety of an arbitrary firewall.
 
@@ -12,7 +12,7 @@ P0 denotes a false permit or unsafe live authorization. P1 denotes incorrect mod
 | P2 | E10, E11 | Existing Linux observations do not distinguish pre-hook reassembly from visible fragment rejection on raw inputs. | Add an isolated kernel fixture before extending the claim. |
 | P2 | C04, C05 | The joint mapped-address and exhaustive protocol probes passed outside the required suite. | Promote both into regression coverage. |
 | P2 | E13 | [TestModelPreflight](../control/audit_test.go) derives its module set from the [production dependency list](../control/models.go). An omission could also narrow this test. | Independently enumerate the eight [documented pins](profile-measure.md#report-contract) and mutate each. No missing pin was observed. |
-| P3 | C13, E03 | The [previous guide](https://github.com/glebvmx/rattle-acl-engine/blob/c0264ac4bff1b90874b36bd8f0fd4058104a0790/docs/verification.md#L245-L259) described classification as IPv4-only and omitted the ordered profile proof. | [Corrected in the guide](verification.md#dual-stack-reference-domain). The live restriction stays in force. |
+| P3 | C13, E03 | The [previous guide](https://github.com/glebvmx/acl-engine/blob/c0264ac4bff1b90874b36bd8f0fd4058104a0790/docs/verification.md#L245-L259) described classification as IPv4-only and omitted the ordered profile proof. | [Corrected in the guide](verification.md#dual-stack-reference-domain). The live restriction stays in force. |
 
 ## Input differences
 
@@ -45,7 +45,7 @@ Expanding the [pinned registry](https://github.com/glebvmx/network-specs/blob/f6
 * Go checked the same set through `protocolsFor` and `stackNumbers`. External policy input uses protocol names. This comparison exercises the tables, without claiming a numeric JSON decoder.
 * With both addresses `::ffff:192.0.2.1` (281473902969345), UDP 0 → 65535, IPv4 /0 deny first and an IPv6 destination /128 permit second, the expected winner is index 1. Go preserved family 6 through conversion and round trip. Both the Go profile lookup and Rattle classifier returned permit at 1.
 
-The reference [rattler-ip unmap](https://github.com/glebvmx/rattler-ip/blob/668c888c9088879b59e4c150b8b2f3275c170ca3/src/lib.rt#L38) is explicit. Its [packet walk](https://github.com/glebvmx/rattler-ip/blob/668c888c9088879b59e4c150b8b2f3275c170ca3/packet/src/lib.rt#L230) and [upper-layer size check](https://github.com/glebvmx/rattler-ip/blob/668c888c9088879b59e4c150b8b2f3275c170ca3/datagram/src/lib.rt#L76) illustrate work a wire adapter must do. These are read-only references. ACL does not inherit their guarantees.
+The reference [rattler-ip unmap](https://github.com/glebvmx/ip-prefix/blob/668c888c9088879b59e4c150b8b2f3275c170ca3/src/lib.rt#L38) is explicit. Its [packet walk](https://github.com/glebvmx/ip-prefix/blob/668c888c9088879b59e4c150b8b2f3275c170ca3/packet/src/lib.rt#L230) and [upper-layer size check](https://github.com/glebvmx/ip-prefix/blob/668c888c9088879b59e4c150b8b2f3275c170ca3/datagram/src/lib.rt#L76) illustrate work a wire adapter must do. These are read-only references. ACL does not inherit their guarantees.
 
 ## Linux observation limit
 
@@ -97,7 +97,7 @@ export CGO_ENABLED=0 GOTOOLCHAIN=local GOPROXY=off GOWORK=off GOFLAGS= GOENV=off
 
 All 46 selected [manifest entries](../scripts/required-tests.txt) passed with no skips (19 top-level tests and 27 subtests). The RUN and PASS names matched the selection. Following the [suite counting rule](../scripts/check-results.awk#L48-L50), the total excludes 14 nested `TestKernelChild` runs. The two extra probes below ran separately. The input comparison logs outcomes for inspection against the table. The protocol and winner checks assert the expected results.
 
-The prior [integration CI](https://github.com/glebvmx/rattle-acl-engine/actions/runs/53010126893) and [full qualification procedure](profile-measure.md) provide separate evidence. The retained integration results recorded 409 offline checks and 473 named checks each for `--go` and `--netns`, including five power cuts per run. The audit verified the retained manifests and reused that evidence. It did not repeat full qualification.
+The prior [integration CI](https://github.com/glebvmx/acl-engine/actions/runs/53010126893) and [full qualification procedure](profile-measure.md) provide separate evidence. The retained integration results recorded 409 offline checks and 473 named checks each for `--go` and `--netns`, including five power cuts per run. The audit verified the retained manifests and reused that evidence. It did not repeat full qualification.
 
 | Retained item | SHA-256 |
 | --- | --- |
